@@ -13,7 +13,7 @@ let cleanup = null;
 // arrow can return to the right parent page instead of whatever came last.
 let curStack = [];
 const normHash = (hash) => '#/' + String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).join('/');
-const parentOf = (hash) => (/^#\/keystone\/./.test(hash) ? '#/keystone' : '#/');
+const parentOf = (hash) => { const m = /^#\/(keystone|barons)\/./.exec(hash); return m ? '#/' + m[1] : '#/'; };
 function setEntry(stack, hash) {
   curStack = stack.slice(-60);
   history.replaceState({ stack: curStack }, '', hash);
@@ -44,6 +44,7 @@ const GAMES = {
   sudoku: { name: 'Sudoku', color: 'var(--sudoku)', load: () => import('./sudoku.js') },
   crossword: { name: 'Crossword', color: 'var(--cross)', load: () => import('./crossword.js') },
   keystone: { name: 'Keystone', color: 'var(--idle)', load: () => import('./keystone.js') },
+  barons: { name: 'Starlane Barons', color: 'var(--space)', load: () => import('./barons.js') },
 };
 
 async function route() {
@@ -74,6 +75,7 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 // ---------- Home ----------
+const BARONS_ART = '<svg viewBox="0 0 40 40"><circle cx="17" cy="21" r="10" fill="#fff" opacity=".95"/><ellipse cx="17" cy="21" rx="16" ry="4.5" fill="none" stroke="#fff" stroke-width="2" opacity=".7" transform="rotate(-18 17 21)"/><path d="M38 6 L28 9.5 L30.5 11 L28 12.5 Z" fill="#fff"/><circle cx="7" cy="7" r="1.2" fill="#fff"/><circle cx="33" cy="33" r="1" fill="#fff" opacity=".8"/><circle cx="35" cy="22" r=".9" fill="#fff" opacity=".7"/></svg>';
 const ART = {
   keystone: '<svg viewBox="0 0 40 40"><polygon points="20,11 28,15.5 28,24.5 20,29 12,24.5 12,15.5" fill="#fff"/><polygon points="20,16 24,23 16,23" fill="#1f9e93"/><rect x="4" y="5" width="6" height="6" rx="1" fill="#fff" opacity=".7" transform="rotate(20 7 8)"/><polygon points="33,4 37,11 29,11" fill="#fff" opacity=".7"/><polygon points="33,30 37,33 35.5,37.5 30.5,37.5 29,33" fill="#fff" opacity=".7"/></svg>',
   wordle: '<svg viewBox="0 0 40 40" fill="none"><rect x="3" y="12" width="10" height="10" rx="2" fill="#fff"/><rect x="15" y="12" width="10" height="10" rx="2" fill="#fff" opacity=".55"/><rect x="27" y="12" width="10" height="10" rx="2" fill="#fff" opacity=".85"/><rect x="3" y="25" width="10" height="4" rx="2" fill="#fff" opacity=".4"/><rect x="15" y="25" width="10" height="4" rx="2" fill="#fff" opacity=".4"/><rect x="27" y="25" width="10" height="4" rx="2" fill="#fff" opacity=".4"/></svg>',
@@ -144,6 +146,19 @@ function renderHome() {
       h('div', { class: 'card-actions' },
         h('button', { class: 'btn btn-primary', style: { '--c': 'var(--idle)' }, onclick: () => ui.go('#/keystone/run') }, icon('play'), r ? `Resume · W${r.wave}` : 'Start run'),
         h('button', { class: 'btn btn-soft', onclick: () => ui.go('#/keystone') }, 'Workshop'))));
+  }
+  // board game
+  {
+    const sg = store.get('sb:game');
+    const live = sg && !sg.over;
+    wrap.append(h('div', { class: 'section-label' }, 'Strategy'));
+    wrap.append(h('section', { class: 'game-card', style: { '--c': 'var(--space)' } },
+      h('div', { class: 'game-icon', style: { background: 'linear-gradient(135deg, #ff4fd8, #6c4dff 55%, #16c8ff)' }, html: BARONS_ART }),
+      h('h2', {}, 'Starlane Barons'),
+      h('div', { class: 'sub' }, live ? `In progress · round ${sg.round}` : 'Space trading vs AI rival barons'),
+      h('div', { class: 'card-actions' },
+        h('button', { class: 'btn btn-primary', style: { '--c': 'var(--space)' }, onclick: () => ui.go(live ? '#/barons/play' : '#/barons') }, icon('play'), live ? 'Continue' : 'Play'),
+        live ? h('button', { class: 'btn btn-soft', onclick: () => ui.go('#/barons') }, 'New game') : null)));
   }
   wrap.append(h('div', { class: 'section-label' }, 'Daily streaks'));
   wrap.append(h('div', { class: 'streaks' }, ...['wordle', 'sudoku', 'crossword'].map((k) => {
@@ -281,7 +296,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.11.27-3';
+const APP_VERSION = '2026.11.28-1';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
