@@ -83,7 +83,7 @@ export function mount(view, params, ui) {
 
   // layout: surface, the Great Hall, rows of rooms, then the mine layers
   const GREAT_H = 112, ROW_H = 88;
-  const ROWS = [['smelter', 'forge', 'brewery', 'tavern'], ['storeroom', 'halls', 'guard', 'jail'], ['workshop', 'depot', 'library'], ['museum', 'runehall']];
+  const ROWS = [['smelter', 'forge', 'brewery', 'tavern'], ['storeroom', 'halls', 'guard', 'jail'], ['farm', 'workshop', 'depot', 'library'], ['museum', 'runehall']];
   const ROOMS_TOP = SURFACE_H + GREAT_H;
   const ROOMS_H = ROWS.length * ROW_H + 14;
   const yLayer = (i) => ROOMS_TOP + ROOMS_H + i * LAYER_H;
@@ -324,6 +324,21 @@ export function mount(view, params, ui) {
         }
         break;
       }
+      case 'farm': {
+        // a cavern garden: glowing mushrooms in tilled beds
+        rect(cx - 20, cy + 6, 40, 6, '#4a3020'); rect(cx - 20, cy + 6, 40, 1, '#6b4a2b');
+        const crops = D.rates(meta).farm.crops;
+        const cols = crops.map((id) => D.CROP[id].color);
+        for (let k = 0; k < 6; k++) {
+          const px = cx - 17 + k * 7, c0 = cols[k % Math.max(1, cols.length)] || '#c98a5c';
+          rect(px, cy - 1, 2, 7, '#e9e2d4'); rect(px - 2, cy - 4, 6, 3, c0);
+          if (Math.sin(clock * 2 + k) > 0.3) rect(px, cy - 6, 2, 1, '#fff6c4');
+        }
+        glow(cx, cy, 20, 0.2, '170,255,200');
+        const fm = meta.dwarves.find((d) => d.role === 'farmer');
+        if (fm) drawDwarf(cx + 16, cy - 4, 1.3, fm.hood, fm.beard, clock * 3);
+        break;
+      }
       case 'runehall': {
         rect(cx - 10, cy - 14, 20, 28, '#5a6270');
         const on = 0.6 + 0.4 * Math.sin(clock * 2);
@@ -382,6 +397,18 @@ export function mount(view, params, ui) {
       for (let k = 0; k < 6; k++) rect(W * (0.0 + k * 0.012), GATE_B + 18 - k * 3, 6, 2, day ? '#c9a77a' : '#6e5a44');
       const pine = (x, y, s0) => { const c = day ? '#2f6b45' : '#1d3b2b'; for (let k = 0; k < 4; k++) rect(x - (k + 1) * 2 * s0, y - 16 * s0 + k * 4 * s0, (k + 1) * 4 * s0, 4 * s0, c); rect(x - 1, y, 2, 3 * s0, '#5c3f27'); };
       pine(W * 0.9, 116, 0.9); pine(W * 0.95, 120, 1.1); pine(W * 0.84, 106, 0.7);
+      // mountain fields for the crops that grow in the open
+      if (meta.rooms.farm) {
+        const open = D.rates(meta).farm.crops.filter((id) => id !== 'mushroom');
+        [...new Set(open)].slice(0, 4).forEach((id, k) => {
+          const fx = W * 0.8 + (k % 2) * 34 - 20, fy = SURFACE_H - 6 - Math.floor(k / 2) * 12;
+          const c0 = D.CROP[id].color;
+          rect(fx, fy, 30, 8, day ? '#6b8f3a' : '#2f4a22');
+          if (id === 'goats') { for (let g0 = 0; g0 < 3; g0++) { const gx0 = fx + 4 + g0 * 9 + (Math.sin(clock * 0.5 + g0) > 0 ? 1 : 0); rect(gx0, fy - 2, 5, 3, c0); rect(gx0 + 4, fy - 4, 2, 2, c0); } }
+          else if (id === 'bees') { for (let b0 = 0; b0 < 3; b0++) { rect(fx + 3 + b0 * 9, fy - 4, 6, 6, '#c98a2c'); rect(fx + 3 + b0 * 9, fy - 2, 6, 1, '#7a5536'); } if (Math.sin(clock * 5) > 0) rect(fx + 12, fy - 9, 1, 1, '#ffd34d'); }
+          else for (let k2 = 0; k2 < 7; k2++) rect(fx + 2 + k2 * 4, fy - 3 - (Math.sin(clock * 1.5 + k2) > 0.6 ? 1 : 0), 2, 4, c0);
+        });
+      }
       drawGate(meta.rooms.gatehouse);
       // caravans at the foot of the mountain
       const here = D.PEOPLES.filter((P) => { const c = meta.caravans && meta.caravans[P.id]; return c && c.last && D.now() - c.last.at < 6 * 3600000; });
@@ -567,7 +594,7 @@ export function mount(view, params, ui) {
   // ----- panel -----
   let tab = { dwarves: 'clan', runes: 'lore', relics: 'treasures' }[store.get('dv:tab', 'hold')] || store.get('dv:tab', 'hold');
   let qty = 1;
-  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
+  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['farms', 'Farms'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
   function setTab(id) { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); }
   function drawTabs() {
     tabsEl.replaceChildren(...TABS.map(([id, l]) => h('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); } }, l)));
@@ -580,6 +607,7 @@ export function mount(view, params, ui) {
     if (tab === 'hold') body.replaceChildren(holdTab());
     else if (tab === 'clan') body.replaceChildren(dwarvesTab());
     else if (tab === 'craft') body.replaceChildren(craftTab());
+    else if (tab === 'farms') body.replaceChildren(farmsTab());
     else if (tab === 'trade') body.replaceChildren(tradeTab());
     else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab()));
     else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
@@ -649,6 +677,7 @@ export function mount(view, params, ui) {
       case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore`;
       case 'guard': return `Defense ${f(r.defense)} against raids of about ${f(r.threat)}`;
       case 'runehall': return L ? `Rune carving ${10 * L}% faster` : 'Build it to carve runes';
+      case 'farm': return L ? `${D.farmPlots(meta)} plots · food ${Math.round(r.farm.frac.food * 100)}% · grain ${Math.round(r.farm.frac.grain * 100)}%` : 'Build it to grow food, grain, paper, honey and flax';
       case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% (more with ale, musicians and poets)` : 'Build it for music, poetry and higher spirits';
       case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works ${Math.round(D.craftSpeed(meta, r) * 100)}% of its metal’s bars` : 'Build it to craft goods for caravans';
       case 'depot': return L ? `Each caravan buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
@@ -751,7 +780,7 @@ export function mount(view, params, ui) {
       const perHour = g ? D.benchRate(meta, r, g, D.craftSpeed(meta, r), sharing) * 3600 : 0;
       const sel = h('select', { class: 'dv-select', onchange: (e) => { meta.slots[k] = e.target.value; save(); renderBody(); } },
         h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto (best seller)'),
-        ...D.GOODS.filter((x) => D.goodUnlocked(meta, x)).map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
+        ...D.GOODS.filter((x) => !x.farm && D.goodUnlocked(meta, x)).map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
       const short = g && meta.bars[g.metal] - keep[g.metal] < g.bars;
       out.push(h('div', { class: 'dv-item', style: { '--m': g ? D.LAYERS[g.metal].color : 'transparent' } },
         h('div', { class: 'lbl' }, h('b', {}, `Bench ${k + 1}`), h('small', {}, g ? `${g.name}: ${perHour >= 10 ? f(perHour) : perHour.toFixed(1)}/h · ${g.bars} ${D.LAYERS[g.metal].metal} bars${g.gems ? ` + ${g.gems} gems` : ''} each · worth ${f(D.goodValue(g, r.goldMult))}${short ? ' · waiting for bars' : ''}` : 'Nothing to craft yet: smelt more bars')), sel));
@@ -764,6 +793,38 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-item', style: { '--m': D.LAYERS[g.metal].color } }, h('div', { class: 'lbl' }, h('b', {}, g.name), h('small', {}, `${f(s0.n)} in store${s0.mw ? ` (${f(s0.mw)} masterwork)` : ''} · worth ${f(s0.value)} · ${g.kind}`))));
     }
     out.push(h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Sell masterworks to caravans', h('small', {}, 'Off keeps them in the stockpile (they still count toward your treasures).')), toggleEl(meta.sellMasterworks, (v) => { meta.sellMasterworks = v; save(); })));
+    return h('div', {}, ...out);
+  }
+  function farmsTab() {
+    if (!meta.rooms.farm) return h('div', {}, h('p', { class: 'hint' }, 'Build the Farms (Hold tab) to grow food, grain, paper, honey and flax. Everything they grow is a bonus on top of what the hold already does.'));
+    const r = D.rates(meta), F = r.farm;
+    const crops = F.crops;
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, `Farms · ${crops.length} plot${crops.length > 1 ? 's' : ''}`),
+      h('small', {}, `Each plot yields ×${F.yield.toFixed(1)} (farm level and farmers). Plots on Auto grow whatever the hold is shortest of.`))];
+    const need = (key, label, effect) => {
+      const n = F.need[key];
+      if (!n) return null;
+      const p = F.frac[key];
+      return h('div', { class: 'dv-need-row' }, h('div', {}, h('b', {}, label), h('small', {}, effect(p))),
+        h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(0) + '%' } })), h('small', {}, `${f(F.made[key])} / ${f(n)} per hour`));
+    };
+    out.push(h('div', { class: 'dv-card' }, h('b', {}, 'What the farms provide'),
+      need('food', 'Food', (p) => `A well-fed clan: spirits +${Math.round(15 * p)}%`),
+      need('grain', 'Barley for the brewery', (p) => `Ale +${Math.round(50 * p)}%`),
+      need('honey', 'Honey for mead', (p) => `Tavern cheer +${Math.round(30 * p)}%`),
+      need('paper', 'Paper for scribes', (p) => `Books written ${Math.round(100 * p)}% faster`),
+      need('wax', 'Wax for library candles', (p) => `Books written ${Math.round(30 * p)}% faster`),
+      need('vellum', 'Vellum', (p) => `Finer books (like +${Math.round(4 * p)} scribe levels)`),
+      F.made.flax ? h('div', { class: 'dv-need-row' }, h('div', {}, h('b', {}, 'Linen garments'), h('small', {}, `${f(F.made.flax)} per hour go to the stockpile for caravans`))) : null));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Plots')));
+    crops.forEach((id, k) => {
+      const cur = meta.plots[k] || 'auto';
+      const c = D.CROP[id];
+      const sel = h('select', { class: 'dv-select', onchange: (e) => { meta.plots[k] = e.target.value; save(); renderBody(); } },
+        h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto'), ...D.CROPS.map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
+      out.push(h('div', { class: 'dv-item', style: { '--m': c.color } }, h('div', { class: 'lbl' }, h('b', {}, `Plot ${k + 1}: ${c.name}`), h('small', {}, c.desc)), sel));
+    });
+    if (!meta.dwarves.some((d) => d.role === 'farmer')) out.push(h('p', { class: 'hint' }, 'Assign farmers in the Clan tab for bigger harvests.'));
     return h('div', {}, ...out);
   }
   function toggleEl(value, onChange) {

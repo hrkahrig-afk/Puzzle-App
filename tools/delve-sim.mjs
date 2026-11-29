@@ -44,6 +44,7 @@ function buyLoop(horizon) {
       if (room.id === 'guard') roi = r.defense < r.threat * 1.4 ? 1 : 0;
       if (room.id === 'runehall') roi = meta.rooms.runehall < 1 ? 1 : 0;
       if (!process.env.OLD) {
+        if (room.id === 'farm') roi = meta.rooms.farm < 12 ? r.gold * 0.06 / cu.gold : 0;
         if (room.id === 'tavern') roi = r.tavernBonus < 0.45 ? r.gold * 0.05 / cu.gold : 0;
         if (room.id === 'workshop' || room.id === 'depot') roi = r.gold * 0.06 / cu.gold;
         if (room.id === 'jail') roi = meta.rooms.jail < 4 ? 1 : 0;
@@ -66,7 +67,7 @@ function buyLoop(horizon) {
       const n = meta.dwarves.length;
       const want = r.aleFrac < 1 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : r.defense < r.threat ? 'guard' : meta.depth >= 3 && !(counts.prospector) ? 'prospector'
         : !process.env.OLD && meta.rooms.workshop && (counts.artisan || 0) < n / 6 ? 'artisan' : !process.env.OLD && meta.rooms.tavern && (counts.musician || 0) < 2 ? 'musician'
-        : !process.env.OLD && meta.rooms.library && (counts.scribe || 0) < 2 ? 'scribe' : !process.env.OLD && meta.rooms.depot && !(counts.poet) ? 'poet'
+        : !process.env.OLD && meta.rooms.library && (counts.scribe || 0) < 2 ? 'scribe' : !process.env.OLD && meta.rooms.depot && !(counts.poet) ? 'poet' : !process.env.OLD && meta.rooms.farm && (counts.farmer || 0) < 2 ? 'farmer'
         : (counts.smith || 0) < (counts.miner || 0) / 2 ? 'smith' : 'miner';
       D.hire(meta, want, rand);
     }

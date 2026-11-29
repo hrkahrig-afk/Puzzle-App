@@ -704,3 +704,8 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-card.people { border-left: 4px solid var(--p); }
 .dv-toggle { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); margin-top: 8px; }
 .dv-canvas { image-rendering: pixelated; }
+.dv-need-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.dv-need-row > div:first-child { display: flex; flex-direction: column; }
+.dv-need-row b { font-size: 14px; }
+.dv-need-row .dv-bar { grid-column: 1 / -1; margin: 3px 0 0; }
+.dv-need-row > small { grid-column: 2; grid-row: 1; align-self: center; color: var(--muted); font-size: 12px; white-space: nowrap; }

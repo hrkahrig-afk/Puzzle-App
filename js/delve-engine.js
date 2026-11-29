@@ -66,6 +66,7 @@ export const ROOMS = [
   { id: 'jail',      name: 'Jail',        c0: 1500, g: 1.5, desc: 'Holds captured raiders, who give away their kin’s plans', unlock: 1 },
   { id: 'library',   name: 'Library',     c0: 3e4, g: 1.55, desc: 'Shelves for the scribes’ books', unlock: 2 },
   { id: 'museum',    name: 'Museum',      c0: 4e5, g: 1.6,  desc: 'Displays legendary artifacts', unlock: 3 },
+  { id: 'farm',      name: 'Farms',       c0: 100, g: 1.42, desc: 'Cavern gardens and mountain fields: food, grain, paper, honey and more', unlock: 0 },
   { id: 'greathall', name: 'Great Hall',  grand: [1, 2, 3, 5, 7], desc: 'A vast pillared hall: spirits rise and visitors are awed', unlock: 1 },
   { id: 'gatehouse', name: 'Gatehouse',   grand: [0, 1, 3, 4, 6], desc: 'The great gate of the hold: defense, and visitors are awed', unlock: 0 },
 ];
@@ -100,6 +101,7 @@ export const ROLES = [
   { id: 'musician',   name: 'Musician',   desc: 'Plays in the tavern: spirits rise' },
   { id: 'poet',       name: 'Poet',       desc: 'Recites in the tavern; their songs win favor with traders' },
   { id: 'scribe',     name: 'Scribe',     desc: 'Writes books for the library' },
+  { id: 'farmer',     name: 'Farmer',     desc: 'Tends the farms: bigger harvests' },
 ];
 export const TRAITS = {
   stout:    { name: 'Stout',     desc: '+15% at their work' },
@@ -205,7 +207,7 @@ export function newMeta(rand = Math.random) {
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
     stats: { goldEarned: 0, goldHold: 0, raidsWon: 0, raidsLost: 0, horns: 0, veins: 0, deepest: 1 },
     nextRaid: t + 15 * 60 * 1000,
-    slots: [], stock: {}, artifacts: [], books: [0, 0, 0, 0, 0, 0], bookProgress: 0, prisoners: [],
+    slots: [], plots: [], stock: {}, artifacts: [], books: [0, 0, 0, 0, 0, 0], bookProgress: 0, prisoners: [],
     favor: { dwarf: 0, elf: 0, human: 0 }, caravans: {}, sellMasterworks: true,
   };
   m.dwarves.push(makeDwarf(m, rand, 'miner'));
@@ -218,6 +220,7 @@ export function migrate(m) {
   for (const r of ROOMS) if (m.rooms[r.id] == null) m.rooms[r.id] = r.start || 0;
   if (!m.favor) m.favor = { dwarf: 0, elf: 0, human: 0 };
   if (!m.books) m.books = [0, 0, 0, 0, 0, 0];
+  if (!m.plots) m.plots = [];
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
   return m;
 }
@@ -230,15 +233,17 @@ export function rates(meta) {
   const ds = meta.dwarves;
   // ale and morale first (some traits depend on it)
   const brewers0 = ds.filter((d) => d.role === 'brewer').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-  const aleSupply = (meta.rooms.brewery * 1.2 + brewers0 * 1.5) * (1 + relicSum(meta, 'ale')) * mod(meta, 'ale');
+  const farm = farmOutput(meta);
+  const aleSupply = (meta.rooms.brewery * 1.2 + brewers0 * 1.5) * (1 + relicSum(meta, 'ale')) * mod(meta, 'ale') * (1 + 0.5 * farm.frac.grain);
   const aleNeed = ds.reduce((a, d) => a + (d.trait === 'thirsty' ? 2 : 1), 0);
   const aleFrac = Math.min(1, aleNeed ? aleSupply / aleNeed : 1);
   // the tavern: ale plus music and poetry
   const ent = ds.filter((d) => d.role === 'musician' || d.role === 'poet').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-  const cheer = (meta.rooms.tavern * 1.5 + 4 * ent + 4 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer'));
+  const cheer = (meta.rooms.tavern * 1.5 + 4 * ent + 4 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer')) * (1 + 0.3 * farm.frac.honey);
   const tavernBonus = meta.rooms.tavern ? 0.4 * (1 - Math.exp(-cheer / 25)) : 0;
   const herbs = Math.min(0.1, 0.02 * favorLevel(meta, 'elf'));
-  const morale = 0.75 + 0.5 * aleFrac + tavernBonus + herbs;
+  const fed = 0.15 * farm.frac.food; // a well-fed clan works harder
+  const morale = 0.75 + 0.5 * aleFrac + tavernBonus + herbs + fed;
   const sum = (role) => ds.filter((d) => d.role === role).reduce((a, d) => a + dwarfPower(meta, d, morale), 0);
   const miners = sum('miner'), smiths = sum('smith'), guards = sum('guard'), prospectors = sum('prospector');
   const global = morale * renownMult(meta);
@@ -265,7 +270,7 @@ export function rates(meta) {
   const defense = (5 + 12 * G * Math.pow(1.3, G)) * (1 + 0.35 * guards) * Math.pow(1.2, runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs);
   const threat = raidStrength(meta);
   const artisans = sum('artisan'), scribes = sum('scribe'), poets = sum('poet');
-  return { ore, totalOre, smeltCap, share, bars, gold, gems, morale, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, miners, smiths, guards, prospectors, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, relicChance: prospectGems * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') };
+  return { ore, totalOre, smeltCap, share, bars, gold, gems, morale, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, relicChance: prospectGems * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') };
 }
 export function raidStrength(meta) {
   const d = meta.depth;
@@ -280,6 +285,7 @@ export function tick(meta, dt, rand = Math.random) {
   xpTick(meta, dt);
   craftTick(meta, r, dt, rand);
   libraryTick(meta, r, dt, rand);
+  farmTick(meta, r, dt);
   return r;
 }
 function gainRates(meta, r, dt, into = meta) {
@@ -311,6 +317,7 @@ export function away(meta, seconds, rand = Math.random) {
   const made = craftTick(meta, r, worked, rand);
   for (const [id, n] of Object.entries(made)) p.crafted[id] = (p.crafted[id] || 0) + n;
   libraryTick(meta, r, worked, rand);
+  farmTick(meta, r, worked);
   p.masterworks += (meta.stats.masterworks || 0) - before2.mw;
   p.artifacts.push(...meta.artifacts.slice(before2.arts).map((a) => a.id));
   p.books.push((meta.books || []).reduce((a, b) => a + b, 0) - before2.books);
@@ -516,7 +523,7 @@ export function foundHold(meta, mountain) {
   meta.gold = 15 * (1 + meta.renown); meta.bars = Array(NAMED_LAYERS).fill(0);
   meta.depth = 1; meta.shafts = [1]; meta.dig = null; meta.pending = null;
   meta.rooms = Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0]));
-  meta.slots = []; meta.stock = {}; meta.prisoners = [];
+  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = [];
   meta.horn.readyAt = t;
   meta.stats.goldHold = 0;
   meta.nextRaid = t + 15 * 60 * 1000;
@@ -569,6 +576,7 @@ export const GOODS = [
   { id: 'shields',  name: 'Rune-carved shields', metal: 6, bars: 8, time: 7200,  kind: 'weapons' },
   { id: 'lenses',   name: 'Voidglass lenses',   metal: 7, bars: 5,  time: 7200,  kind: 'jewelry', gems: 3 },
   { id: 'crowns',   name: 'Deepheart crowns',   metal: 8, bars: 8,  time: 14400, kind: 'fine', gems: 5 },
+  { id: 'linen',    name: 'Linen garments',     metal: 0, bars: 0,  time: 0,     kind: 'fine', farm: true },
 ];
 export const GOOD = Object.fromEntries(GOODS.map((g) => [g.id, g]));
 // a crafted good is worth several times the ore that went into it, with all of the hold's gold bonuses
@@ -597,9 +605,9 @@ export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avo
   let best = null, bv = 0;
   const keep = keepBars(meta);
   for (const g of GOODS) {
-    if (!goodUnlocked(meta, g) || avoid.includes(g.metal)) continue;
+    if (g.farm || !goodUnlocked(meta, g) || avoid.includes(g.metal)) continue;
     const ok = r.bars[g.metal] > 0 || meta.bars[g.metal] - keep[g.metal] >= g.bars * 3;
-    if (!ok || (g.gems && meta.gems < g.gems * 3)) continue;
+    if (!ok || (g.gems && meta.gems - gemReserve(meta) < g.gems * 3)) continue;
     const v = goodValue(g, r.goldMult) / g.bars * Math.max(r.bars[g.metal], 1e-9);
     if (v > bv) { bv = v; best = g.id; }
   }
@@ -627,6 +635,12 @@ export function keepBars(meta) {
   }
   return keep;
 }
+// gems the crafters leave alone: enough for the most expensive rune you could carve next
+export function gemReserve(meta) {
+  let most = 20;
+  for (const R0 of RUNES) { const c = runeCost(meta, R0.id); if (c) most = Math.max(most, c.gems); }
+  return meta.depth >= 3 ? most : 20;
+}
 export function craftTick(meta, r, dt, rand = Math.random) {
   const made = {};
   const n = craftSlots(meta);
@@ -645,7 +659,7 @@ export function craftTick(meta, r, dt, rand = Math.random) {
     const sharing = ids.filter((x) => x && GOOD[x].metal === g.metal).length;
     let want = (meta.craftCarry[k] || 0) + benchRate(meta, r, g, speed, sharing) * dt;
     let items = Math.floor(want);
-    items = Math.min(items, Math.floor(Math.max(0, meta.bars[g.metal] - keep[g.metal]) / g.bars), g.gems ? Math.floor(Math.max(0, meta.gems - 20) / g.gems) : Infinity);
+    items = Math.min(items, Math.floor(Math.max(0, meta.bars[g.metal] - keep[g.metal]) / g.bars), g.gems ? Math.floor(Math.max(0, meta.gems - gemReserve(meta)) / g.gems) : Infinity);
     meta.craftCarry[k] = items < Math.floor(want) ? 0 : want - items;
     if (items <= 0) continue;
     meta.bars[g.metal] -= items * g.bars;
@@ -817,9 +831,10 @@ export const libraryXp = (meta) => 1 + 0.015 * Math.pow(knowledge(meta), 0.7);
 export const libraryStartLevel = (meta) => Math.min(15, Math.floor(Math.pow(knowledge(meta), 0.35)));
 export function libraryTick(meta, r, dt, rand = Math.random) {
   if (!meta.rooms.library || !r.scribes) return 0;
-  meta.bookProgress = (meta.bookProgress || 0) + r.scribes * dt / (8 * 3600); // a scribe writes a book in about 8 hours
+  const fr = r.farm ? r.farm.frac : { paper: 0, wax: 0, vellum: 0 };
+  meta.bookProgress = (meta.bookProgress || 0) + r.scribes * (1 + fr.paper + 0.3 * fr.wax) * dt / (8 * 3600); // a scribe writes a book in about 8 hours (faster with paper and candles)
   let n = 0;
-  const s = bestLevel(meta, 'scribe');
+  const s = bestLevel(meta, 'scribe') + Math.round(4 * fr.vellum); // fine vellum makes for finer books
   while (meta.bookProgress >= 1) {
     meta.bookProgress -= 1; n++;
     const leg = Math.min(0.01, 0.0005 * s), mw = Math.min(0.06, 0.003 + 0.0015 * s), ex = 0.04 + 0.004 * s, sup = 0.12 + 0.006 * s, fine = 0.3 + 0.004 * s;
@@ -843,3 +858,73 @@ function capture(meta, foe) {
 export const prisonerCount = (meta) => (meta.prisoners || []).filter((p) => p.until > now()).length;
 // each prisoner gives away their kin's plans: raids are weaker
 export const jailMult = (meta) => 1 - Math.min(0.45, 0.04 * prisonerCount(meta));
+
+// =====================================================================
+// Farms: cavern gardens and mountain fields
+// =====================================================================
+export const CROPS = [
+  { id: 'mushroom', name: 'Cave mushrooms', desc: 'Food for the clan', makes: { food: 6 }, color: '#c98a5c' },
+  { id: 'barley',   name: 'Barley',         desc: 'Grain for the brewery: more ale', makes: { grain: 5 }, color: '#e8c25a' },
+  { id: 'reeds',    name: 'Paper reeds',    desc: 'Paper for the scribes: books come faster', makes: { paper: 4 }, color: '#8fbf6a' },
+  { id: 'goats',    name: 'Goats',          desc: 'Cheese to eat, and vellum for finer books', makes: { food: 3, vellum: 2 }, color: '#e9e2d4' },
+  { id: 'bees',     name: 'Beehives',       desc: 'Honey for mead in the tavern, wax for library candles', makes: { honey: 3, wax: 3 }, color: '#ffc52e' },
+  { id: 'flax',     name: 'Flax',           desc: 'Linen garments to sell to caravans', makes: { flax: 4 }, color: '#7fa8ff' },
+];
+export const CROP = Object.fromEntries(CROPS.map((c) => [c.id, c]));
+export const farmPlots = (meta) => (meta.rooms.farm ? Math.min(8, 1 + Math.floor(meta.rooms.farm / 3)) : 0);
+// how much of each thing the hold would like (per hour)
+export function farmNeeds(meta) {
+  const n = meta.dwarves.length;
+  const scribes = meta.dwarves.filter((d) => d.role === 'scribe').length;
+  return {
+    food: 2 * n,
+    grain: 2 + 1.5 * meta.rooms.brewery,
+    paper: meta.rooms.library ? 2 + 3 * scribes : 0,
+    vellum: meta.rooms.library ? 1 + 1.5 * scribes : 0,
+    honey: meta.rooms.tavern ? 2 + meta.rooms.tavern : 0,
+    wax: meta.rooms.library ? 2 + scribes : 0,
+    flax: meta.rooms.depot ? 1 : 0,
+  };
+}
+function plotYield(meta) {
+  const L = meta.rooms.farm;
+  const farmers = meta.dwarves.filter((d) => d.role === 'farmer').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
+  return L ? (1 + 0.15 * L) * (1 + 0.3 * farmers) : 0;
+}
+// what each plot grows; Auto plots grow whatever the hold is shortest of
+export function plotCrops(meta) {
+  const n = farmPlots(meta), out = Array(n).fill(null);
+  const y = plotYield(meta), need = farmNeeds(meta), have = Object.fromEntries(Object.keys(need).map((k) => [k, 0]));
+  for (let k = 0; k < n; k++) if (meta.plots[k] && meta.plots[k] !== 'auto') { out[k] = meta.plots[k]; for (const [res, v] of Object.entries(CROP[out[k]].makes)) have[res] += v * y; }
+  for (let k = 0; k < n; k++) {
+    if (out[k]) continue;
+    let best = 'mushroom', bs = -1;
+    for (const c of CROPS) {
+      // value of a crop: how much it fills what is still missing
+      let sc = 0;
+      for (const [res, v] of Object.entries(c.makes)) { const miss = Math.max(0, need[res] - have[res]); sc += Math.min(miss, v * y) / Math.max(1, need[res]) * (res === 'food' ? 1.3 : 1); }
+      if (c.id === 'flax' && need.flax) sc = Math.max(sc, 0.05);
+      if (sc > bs) { bs = sc; best = c.id; }
+    }
+    out[k] = best;
+    for (const [res, v] of Object.entries(CROP[best].makes)) have[res] += v * y;
+  }
+  return out;
+}
+export function farmOutput(meta) {
+  const need = farmNeeds(meta), y = plotYield(meta);
+  const made = Object.fromEntries(Object.keys(need).map((k) => [k, 0]));
+  const crops = plotCrops(meta);
+  for (const id of crops) for (const [res, v] of Object.entries(CROP[id].makes)) made[res] += v * y;
+  const frac = Object.fromEntries(Object.keys(need).map((k) => [k, need[k] ? Math.min(1, made[k] / need[k]) : 0]));
+  return { need, made, frac, crops, yield: y };
+}
+// flax becomes linen garments for the caravans
+export function farmTick(meta, r, dt) {
+  const flax = r.farm ? r.farm.made.flax : 0;
+  if (!flax || !meta.rooms.farm) return;
+  const n = flax * dt / 3600;
+  const st = meta.stock.linen || (meta.stock.linen = { n: 0, value: 0, mw: 0 });
+  st.n += n;
+  st.value += n * r.gold * 40; // each garment is worth about 40 seconds of the hold's income
+}
