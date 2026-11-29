@@ -755,3 +755,15 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-qty-note { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11.5px; }
 .dv-buy { max-width: 46%; }
 .dv-buy small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dv-chip.stone i { background: linear-gradient(135deg, #fff8, var(--m) 45%, color-mix(in srgb, var(--m) 55%, #000)); border-radius: 2px; width: 13px; height: 11px; }
+.dv-card.company { border-left: 3px solid var(--dwarf); }
+.dv-recruit { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dv-recruit .dv-buy { flex: 1 1 60px; min-width: 60px; }
+.dv-perk { margin-top: 6px; }
+.dv-perk .row { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.dv-perk .btn { flex: 1 1 130px; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 8px 10px; }
+.dv-perk .btn small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.dv-step { min-width: 40px; padding: 6px 0; }
+.dv-warn-txt { color: var(--warn, #c0392b); }
+.dv-note { margin: 0 0 14px; text-align: left; }
+.dv-note p { margin: 6px 0 0; font-size: 14px; }

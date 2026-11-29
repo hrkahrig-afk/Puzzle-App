@@ -26,69 +26,103 @@ export function layer(i) {
   return { ...base, id: 'deep' + k, name: `Endless Deep ${k}`, metal: 'Deepheart', foes: base.foes };
 }
 export const metalOf = (i) => Math.min(i, NAMED_LAYERS - 1); // bars index (endless layers share Deepheart)
-export const VALUE_GROWTH = 13;
-export const layerValue = (i) => Math.pow(VALUE_GROWTH, i);
+export const VALUE_GROWTH = 1.1;
+// gently richer for the first six layers, then much richer in the deep (year-scale goals)
+export const layerValue = (i) => Math.pow(VALUE_GROWTH, Math.min(i, 5)) * Math.pow(1.6, Math.max(0, i - 5));
 // time to dig open layer i (seconds)
-const DIG_TIMES = [0, 40, 240, 900, 7200, 30 * 3600, 5 * 86400, 14 * 86400, 40 * 86400];
+const DIG_TIMES = [0, 600, 1800, 86400, 5 * 86400, 14 * 86400, 30 * 86400, 60 * 86400, 120 * 86400];
 export function digTimeBase(i) {
   if (i < DIG_TIMES.length) return DIG_TIMES[i];
-  return 40 * 86400 * Math.pow(1.3, i - DIG_TIMES.length + 1);
+  return 120 * 86400 * Math.pow(1.4, i - DIG_TIMES.length + 1);
 }
-const DIG_GOLD = [0, 150, 3000, 5e4, 1.5e6, 4e7, 8e8, 1.5e10, 3e11];
+const DIG_GOLD = [0, 10, 25, 400, 4000, 25000, 1.2e5, 6e5, 3e6];
+const DIG_BARS = [null, [[0, 25]], [[0, 10], [1, 4]], [[1, 100], [2, 150]], [[3, 600]], [[4, 1500]], [[5, 3000]], [[6, 6000]], [[7, 12000]]];
+// cost to open layer i: gold and bars of the metals above
 export function digCost(i) {
-  // roughly several hours of the hold's income at the time, more for deeper layers
-  const k = i < DIG_GOLD.length ? DIG_GOLD[i] : DIG_GOLD[DIG_GOLD.length - 1] * Math.pow(12, i - DIG_GOLD.length + 1);
-  const gold = Math.round(k * layerValue(i - 1));
-  const bars = Math.round(12 * Math.pow(2.1, i - 1));
-  return { gold, bars, metal: metalOf(i - 1) };
+  const gold = i < DIG_GOLD.length ? DIG_GOLD[i] : DIG_GOLD[DIG_GOLD.length - 1] * Math.pow(4, i - DIG_GOLD.length + 1);
+  const need = i < DIG_BARS.length ? DIG_BARS[i] : [[NAMED_LAYERS - 1, Math.round(20000 * Math.pow(2, i - DIG_BARS.length))]];
+  return { gold, need, bars: need[0][1], metal: need[0][0] };
 }
 
 // ---------- Shafts ----------
-export const SHAFT_ORE = 0.4;      // ore per second per level
-export const SHAFT_G = 1.22;
-export const shaftCost = (i, L) => Math.ceil(5 * layerValue(i) * Math.pow(1.7, i) * Math.pow(SHAFT_G, L));
-export const milestone = (L) => Math.pow(2, Math.floor(L / 25));
+export const ORE_PER_MINER = 6;   // ore per hour for one miner at a level-0 shaft
+export const shaftMult = (L) => 1 + 0.05 * Math.sqrt(L);
+export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
+export const shaftCost = (i, L) => Math.ceil(2 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(1.07, L) * Math.pow(3, i));
+export const milestone = () => 1;
 export const ORE_PER_BAR = 6;
+
+// ---------- Building stone ----------
+export const STONES = [
+  { id: 'grey',  name: 'Grey stone',         color: '#9a8f88' },
+  { id: 'sand',  name: 'Sandstone',          color: '#d8b27a' },
+  { id: 'white', name: 'White marble',       color: '#efe9df' },
+  { id: 'green', name: 'Green marble',       color: '#5f8f79' },
+  { id: 'goldm', name: 'Gold-veined marble', color: '#f0d27a' },
+];
+// stone brought up per ore, by layer: [grey, sand, white, green, gold-veined]
+// stone per ore by layer: [grey, sandstone, white marble, green marble, gold-veined marble]
+const STONE_YIELD = [[3, 0, 0, 0, 0], [1.5, 1, 0, 0, 0], [1.5, 0.6, 0, 0, 0], [1, 0.6, 0.15, 0, 0], [1, 0.5, 0.1, 0.02, 0], [1, 0.5, 0.15, 0.04, 0.01], [1, 0.5, 0.2, 0.08, 0.02], [1, 0.5, 0.25, 0.12, 0.04], [1, 0.5, 0.3, 0.15, 0.06]];
+export const stoneYield = (i) => STONE_YIELD[Math.min(i, STONE_YIELD.length - 1)];
 
 // ---------- Rooms ----------
 // Room levels 10+ also need bars: levels 10-19 copper, 20-29 iron, and so on.
 export const ROOMS = [
-  { id: 'smelter',   name: 'Smelter',     c0: 30,  g: 1.42, desc: 'Turns ore into bars', unlock: 0 },
-  { id: 'brewery',   name: 'Brewery',     c0: 40,  g: 1.4,  desc: 'Ale keeps the clan’s spirits up', unlock: 0 },
-  { id: 'storeroom', name: 'Storerooms',  c0: 60,  g: 1.38, desc: 'How long the hold keeps working while you’re away', unlock: 0, start: 1 },
-  { id: 'halls',     name: 'Halls',       c0: 80,  g: 1.9,  desc: 'Beds for more dwarves', unlock: 0, start: 1 },
-  { id: 'forge',     name: 'Forge',       c0: 400, g: 1.45, desc: 'Crafts ore into fine goods: more gold', unlock: 1 },
-  { id: 'guard',     name: 'Guardhouse',  c0: 300, g: 1.42, desc: 'Defends the hold from raids', unlock: 1 },
-  { id: 'runehall',  name: 'Rune Hall',   c0: 5e4, g: 1.6,  desc: 'Carves runes of power; faster rune carving', unlock: 2 },
-  { id: 'tavern',    name: 'Tavern',      c0: 150, g: 1.45, desc: 'Ale, songs and company: spirits soar', unlock: 0 },
-  { id: 'workshop',  name: 'Craft Hall',  c0: 500, g: 1.45, desc: 'Artisans craft goods for trade', unlock: 1 },
-  { id: 'depot',     name: 'Trade Depot', c0: 800, g: 1.5,  desc: 'Caravans of other peoples trade here', unlock: 1 },
-  { id: 'jail',      name: 'Jail',        c0: 1500, g: 1.5, desc: 'Holds captured raiders, who give away their kin’s plans', unlock: 1 },
-  { id: 'library',   name: 'Library',     c0: 3e4, g: 1.55, desc: 'Shelves for the scribes’ books', unlock: 2 },
-  { id: 'museum',    name: 'Museum',      c0: 4e5, g: 1.6,  desc: 'Displays legendary artifacts', unlock: 3 },
-  { id: 'farm',      name: 'Farms',       c0: 100, g: 1.42, desc: 'Cavern gardens and mountain fields: food, grain, paper, honey and more', unlock: 0 },
-  { id: 'greathall', name: 'Great Hall',  grand: [1, 2, 3, 5, 7], desc: 'A vast pillared hall: spirits rise and visitors are awed', unlock: 1 },
-  { id: 'gatehouse', name: 'Gatehouse',   grand: [0, 1, 3, 4, 6], desc: 'The great gate of the hold: defense, and visitors are awed', unlock: 0 },
+  { id: 'smelter',   name: 'Smelter',     c0: 4,  desc: 'Turns ore into bars', unlock: 0 },
+  { id: 'brewery',   name: 'Brewery',     c0: 3,  desc: 'Ale for the clan: every dwarf drinks', unlock: 0 },
+  { id: 'storeroom', name: 'Storerooms',  c0: 5,  desc: 'How long the hold keeps working while you’re away', unlock: 0, start: 1 },
+  { id: 'halls',     name: 'Halls',       c0: 12,  desc: 'Housing districts: beds for the clan', unlock: 0, start: 1 },
+  { id: 'farm',      name: 'Farms',       c0: 4,  desc: 'Cavern gardens and fields: food for every dwarf, and more', unlock: 0 },
+  { id: 'tavern',    name: 'Tavern',      c0: 10,  desc: 'Ale, songs and company: spirits soar, and migrants hear of it', unlock: 0 },
+  { id: 'forge',     name: 'Forge',       c0: 15,  desc: 'Crafts ore into fine goods: more gold', unlock: 1 },
+  { id: 'guard',     name: 'Guardhouse',  c0: 12,  desc: 'Defends the hold from raids', unlock: 1 },
+  { id: 'guildhall', name: 'Guild Hall',  c0: 150, desc: 'Charters companies of workers led by your heroes', unlock: 3 },
+  { id: 'workshop',  name: 'Craft Hall',  c0: 40, desc: 'Artisans craft goods for trade', unlock: 1 },
+  { id: 'depot',     name: 'Trade Depot', c0: 50, desc: 'Caravans of other peoples trade here', unlock: 1 },
+  { id: 'jail',      name: 'Jail',        c0: 60, desc: 'Holds captured raiders, who give away their kin’s plans', unlock: 1 },
+  { id: 'library',   name: 'Library',     c0: 500, desc: 'Shelves for the scribes’ books', unlock: 2 },
+  { id: 'runehall',  name: 'Rune Hall',   c0: 800, desc: 'Carves runes of power; faster rune carving', unlock: 2 },
+  { id: 'museum',    name: 'Museum',      c0: 5000, desc: 'Displays legendary artifacts', unlock: 3 },
+  { id: 'greathall', name: 'Great Hall',  grand: true, desc: 'A vast pillared hall: spirits rise, migrants and visitors are awed', unlock: 1 },
+  { id: 'gatehouse', name: 'Gatehouse',   grand: true, desc: 'The great gate of the hold: defense, and visitors are awed', unlock: 0 },
 ];
 export const GRAND_STAGES = {
   gatehouse: ['Stone gate with torches', 'Iron-bound gates and guardian statues', 'Colossal columns and a vaulted gate', 'The Founder’s face carved above the gate', 'Gates of starsilver and gold'],
   greathall: ['Carved pillars', 'Statues of the ancestors', 'Colossal columns and braziers', 'Gilded halls', 'A cathedral of stone and gold'],
 };
-export const grandMax = (id) => ROOM[id].grand.length;
+// stage costs: gold, bars [metal, n] and stone [type, n]
+const GRAND_COST = {
+  gatehouse: [[100, [0, 50], [0, 500]], [800, [1, 200], [1, 1500]], [6000, [3, 500], [2, 4000]], [5e4, [4, 1500], [3, 10000]], [5e5, [5, 4000], [4, 30000]]],
+  greathall: [[160, [0, 80], [0, 800]], [1300, [1, 320], [1, 2500]], [10000, [3, 800], [2, 6000]], [8e4, [4, 2400], [3, 15000]], [8e5, [5, 6400], [4, 50000]]],
+};
+export const grandMax = (id) => GRAND_COST[id].length;
 export const ROOM = Object.fromEntries(ROOMS.map((r) => [r.id, r]));
+// level bands: which metal and stone a room's next levels need (and how its walls look)
+export const BAND_START = [1, 10, 25, 50, 100];
+export const bandOf = (lvl) => (lvl < 10 ? 0 : lvl < 25 ? 1 : lvl < 50 ? 2 : lvl < 100 ? 3 : 4);
+const BAND_METAL = [0, 1, 3, 4, 5];
 export function roomCost(id, L) {
   const r = ROOM[id];
-  if (r.grand) { const m = r.grand[Math.min(L, r.grand.length - 1)]; return Math.ceil(2 * digCost(m + 1).gold + 500); }
-  return Math.ceil(r.c0 * Math.pow(r.g, L));
+  if (r.grand) return GRAND_COST[id][Math.min(L, grandMax(id) - 1)][0];
+  return Math.ceil(r.c0 * Math.pow(1 + L, 1.8) * Math.pow(1.06, L));
 }
-function grandBars(id, L) { const m = ROOM[id].grand[L]; return { metal: m, bars: Math.round(15 * digCost(m + 1).bars) }; }
+function grandBars(id, L) { const c = GRAND_COST[id][L]; return { metal: c[1][0], bars: c[1][1] }; }
+function grandStone(id, L) { const c = GRAND_COST[id][L]; return { type: c[2][0], n: c[2][1] }; }
+// bars for buying level L+1 (none for a room's first level)
 export function roomBarCost(L) {
-  // the level being bought is L + 1
-  const tierIdx = Math.floor((L + 1) / 10) - 1;
-  if (tierIdx < 0) return null;
-  return { metal: Math.min(tierIdx, NAMED_LAYERS - 1), bars: Math.round(6 * Math.pow(1.6, (L + 1) % 10) * Math.pow(1.5, tierIdx)) };
+  const lvl = L + 1;
+  if (lvl <= 1) return null;
+  const b = bandOf(lvl);
+  const n = [3 * lvl, 10 * (lvl - 8), 30 * (lvl - 23), 80 * (lvl - 48), 200 * (lvl - 98)][b];
+  return { metal: BAND_METAL[b], bars: Math.round(n) };
 }
-export const capHours = (meta) => 1 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap');
+export function roomStoneCost(L) {
+  const lvl = L + 1, b = bandOf(lvl);
+  const n = [15 * lvl, 200 + 55 * (lvl - 10), 1000 + 165 * (lvl - 25), 5000 + 300 * (lvl - 50), 20000 + 1000 * (lvl - 100)][b];
+  return { type: b, n: Math.round(n * (1 - Math.min(0.3, perkSum(curMeta, 'stoneCheap')))) };
+}
+let curMeta = null; // set by rates() so stone discounts from perks apply
+export const capHours = (meta) => 5 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap') + perkSum(meta, 'cap');
 
 // ---------- Dwarves ----------
 export const ROLES = [
@@ -101,7 +135,8 @@ export const ROLES = [
   { id: 'musician',   name: 'Musician',   desc: 'Plays in the tavern: spirits rise' },
   { id: 'poet',       name: 'Poet',       desc: 'Recites in the tavern; their songs win favor with traders' },
   { id: 'scribe',     name: 'Scribe',     desc: 'Writes books for the library' },
-  { id: 'farmer',     name: 'Farmer',     desc: 'Tends the farms: bigger harvests' },
+  { id: 'farmer',     name: 'Farmer',     desc: 'Tends the farms: food for the clan' },
+  { id: 'mason',      name: 'Mason',      desc: 'Cuts building stone from every shaft' },
 ];
 export const TRAITS = {
   stout:    { name: 'Stout',     desc: '+15% at their work' },
@@ -141,11 +176,15 @@ export function makeDwarf(meta, rand = Math.random, role = 'miner') {
 }
 export const xpFor = (L) => Math.round(60 * (Math.pow(1.38, L) - 1) / 0.38); // minutes of work to reach level L
 export function dwarfLevel(d) { let L = 0; while (xpFor(L + 1) <= d.xp) L++; return L; }
-export const recruitCost = (meta) => Math.ceil(40 * Math.pow(3.4, Math.max(0, meta.dwarves.length - 1)));
-export const maxDwarves = (meta) => 1 + meta.rooms.halls;
+export const MAX_HEROES = 25;
+export const recruitCost = (meta) => Math.ceil(25 * Math.pow(1.6, Math.max(0, meta.dwarves.length - 1)));
+export const beds = (meta) => { const L = meta.rooms.halls; return 3 + 2 * L + Math.floor((L * L) / 12) + perkSum(meta, 'beds'); };
+export const population = (meta) => meta.dwarves.length + Object.values(meta.companies || {}).reduce((a, c) => a + c.workers, 0);
+// heroes (named dwarves) are capped; past that the clan grows through companies
+export const maxDwarves = (meta) => Math.min(MAX_HEROES, meta.dwarves.length + Math.max(0, beds(meta) - population(meta)));
 function dwarfPower(meta, d, morale) {
   const t = d.trait;
-  let p = 1 + 0.08 * dwarfLevel(d);
+  let p = 1 + 0.04 * dwarfLevel(d);
   if (t === 'stout') p *= 1.15;
   if (t === 'thirsty') p *= 1.2;
   if (t === 'grumpy') p *= morale >= 1.15 ? 1.3 : 0.9;
@@ -155,12 +194,12 @@ function dwarfPower(meta, d, morale) {
 
 // ---------- Runes (long research, kept forever) ----------
 export const RUNES = [
-  { id: 'delve',   name: 'Rune of Delving',   desc: '×1.12 ore from every shaft', c0: 20,  g: 1.6, t0: 1800,   tg: 1.6 },
-  { id: 'smelt',   name: 'Rune of the Furnace', desc: '×1.15 smelting',          c0: 20,  g: 1.6, t0: 1800,   tg: 1.6 },
-  { id: 'trade',   name: 'Rune of Commerce',  desc: '×1.1 gold from goods',       c0: 32,  g: 1.6, t0: 3600,  tg: 1.6 },
+  { id: 'delve',   name: 'Rune of Delving',   desc: '+10% ore from every shaft', c0: 20,  g: 1.6, t0: 1800,   tg: 1.6 },
+  { id: 'smelt',   name: 'Rune of the Furnace', desc: '+10% smelting',          c0: 20,  g: 1.6, t0: 1800,   tg: 1.6 },
+  { id: 'trade',   name: 'Rune of Commerce',  desc: '+8% gold',       c0: 32,  g: 1.6, t0: 3600,  tg: 1.6 },
   { id: 'endure',  name: 'Rune of Endurance', desc: '+1 h storeroom time',        c0: 40, g: 1.6, t0: 7200,  tg: 1.6, max: 24 },
-  { id: 'ward',    name: 'Rune of Warding',   desc: '×1.2 defense',               c0: 24,  g: 1.6, t0: 2400,  tg: 1.6 },
-  { id: 'kin',     name: 'Rune of Kinship',   desc: '×1.1 dwarf experience',      c0: 48, g: 1.6, t0: 7200,  tg: 1.6 },
+  { id: 'ward',    name: 'Rune of Warding',   desc: '+15% defense',               c0: 24,  g: 1.6, t0: 2400,  tg: 1.6 },
+  { id: 'kin',     name: 'Rune of Kinship',   desc: '+8% dwarf experience',      c0: 48, g: 1.6, t0: 7200,  tg: 1.6 },
   { id: 'haste',   name: 'Rune of Tunneling', desc: '−4% dig time',               c0: 60, g: 1.6,  t0: 7200,  tg: 1.6, max: 15 },
   { id: 'horn',    name: 'Rune of the Horn',  desc: '−20 min horn recharge, +10% horn haul', c0: 40, g: 1.6, t0: 4800, tg: 1.6, max: 12 },
 ];
@@ -169,7 +208,7 @@ export const runeLv = (meta, id) => meta.runes[id] || 0;
 export function runeCost(meta, id) {
   const r = RUNE[id], L = runeLv(meta, id);
   if (r.max != null && L >= r.max) return null;
-  return { gems: Math.ceil(r.c0 * Math.pow(r.g, L)), gold: Math.ceil(2e4 * Math.pow(10, L)) };
+  return { gems: Math.ceil((r.c0 / 6) * Math.pow(1.5, L)), gold: Math.ceil(80 * Math.pow(2.6, L)) };
 }
 export const runeTime = (meta, id) => Math.round(RUNE[id].t0 * Math.pow(RUNE[id].tg, runeLv(meta, id)) / (1 + 0.1 * meta.rooms.runehall) * Math.max(0.7, 1 - 0.03 * favorLevel(meta, 'elf')) * (fsk(meta, 'lore') ? 0.85 : 1));
 
@@ -218,6 +257,7 @@ export const FOUNDER_SKILLS = [
   { id: 'lore',       name: 'Loremaster',     role: 'scribe',     desc: '+20% dwarf experience and 15% faster runes' },
   { id: 'merchant',   name: 'Merchant Prince', role: 'poet',      desc: '+15% caravan prices and faster favor' },
   { id: 'farmer',     name: 'Harvest Keeper', role: 'farmer',     desc: '+30% harvests on every farm plot' },
+  { id: 'mason',      name: 'Master Mason',   role: 'mason',      desc: '+30% building stone and finer marble' },
 ];
 export const FOUNDER_SKILL = Object.fromEntries(FOUNDER_SKILLS.map((x) => [x.id, x]));
 // the current hold's founder bonus
@@ -239,6 +279,11 @@ function makeFounder(meta, f) {
   return d;
 }
 
+// what a hold from before the rebuild passes on to the new one
+export function legacyCarry(m) {
+  if (!m || typeof m !== 'object' || !m.v || m.v >= 2) return null;
+  return { runes: m.runes || {}, relics: m.relics || [], artifacts: m.artifacts || [], books: m.books || null, depth: m.stats ? m.stats.deepest : m.depth };
+}
 // give an older hold (from before founders) a founder
 export function adoptFounder(meta, f) {
   if (meta.founder) return false;
@@ -249,12 +294,14 @@ export function adoptFounder(meta, f) {
 }
 
 // ---------- New game ----------
-export const VERSION = 1;
-export function newMeta(rand = Math.random, founder = null) {
+export const VERSION = 2;
+export const START_GOLD = 40, START_COPPER = 60, START_STONE = 150;
+export function newMeta(rand = Math.random, founder = null, carry = null) {
   const t = now();
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
-    gold: 15, gems: 0, bars: Array(NAMED_LAYERS).fill(0),
+    gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
+    companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -263,18 +310,22 @@ export function newMeta(rand = Math.random, founder = null) {
     slots: [], plots: [], stock: {}, artifacts: [], books: [0, 0, 0, 0, 0, 0], bookProgress: 0, prisoners: [],
     favor: { dwarf: 0, elf: 0, human: 0 }, caravans: {}, sellMasterworks: true,
   };
+  if (carry) { m.runes = { ...(carry.runes || {}) }; m.relics = [...(carry.relics || [])]; m.artifacts = [...(carry.artifacts || [])]; m.books = (carry.books || m.books).slice(); m.tut = null; }
   if (founder) { makeFounder(m, founder); m.tut = 0; addLedger(m, `${m.founder.name} strikes the first copper vein beneath Greyhorn. By pick and hammer!`); }
   else m.dwarves.push(makeDwarf(m, rand, 'miner'));
   return m;
 }
 export function migrate(m) {
   if (!m || typeof m !== 'object' || !m.v) return null;
+  if (m.v < 2) return null; // older holds are refounded (see legacyCarry)
   const base = newMeta();
   for (const k of Object.keys(base)) if (m[k] === undefined) m[k] = base[k];
   for (const r of ROOMS) if (m.rooms[r.id] == null) m.rooms[r.id] = r.start || 0;
   if (!m.favor) m.favor = { dwarf: 0, elf: 0, human: 0 };
   if (!m.books) m.books = [0, 0, 0, 0, 0, 0];
   if (!m.plots) m.plots = [];
+  if (!m.stone) m.stone = [0, 0, 0, 0, 0];
+  if (!m.companies) m.companies = {};
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
   return m;
 }
@@ -283,52 +334,82 @@ export function migrate(m) {
 export function renownMult(meta) { return 1 + 0.1 * meta.renown; }
 // renown also speeds digging, with diminishing returns
 export const renownDig = (meta) => 1 + 0.12 * Math.sqrt(meta.renown);
+// strength of a role: named heroes (by level) plus company workers
+function rolePower(meta, role, morale) {
+  let p = meta.dwarves.filter((d) => d.role === role).reduce((a, d) => a + dwarfPower(meta, d, morale), 0);
+  const c = meta.companies && meta.companies[role];
+  if (c) p += c.workers * WORKER_POWER * companyMult(meta, role);
+  return p;
+}
 export function rates(meta) {
+  curMeta = meta;
   const ds = meta.dwarves;
-  // ale and morale first (some traits depend on it)
-  const brewers0 = ds.filter((d) => d.role === 'brewer').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-  const farm = farmOutput(meta);
-  const aleSupply = (meta.rooms.brewery * 1.2 + brewers0 * 1.5) * (1 + relicSum(meta, 'ale')) * mod(meta, 'ale') * (1 + 0.5 * farm.frac.grain) * (fsk(meta, 'brewer') ? 1.3 : 1);
-  const aleNeed = ds.reduce((a, d) => a + (d.trait === 'thirsty' ? 2 : 1), 0);
-  const aleFrac = Math.min(1, aleNeed ? aleSupply / aleNeed : 1);
+  const pop = population(meta);
+  const m0 = 1; // morale guess for trait effects in the supply sums
+  // food and ale: every dwarf eats and drinks
+  const farm = farmOutput(meta, rolePower(meta, 'farmer', m0));
+  const foodNeed = pop;
+  const foodSupply = 4 + farm.made.food;
+  const foodFrac = Math.min(1, foodSupply / Math.max(1, foodNeed));
+  const brewP = rolePower(meta, 'brewer', m0);
+  const aleBase = 3 + meta.rooms.brewery * 3 + brewP * 6 * (1 + 0.05 * meta.rooms.brewery);
+  const aleSupply = aleBase * (0.7 + 0.3 * farm.frac.grain) * (1 + relicSum(meta, 'ale') + perkSum(meta, 'ale')) * mod(meta, 'ale') * (fsk(meta, 'brewer') ? 1.3 : 1);
+  const aleNeed = pop + ds.filter((d) => d.trait === 'thirsty').length;
+  const aleFrac = Math.min(1, aleSupply / Math.max(1, aleNeed));
   // the tavern: ale plus music and poetry
-  const ent = ds.filter((d) => d.role === 'musician' || d.role === 'poet').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-  const cheer = (meta.rooms.tavern * 1.5 + 4 * ent + 4 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer')) * (1 + 0.3 * farm.frac.honey) * (fsk(meta, 'brewer') ? 1.1 : 1);
-  const tavernBonus = meta.rooms.tavern ? 0.4 * (1 - Math.exp(-cheer / 25)) : 0;
+  const ent = rolePower(meta, 'musician', m0) + rolePower(meta, 'poet', m0);
+  const cheer = (meta.rooms.tavern * 2 + 3 * ent + 5 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer') + perkSum(meta, 'cheer')) * (1 + 0.3 * farm.frac.honey) * (fsk(meta, 'brewer') ? 1.1 : 1);
+  const tavernBonus = meta.rooms.tavern ? 0.3 * (1 - Math.exp(-cheer / (10 + pop / 4))) : 0;
   const herbs = Math.min(0.1, 0.02 * favorLevel(meta, 'elf'));
-  const fed = 0.15 * farm.frac.food; // a well-fed clan works harder
-  const morale = 0.75 + 0.5 * aleFrac + tavernBonus + herbs + fed;
-  const sum = (role) => ds.filter((d) => d.role === role).reduce((a, d) => a + dwarfPower(meta, d, morale), 0);
-  const miners = sum('miner'), smiths = sum('smith'), guards = sum('guard'), prospectors = sum('prospector');
+  const morale = 0.55 + 0.3 * foodFrac + 0.3 * aleFrac + tavernBonus + herbs;
+  const fed = 0.3 * foodFrac;
+  const miners = rolePower(meta, 'miner', morale), smiths = rolePower(meta, 'smith', morale), guards = rolePower(meta, 'guard', morale);
+  const prospectors = rolePower(meta, 'prospector', morale), masons = rolePower(meta, 'mason', morale);
   const global = morale * renownMult(meta);
-  const mineMult = (1 + 0.25 * miners) * (fsk(meta, 'miner') ? 1.15 : 1) * Math.pow(1.12, runeLv(meta, 'delve')) * (1 + relicSum(meta, 'ore') + artSum(meta, 'ore')) * mod(meta, 'ore');
-  const ore = meta.shafts.map((L) => SHAFT_ORE * L * milestone(L) * mineMult * global);
-  const totalOre = ore.reduce((a, b) => a + b, 0);
-  // the smelter takes a share of all ore (smelting uses slag and offcuts, so gold isn't reduced)
+  const mineMult = (1 + (fsk(meta, 'miner') ? 0.15 : 0) + 0.08 * runeLv(meta, 'delve') + relicSum(meta, 'ore') + artSum(meta, 'ore') + perkSum(meta, 'ore')) * mod(meta, 'ore');
+  // miners spread over the open shafts, deepest first, up to each shaft's room for workers
+  const crew = meta.shafts.map(() => 1); // every open shaft has a hand at it
+  let left = miners;
+  for (let i = meta.shafts.length - 1; i >= 0 && left > 0; i--) { const room = shaftSpots(meta.shafts[i]) - 1; const n = Math.min(room, left); crew[i] += n; left -= n; }
+  const idleMiners = Math.max(0, left);
+  const oreH = meta.shafts.map((L, i) => crew[i] * ORE_PER_MINER * shaftMult(L) * mineMult * global);
+  const ore = oreH.map((o) => o / 3600);
+  const totalOreH = oreH.reduce((a, b) => a + b, 0);
+  // the smelter: bars from ore (it uses slag and offcuts, so gold isn't reduced)
   const S = meta.rooms.smelter;
-  const share = S ? Math.min(0.45, 0.02 * Math.pow(S, 0.5) * (1 + 0.05 * smiths) * (fsk(meta, 'smith') ? 1.25 : 1) * Math.pow(1.05, runeLv(meta, 'smelt')) * (1 + relicSum(meta, 'smelt')) * mod(meta, 'smelt')) : 0;
-  const smeltCap = totalOre * share;
+  const smeltMult = (fsk(meta, 'smith') ? 1.25 : 1) * (1 + 0.1 * runeLv(meta, 'smelt')) * (1 + relicSum(meta, 'smelt') + perkSum(meta, 'smelt')) * mod(meta, 'smelt');
+  const barsH = S ? Math.min(totalOreH / 2, (S * 5 + smiths * 6) * (1 + 0.04 * S) * smeltMult * morale) : 0;
   const bars = Array(NAMED_LAYERS).fill(0);
-  ore.forEach((o, i) => { bars[metalOf(i)] += (o * share) / ORE_PER_BAR; });
-  const forgeMult = (1 + 0.12 * meta.rooms.forge * milestone(meta.rooms.forge)) * (1 + 0.06 * smiths);
-  const goldMult = forgeMult * (fsk(meta, 'smith') ? 1.1 : 1) * Math.pow(1.1, runeLv(meta, 'trade')) * (1 + relicSum(meta, 'gold')) * mod(meta, 'gold');
-  // smelting uses the slag and offcuts, so it doesn't cost any gold
-  const gold = ore.reduce((a, o, i) => a + o * layerValue(i), 0) * goldMult * (1 + artSum(meta, 'gold'));
+  // the smelter shares its fires evenly between the metals being mined (each limited by its own ore)
+  { const byM = {}; oreH.forEach((o, i) => { const m = metalOf(i); byM[m] = (byM[m] || 0) + o / 2; });
+    let left = barsH, ms = Object.keys(byM).filter((m) => byM[m] > 0).sort((x, y) => byM[x] - byM[y]);
+    ms.forEach((m, k) => { const n = Math.min(byM[m], left / (ms.length - k)); bars[m] += n / 3600; left -= n; }); }
+  const share = totalOreH ? barsH * ORE_PER_BAR / totalOreH : 0;
+  const smeltCap = barsH * ORE_PER_BAR / 3600;
+  const forgeMult = 1 + 0.04 * Math.sqrt(meta.rooms.forge) + 0.002 * Math.min(smiths, 100);
+  const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold')) * mod(meta, 'gold');
+  const gold = ore.reduce((a, o, i) => a + o * layerValue(i), 0) * goldMult;
+  // building stone comes up with the ore; masons cut more of it, and finer
+  const stone = [0, 0, 0, 0, 0];
+  const masonMult = (1 + 0.08 * masons) * (fsk(meta, 'mason') ? 1.3 : 1) * (1 + perkSum(meta, 'stone'));
+  const fine = 1 + perkSum(meta, 'fine') + (fsk(meta, 'mason') ? 0.15 : 0);
+  oreH.forEach((o, i) => { const y = stoneYield(i); for (let k = 0; k < 5; k++) stone[k] += (o * y[k] * masonMult * (k >= 2 ? fine : 1)) / 3600; });
+  // gems from the Gem Caverns and prospectors
   const keen = ds.filter((d) => d.trait === 'keen' && d.role !== 'prospector').length * 0.5;
-  const luckyMul = (d) => (d.trait === 'lucky' ? 2 : 1);
-  const prospectGems = ds.filter((d) => d.role === 'prospector').reduce((a, d) => a + dwarfPower(meta, d, morale) * luckyMul(d), 0);
-  const gemsBase = (meta.depth >= 3 ? 0.4 + 0.6 * Math.sqrt(meta.shafts[2] || 0) : 0) + 1.5 * (prospectGems + keen);
-  const gems = gemsBase / 3600 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1); // per second
+  const gemsH = (meta.depth >= 3 ? 0.05 * crew[2] * shaftMult(meta.shafts[2] || 0) : 0) + 0.15 * Math.pow(prospectors + keen, 0.8);
+  const gems = gemsH / 3600 * (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
   const G = meta.rooms.guard;
   const mercs = Math.min(1, 0.1 * favorLevel(meta, 'human'));
-  const defense = (5 + 12 * G * Math.pow(1.3, G)) * (1 + 0.35 * guards) * Math.pow(1.2, runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1);
+  const defense = (3 + 6 * G * Math.pow(1.12, G)) * (1 + 0.15 * guards) * (1 + 0.15 * runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def') + perkSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1);
   const threat = raidStrength(meta);
-  const artisans = sum('artisan'), scribes = sum('scribe'), poets = sum('poet');
-  return { ore, totalOre, smeltCap, share, bars, gold, gems, morale, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, relicChance: prospectGems * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
+  const artisans = rolePower(meta, 'artisan', morale), scribes = rolePower(meta, 'scribe', morale), poets = rolePower(meta, 'poet', morale);
+  const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
+  return { ore, oreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, masons, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
+    relicChance: prospectors * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
 }
 export function raidStrength(meta) {
   const d = meta.depth;
-  return 8 * Math.pow(2.6, d - 1) * Math.pow(1 + 0.05 * (meta.shafts[d - 1] || 0), 0.5) * mod(meta, 'threat') * jailMult(meta);
+  return 4 * Math.pow(2.2, d - 1) * Math.pow(1 + 0.02 * population(meta), 0.5) * mod(meta, 'threat') * jailMult(meta);
 }
 
 // ---------- Time passing ----------
@@ -340,16 +421,19 @@ export function tick(meta, dt, rand = Math.random) {
   craftTick(meta, r, dt, rand);
   libraryTick(meta, r, dt, rand);
   farmTick(meta, r, dt);
+  migrantTick(meta, r, dt, rand);
   return r;
 }
 function gainRates(meta, r, dt, into = meta) {
   into.gold += r.gold * dt;
   into.gems += r.gems * dt;
   for (let i = 0; i < NAMED_LAYERS; i++) into.bars[i] += r.bars[i] * dt;
+  if (!into.stone) into.stone = [0, 0, 0, 0, 0];
+  for (let k = 0; k < 5; k++) into.stone[k] += r.stone[k] * dt;
   if (into === meta) { meta.stats.goldEarned += r.gold * dt; meta.stats.goldHold += r.gold * dt; }
 }
 function xpTick(meta, dt) {
-  const k = Math.pow(1.1, runeLv(meta, 'kin')) * (1 + relicSum(meta, 'xp') + artSum(meta, 'xp')) * libraryXp(meta) * (fsk(meta, 'lore') ? 1.2 : 1);
+  const k = (1 + 0.08 * runeLv(meta, 'kin')) * (1 + relicSum(meta, 'xp') + artSum(meta, 'xp')) * libraryXp(meta) * (fsk(meta, 'lore') ? 1.2 : 1);
   for (const d of meta.dwarves) d.xp += (dt / 60) * k * (d.trait === 'tireless' ? 1.5 : 1);
 }
 // Away: the hold works for up to the storeroom limit; the haul waits to be collected.
@@ -358,7 +442,9 @@ export function away(meta, seconds, rand = Math.random) {
   const r = rates(meta);
   const cap = capHours(meta) * 3600;
   const worked = Math.min(seconds, cap);
-  const p = meta.pending || (meta.pending = { gold: 0, gems: 0, bars: Array(NAMED_LAYERS).fill(0), secs: 0, away: 0, raids: [], relics: [], levels: [] });
+  const p = meta.pending || (meta.pending = { gold: 0, gems: 0, bars: Array(NAMED_LAYERS).fill(0), stone: [0, 0, 0, 0, 0], secs: 0, away: 0, raids: [], relics: [], levels: [], migrants: 0 });
+  if (!p.stone) p.stone = [0, 0, 0, 0, 0];
+  if (p.migrants == null) p.migrants = 0;
   for (const k of ['crafted', 'caravans', 'books', 'artifacts', 'masterworks']) if (!p[k]) p[k] = k === 'crafted' ? {} : k === 'masterworks' ? 0 : [];
   const before = meta.dwarves.map(dwarfLevel);
   gainRates(meta, r, worked, p);
@@ -372,6 +458,7 @@ export function away(meta, seconds, rand = Math.random) {
   for (const [id, n] of Object.entries(made)) p.crafted[id] = (p.crafted[id] || 0) + n;
   libraryTick(meta, r, worked, rand);
   farmTick(meta, r, worked);
+  p.migrants += migrantTick(meta, r, seconds, rand);
   p.masterworks += (meta.stats.masterworks || 0) - before2.mw;
   p.artifacts.push(...meta.artifacts.slice(before2.arts).map((a) => a.id));
   p.books.push((meta.books || []).reduce((a, b) => a + b, 0) - before2.books);
@@ -391,6 +478,7 @@ export function collect(meta) {
   if (!p) return null;
   meta.gold += p.gold; meta.gems += p.gems;
   for (let i = 0; i < NAMED_LAYERS; i++) meta.bars[i] += p.bars[i];
+  for (let k = 0; k < 5; k++) meta.stone[k] += (p.stone || [])[k] || 0;
   meta.stats.goldEarned += p.gold; meta.stats.goldHold += p.gold;
   meta.pending = null;
   addLedger(meta, `Collected ${fmtShort(p.gold)} gold from ${fmtDur(p.secs)} of work.`);
@@ -413,14 +501,14 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   const res = { foe, win, layer: li, deep: li >= DEEP_FOES, strength: Math.round(strength), defense: Math.round(r.defense), at: now() };
   if (win) {
     if (meta.rooms.jail && rand() < Math.min(0.8, 0.3 + 0.05 * meta.rooms.jail)) { capture(meta, foe); res.captured = true; }
-    const loot = r.gold * 300 * (0.5 + rand());
+    const loot = r.gold * 600 * (0.5 + rand());
     res.gold = Math.round(loot);
     res.gems = rand() < 0.35 ? 1 + Math.floor(rand() * 3) : 0;
     if (pending) { pending.gold += loot; pending.gems += res.gems; } else { meta.gold += loot; meta.gems += res.gems; meta.stats.goldEarned += loot; meta.stats.goldHold += loot; }
     meta.stats.raidsWon++;
   } else {
     const pool = pending ? pending.gold : meta.gold;
-    const loss = Math.min(pool * 0.1, r.gold * 1200);
+    const loss = Math.min(pool * 0.1, r.gold * 3600);
     res.lost = Math.round(loss);
     if (pending) pending.gold -= loss; else meta.gold -= loss;
     meta.stats.raidsLost++;
@@ -464,40 +552,49 @@ export function shaftBulk(meta, i, n) {
 }
 export function roomUnlocked(meta, id) { return meta.depth > ROOM[id].unlock; }
 export function canUpgradeRoom(meta, id) {
+  curMeta = meta;
   if (!roomUnlocked(meta, id)) return { ok: false, why: `Reach ${layer(ROOM[id].unlock).name}` };
   const L = meta.rooms[id];
   if (ROOM[id].grand && L >= grandMax(id)) return { ok: false, max: true, why: 'Complete' };
   const gold = roomCost(id, L);
   const bc = ROOM[id].grand ? grandBars(id, L) : roomBarCost(L);
-  if (bc && bc.metal >= meta.depth) return { ok: false, gold, bc, why: `Needs ${layer(bc.metal).metal} bars: dig deeper` };
-  const ok = meta.gold >= gold && (!bc || meta.bars[bc.metal] >= bc.bars);
-  return { ok, gold, bc };
+  const sc = ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L);
+  if (bc && bc.metal >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${layer(bc.metal).metal} bars: dig deeper` };
+  if (sc && stoneSource(sc.type) >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${STONES[sc.type].name}: dig deeper` };
+  const ok = meta.gold >= gold && (!bc || meta.bars[bc.metal] >= bc.bars) && (!sc || meta.stone[sc.type] >= sc.n);
+  return { ok, gold, bc, sc };
 }
+// the first layer that yields each stone
+export const stoneSource = (k) => [0, 1, 3, 4, 5][k];
 export function upgradeRoom(meta, id) {
   const c = canUpgradeRoom(meta, id);
   if (!c.ok) return false;
   meta.gold -= c.gold;
   if (c.bc) meta.bars[c.bc.metal] -= c.bc.bars;
+  if (c.sc) meta.stone[c.sc.type] -= c.sc.n;
   meta.rooms[id]++;
   return true;
 }
 // cost of buying up to n levels of a room at once (n = 'max': as many as you can afford)
 // grand rooms (Gatehouse, Great Hall) are built one stage at a time
 export function roomBulk(meta, id, n) {
+  curMeta = meta;
   const room = ROOM[id];
   const lim = room.grand ? 1 : n === 'max' ? 500 : n;
   let L = meta.rooms[id], gold = 0, k = 0;
-  const bars = Array(NAMED_LAYERS).fill(0);
+  const bars = Array(NAMED_LAYERS).fill(0), stone = [0, 0, 0, 0, 0];
   while (k < lim) {
     if (room.grand && L >= grandMax(id)) break;
     const g = roomCost(id, L);
     const bc = room.grand ? grandBars(id, L) : roomBarCost(L);
-    if (bc && bc.metal >= meta.depth) break; // needs a metal you haven't reached
-    if (n === 'max' && (gold + g > meta.gold || (bc && bars[bc.metal] + bc.bars > meta.bars[bc.metal]))) break;
-    gold += g; if (bc) bars[bc.metal] += bc.bars;
+    const sc = room.grand ? grandStone(id, L) : roomStoneCost(L);
+    if (bc && bc.metal >= meta.depth) break;
+    if (sc && stoneSource(sc.type) >= meta.depth) break;
+    if (n === 'max' && (gold + g > meta.gold || (bc && bars[bc.metal] + bc.bars > meta.bars[bc.metal]) || (sc && stone[sc.type] + sc.n > meta.stone[sc.type]))) break;
+    gold += g; if (bc) bars[bc.metal] += bc.bars; if (sc) stone[sc.type] += sc.n;
     L++; k++;
   }
-  return { n: k, gold, bars };
+  return { n: k, gold, bars, stone };
 }
 export function upgradeRoomN(meta, id, n) {
   let k = 0;
@@ -506,12 +603,12 @@ export function upgradeRoomN(meta, id, n) {
   return k;
 }
 export function hire(meta, role, rand = Math.random) {
-  if (meta.dwarves.length >= maxDwarves(meta)) return null;
+  if (meta.dwarves.length >= MAX_HEROES || population(meta) >= beds(meta)) return null;
   const c = recruitCost(meta);
   if (meta.gold < c) return null;
   meta.gold -= c;
   const d = makeDwarf(meta, rand, role);
-  meta.dwarves.push(d);
+  meta.dwarves.push(d); meta.stats.hired = (meta.stats.hired || 0) + 1;
   addLedger(meta, `${d.name} joins the clan as a ${ROLES.find((r) => r.id === role).name.toLowerCase()}.`);
   return d;
 }
@@ -525,12 +622,12 @@ export function canDig(meta) {
   if (meta.dig) return { ok: false, why: 'Already digging' };
   const i = meta.depth;
   const c = digCost(i);
-  return { ok: meta.gold >= c.gold && meta.bars[c.metal] >= c.bars, c, i };
+  return { ok: meta.gold >= c.gold && c.need.every(([m, n]) => meta.bars[m] >= n), c, i };
 }
 export function startDig(meta) {
   const d = canDig(meta);
   if (!d.ok) return false;
-  meta.gold -= d.c.gold; meta.bars[d.c.metal] -= d.c.bars;
+  meta.gold -= d.c.gold; for (const [m, n] of d.c.need) meta.bars[m] -= n;
   const t = now();
   meta.dig = { layer: d.i, startAt: t, endAt: t + digTime(meta, d.i) * 1000 };
   addLedger(meta, `The clan begins digging toward ${layer(d.i).name}.`);
@@ -578,9 +675,10 @@ export function soundHorn(meta) {
   if (!hornReady(meta)) return null;
   const r = rates(meta);
   const secs = hornHaulSecs(meta);
-  const haul = { gold: r.gold * secs, gems: r.gems * secs, bars: r.bars.map((b) => b * secs) };
+  const haul = { gold: r.gold * secs, gems: r.gems * secs, bars: r.bars.map((b) => b * secs), stone: r.stone.map((x) => x * secs) };
   meta.gold += haul.gold; meta.gems += haul.gems;
   haul.bars.forEach((b, i) => { meta.bars[i] += b; });
+  haul.stone.forEach((v, k) => { meta.stone[k] += v; });
   meta.stats.goldEarned += haul.gold; meta.stats.goldHold += haul.gold;
   meta.horn.readyAt = now() + hornCooldown(meta);
   meta.stats.horns++;
@@ -596,8 +694,8 @@ export function tapVein(meta, rand = Math.random) {
 }
 
 // ---------- New hold (prestige) ----------
-export const PRESTIGE_DEPTH = 5;
-export const renownGain = (meta) => (meta.depth < PRESTIGE_DEPTH ? 0 : Math.round((meta.depth - 4) ** 2 + Math.max(0, Math.log10(Math.max(1, meta.stats.goldHold)) - 15)));
+export const PRESTIGE_DEPTH = 6;
+export const renownGain = (meta) => (meta.depth < PRESTIGE_DEPTH ? 0 : Math.round((meta.depth - 5) ** 2 + Math.max(0, Math.log10(Math.max(1, meta.stats.goldHold)) - 6)));
 export function foundHold(meta, mountain, founder = null) {
   const gain = renownGain(meta);
   if (!gain) return false;
@@ -605,7 +703,8 @@ export function foundHold(meta, mountain, founder = null) {
   meta.renown += gain;
   meta.holdNo++;
   meta.mountain = mountain;
-  meta.gold = 15 * (1 + meta.renown); meta.bars = Array(NAMED_LAYERS).fill(0);
+  meta.gold = START_GOLD * (1 + meta.renown); meta.bars = Array(NAMED_LAYERS).fill(0); meta.bars[0] = START_COPPER; meta.stone = [START_STONE, 0, 0, 0, 0];
+  meta.companies = {}; // the companies stay behind; the heroes come along
   meta.depth = 1; meta.shafts = [1]; meta.dig = null; meta.pending = null;
   meta.rooms = Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0]));
   meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = [];
@@ -666,25 +765,25 @@ export const GOODS = [
 ];
 export const GOOD = Object.fromEntries(GOODS.map((g) => [g.id, g]));
 // a crafted good is worth several times the ore that went into it, with all of the hold's gold bonuses
-export const CRAFT_MULT = 1;
-export const goodValue = (g, goldMult = 1) => (g.bars * ORE_PER_BAR * layerValue(g.metal) * CRAFT_MULT + (g.gems || 0) * 60 * layerValue(2)) * goldMult;
+export const CRAFT_MULT = 0.35; // gold per bar, per unit of layer value, before quality and prices
+export const goodValue = (g, goldMult = 1) => (g.bars * layerValue(g.metal) * CRAFT_MULT + (g.gems || 0) * 4) * goldMult;
 export const craftSlots = (meta) => (meta.rooms.workshop ? Math.min(6, 1 + Math.floor(meta.rooms.workshop / 5)) : 0);
 export const goodUnlocked = (meta, g) => g.metal < meta.depth;
 function bestLevel(meta, role) { return meta.dwarves.filter((d) => d.role === role).reduce((a, d) => Math.max(a, dwarfLevel(d)), 0); }
 // chance of each quality for the clan's artisans
 export function qualityOdds(meta) {
   const s = bestLevel(meta, 'artisan') + (fsk(meta, 'artisan') ? 5 : 0);
-  const mw = Math.min(0.05, 0.002 + 0.001 * s), ex = 0.03 + 0.004 * s, sup = 0.1 + 0.006 * s, fine = 0.25 + 0.004 * s;
+  const mw = Math.min(0.012, 0.0002 + 0.00008 * s + 0.25 * perkSum(meta, 'mw')), ex = 0.02 + 0.003 * s, sup = 0.08 + 0.005 * s, fine = 0.22 + 0.004 * s;
   return [Math.max(0, 1 - mw - ex - sup - fine), fine, sup, ex, mw];
 }
 const avgQ = (odds) => odds.reduce((a, p, k) => a + p * QMULT[k], 0);
-// how much of the bar flow (of its metal) a bench can work through
+// goods per hour one bench turns out
 export function craftSpeed(meta, r = rates(meta)) {
   const L = meta.rooms.workshop;
-  return L ? Math.min(1, (0.2 + 0.02 * L) * (1 + 0.05 * r.artisans) * Math.min(1.2, r.morale) * (fsk(meta, 'artisan') ? 1.2 : 1)) : 0;
+  return L ? (0.1 + 0.02 * L) * (1 + 0.15 * Math.pow(r.artisans, 0.6)) * Math.min(1.3, r.morale) * (fsk(meta, 'artisan') ? 1.2 : 1) * (1 + perkSum(meta, 'craft')) : 0;
 }
 export function benchRate(meta, r, g, speed = craftSpeed(meta, r), sharing = 1) {
-  return (r.bars[g.metal] * speed) / sharing / g.bars; // goods per second
+  return speed / 3600; // goods per second (bars permitting)
 }
 // what an "automatic" slot makes: the most valuable good the bars can keep up with
 export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avoid = []) {
@@ -692,9 +791,9 @@ export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avo
   const keep = keepBars(meta);
   for (const g of GOODS) {
     if (g.farm || !goodUnlocked(meta, g) || avoid.includes(g.metal)) continue;
-    const ok = r.bars[g.metal] > 0 || meta.bars[g.metal] - keep[g.metal] >= g.bars * 3;
+    const ok = meta.bars[g.metal] - keep[g.metal] >= g.bars || r.bars[g.metal] * 3600 >= g.bars;
     if (!ok || (g.gems && meta.gems - gemReserve(meta) < g.gems * 3)) continue;
-    const v = goodValue(g, r.goldMult) / g.bars * Math.max(r.bars[g.metal], 1e-9);
+    const v = goodValue(g, r.goldMult) * (meta.bars[g.metal] - keep[g.metal] >= g.bars * 3 ? 1 : 0.2);
     if (v > bv) { bv = v; best = g.id; }
   }
   return best;
@@ -768,7 +867,7 @@ export function craftTick(meta, r, dt, rand = Math.random) {
     // (about one every few days per busy slot with a skilled master artisan)
     const lead = bestLevel(meta, 'artisan');
     if (lead >= 5 && g.metal >= 1) {
-      const perHour = 0.0004 * (1 + lead / 15);
+      const perHour = 0.00005 * (1 + lead / 15);
       if (rand() < 1 - Math.exp(-perHour * dt / 3600)) makeArtifact(meta, g, rand);
     }
   }
@@ -848,6 +947,7 @@ export function caravanVisit(meta, pid, rand = Math.random, pending = null, t = 
     st.value -= unit * n; st.n -= n;
     if (meta.sellMasterworks) st.mw = Math.max(0, Math.min(st.mw, st.n));
     sold += n; paid += value;
+    const ss = meta.stats.sales || (meta.stats.sales = {}); ss[g.id] = (ss[g.id] || 0) + value;
     bought.push([g.id, n]);
   }
   const res = { pid, at: t, sold, gold: 0, gems: 0, bars: 0, metal: 0, joined: null, bought };
@@ -855,21 +955,21 @@ export function caravanVisit(meta, pid, rand = Math.random, pending = null, t = 
     let gold = paid;
     // elves add a handful of gems, dwarves some bars of their deepest metal
     if (pid === 'elf') { res.gems = Math.round((3 + 2 * bought.length) * (1 + 0.2 * favorLevel(meta, 'elf'))); gold = paid * 0.95; }
-    if (pid === 'dwarf') { res.metal = Math.max(0, meta.depth - 1); res.bars = Math.round(paid * 0.05 / (ORE_PER_BAR * layerValue(res.metal) * CRAFT_MULT)); gold = paid * 0.95; }
+    if (pid === 'dwarf') { res.metal = Math.max(0, meta.depth - 1); res.bars = Math.round(paid * 0.05 / (2 * layerValue(res.metal))); gold = paid * 0.95; }
     if (pid === 'human') gold = paid * 1.1;
     res.gold = Math.round(gold);
     const into = pending || meta;
     into.gold += res.gold; into.gems += res.gems;
     if (res.bars) into.bars[metalOf(res.metal)] += res.bars;
-    meta.stats.goldEarned += res.gold; meta.stats.goldHold += res.gold;
+    if (!pending) { meta.stats.goldEarned += res.gold; meta.stats.goldHold += res.gold; }
     const poets = meta.dwarves.filter((d) => d.role === 'poet').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
     meta.favor[pid] = (meta.favor[pid] || 0) + (bought.length >= 2 ? 2 : 1) * (1 + 0.1 * poets) * (fsk(meta, 'merchant') ? 1.25 : 1);
     meta.stats.trades = (meta.stats.trades || 0) + 1;
     // dwarven kin may stay on
-    if (pid === 'dwarf' && favorLevel(meta, 'dwarf') >= 2 && meta.dwarves.length < maxDwarves(meta) && rand() < 0.25) {
+    if (pid === 'dwarf' && favorLevel(meta, 'dwarf') >= 2 && meta.dwarves.length < maxDwarves(meta) && rand() < 0.05) {
       const d = makeDwarf(meta, rand, 'miner');
       d.xp = Math.max(d.xp, xpFor(3 + favorLevel(meta, 'dwarf')));
-      meta.dwarves.push(d);
+      meta.dwarves.push(d); meta.stats.kin = (meta.stats.kin || 0) + 1;
       res.joined = d.name;
     }
     addLedger(meta, `A caravan from the ${P.name.toLowerCase()} bought ${sold} goods for ${fmtShort(res.gold)} gold${res.gems ? ` and ${res.gems} gems` : ''}${res.bars ? ` and ${fmtShort(res.bars)} ${layer(res.metal).metal} bars` : ''}.${res.joined ? ` ${res.joined} stayed to join the clan!` : ''}`);
@@ -918,7 +1018,7 @@ export const libraryStartLevel = (meta) => Math.min(15, Math.floor(Math.pow(know
 export function libraryTick(meta, r, dt, rand = Math.random) {
   if (!meta.rooms.library || !r.scribes) return 0;
   const fr = r.farm ? r.farm.frac : { paper: 0, wax: 0, vellum: 0 };
-  meta.bookProgress = (meta.bookProgress || 0) + r.scribes * (1 + fr.paper + 0.3 * fr.wax) * dt / (8 * 3600); // a scribe writes a book in about 8 hours (faster with paper and candles)
+  meta.bookProgress = (meta.bookProgress || 0) + Math.pow(r.scribes, 0.7) * (1 + fr.paper + 0.3 * fr.wax) * (1 + perkSum(meta, 'books')) * dt / 86400; // about one book per scribe per day (faster with paper and candles)
   let n = 0;
   const s = bestLevel(meta, 'scribe') + Math.round(4 * fr.vellum); // fine vellum makes for finer books
   while (meta.bookProgress >= 1) {
@@ -949,33 +1049,33 @@ export const jailMult = (meta) => 1 - Math.min(0.45, 0.04 * prisonerCount(meta))
 // Farms: cavern gardens and mountain fields
 // =====================================================================
 export const CROPS = [
-  { id: 'mushroom', name: 'Cave mushrooms', desc: 'Food for the clan', makes: { food: 6 }, color: '#c98a5c' },
-  { id: 'barley',   name: 'Barley',         desc: 'Grain for the brewery: more ale', makes: { grain: 5 }, color: '#e8c25a' },
-  { id: 'reeds',    name: 'Paper reeds',    desc: 'Paper for the scribes: books come faster', makes: { paper: 4 }, color: '#8fbf6a' },
-  { id: 'goats',    name: 'Goats',          desc: 'Cheese to eat, and vellum for finer books', makes: { food: 3, vellum: 2 }, color: '#e9e2d4' },
-  { id: 'bees',     name: 'Beehives',       desc: 'Honey for mead in the tavern, wax for library candles', makes: { honey: 3, wax: 3 }, color: '#ffc52e' },
-  { id: 'flax',     name: 'Flax',           desc: 'Linen garments to sell to caravans', makes: { flax: 4 }, color: '#7fa8ff' },
+  { id: 'mushroom', name: 'Cave mushrooms', desc: 'Food for the clan', makes: { food: 1 }, color: '#c98a5c' },
+  { id: 'barley',   name: 'Barley',         desc: 'Grain for the brewery: more ale', makes: { grain: 1 }, color: '#e8c25a' },
+  { id: 'reeds',    name: 'Paper reeds',    desc: 'Paper for the scribes: books come faster', makes: { paper: 1 }, color: '#8fbf6a' },
+  { id: 'goats',    name: 'Goats',          desc: 'Cheese to eat, and vellum for finer books', makes: { food: 0.5, vellum: 0.3 }, color: '#e9e2d4' },
+  { id: 'bees',     name: 'Beehives',       desc: 'Honey for mead in the tavern, wax for library candles', makes: { honey: 0.5, wax: 0.5 }, color: '#ffc52e' },
+  { id: 'flax',     name: 'Flax',           desc: 'Linen garments to sell to caravans', makes: { flax: 0.5 }, color: '#7fa8ff' },
 ];
 export const CROP = Object.fromEntries(CROPS.map((c) => [c.id, c]));
-export const farmPlots = (meta) => (meta.rooms.farm ? Math.min(8, 1 + Math.floor(meta.rooms.farm / 3)) : 0);
 // how much of each thing the hold would like (per hour)
+export const farmPlots = (meta) => (meta.rooms.farm ? Math.min(8, 1 + Math.floor(meta.rooms.farm / 3)) : 0);
 export function farmNeeds(meta) {
-  const n = meta.dwarves.length;
-  const scribes = meta.dwarves.filter((d) => d.role === 'scribe').length;
+  const pop = population(meta);
+  const scribes = meta.dwarves.filter((d) => d.role === 'scribe').length + ((meta.companies && meta.companies.scribe) ? meta.companies.scribe.workers : 0);
   return {
-    food: 2 * n,
-    grain: 2 + 1.5 * meta.rooms.brewery,
-    paper: meta.rooms.library ? 2 + 3 * scribes : 0,
-    vellum: meta.rooms.library ? 1 + 1.5 * scribes : 0,
-    honey: meta.rooms.tavern ? 2 + meta.rooms.tavern : 0,
-    wax: meta.rooms.library ? 2 + scribes : 0,
+    food: Math.max(0, pop - 4),
+    grain: 1 + meta.rooms.brewery * 1.5,
+    paper: meta.rooms.library ? 1 + 2 * scribes : 0,
+    vellum: meta.rooms.library ? 0.5 + scribes : 0,
+    honey: meta.rooms.tavern ? 1 + meta.rooms.tavern : 0,
+    wax: meta.rooms.library ? 1 + scribes : 0,
     flax: meta.rooms.depot ? 1 : 0,
   };
 }
+let farmersNow = 0;
 function plotYield(meta) {
   const L = meta.rooms.farm;
-  const farmers = meta.dwarves.filter((d) => d.role === 'farmer').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-  return L ? (1 + 0.15 * L) * (1 + 0.3 * farmers) * (fsk(meta, 'farmer') ? 1.3 : 1) : 0;
+  return L ? (2 + 0.5 * L + 6 * farmersNow) / Math.max(1, farmPlots(meta)) * (fsk(meta, 'farmer') ? 1.3 : 1) * (1 + perkSum(meta, 'harvest')) : 0;
 }
 // what each plot grows; Auto plots grow whatever the hold is shortest of
 export function plotCrops(meta) {
@@ -997,7 +1097,8 @@ export function plotCrops(meta) {
   }
   return out;
 }
-export function farmOutput(meta) {
+export function farmOutput(meta, farmers = 0) {
+  farmersNow = farmers;
   const need = farmNeeds(meta), y = plotYield(meta);
   const made = Object.fromEntries(Object.keys(need).map((k) => [k, 0]));
   const crops = plotCrops(meta);
@@ -1012,14 +1113,14 @@ export function farmTick(meta, r, dt) {
   const n = flax * dt / 3600;
   const st = meta.stock.linen || (meta.stock.linen = { n: 0, value: 0, mw: 0 });
   st.n += n;
-  st.value += n * r.gold * 40; // each garment is worth about 40 seconds of the hold's income
+  st.value += n * 2 * r.goldMult; // a linen garment fetches a modest price
 }
 
 // =====================================================================
 // Tutorial: the first loops, one step at a time
 // =====================================================================
 export const TUTORIAL = [
-  { title: 'Dig more copper', text: 'Upgrade the Topsoil shaft a few times. Every level mines more copper ore, and ore is sold for gold.', tab: 'hold', target: 'shaft0', done: (m) => m.shafts[0] >= 4 },
+  { title: 'Dig more copper', text: 'Upgrade the Topsoil shaft a few times. Every level mines more copper ore, and ore is sold for gold. Building stone comes up with the ore too: rooms need it.', tab: 'hold', target: 'shaft0', done: (m) => m.shafts[0] >= 4 },
   { title: 'Build a Smelter', text: 'Bars are needed to dig deeper. The Smelter turns a share of your ore into bars without costing any gold.', tab: 'hold', target: 'room-smelter', done: (m) => m.rooms.smelter >= 1 },
   { title: 'Build a Brewery', text: 'Dwarves work better with ale in their bellies. The Brewery keeps spirits up, and spirits speed up everything.', tab: 'hold', target: 'room-brewery', done: (m) => m.rooms.brewery >= 1 },
   { title: 'Hire a dwarf', text: 'More hands, more ore. Open the Clan tab, pick a role (a miner is a good start) and hire.', tab: 'clan', target: 'hire', done: (m) => m.dwarves.length >= 2 },
@@ -1029,6 +1130,7 @@ export const TUTORIAL = [
   { title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', tab: 'hold', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
   { title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', tab: 'hold', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },
   { title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Artisans turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', tab: 'hold', target: 'room-workshop', done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
+  { title: 'Charter a company', text: 'Build the Guild Hall and charter your first company: a band of workers in one trade, led by a hero. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', tab: (m) => (m.rooms.guildhall ? 'clan' : 'hold'), target: (m) => (m.rooms.guildhall ? 'charter' : 'room-guildhall'), done: (m) => Object.keys(m.companies || {}).length >= 1, needs: (m) => m.depth >= 4, wait: 'Unlocks when you reach the Silver Deep.' },
   { title: 'The daily rhythm', text: 'That’s the loop: come back once or twice a day, collect the haul, spend it, and leave. Dig ever deeper. The Deep provides.', tab: 'hold', target: null, done: () => false, final: true },
 ];
 export function tutorialStep(meta) {
@@ -1044,4 +1146,126 @@ export function advanceTutorial(meta) {
     doneNow.push(st); meta.tut++;
   }
   return doneNow;
+}
+
+// =====================================================================
+// Companies: workers by the dozen, led by a named hero
+// =====================================================================
+export const RANKS = [
+  { name: 'Band', min: 0, cap: 25, hall: 1 },
+  { name: 'Company', min: 26, cap: 100, hall: 3 },
+  { name: 'Guild', min: 101, cap: 500, hall: 6 },
+  { name: 'Great Guild', min: 501, cap: 2000, hall: 10 },
+];
+export const rankOf = (n) => (n > 500 ? 3 : n > 100 ? 2 : n > 25 ? 1 : 0);
+// the most a company can hold, given the Guild Hall
+export const companyCap = (meta) => { let cap = 0; for (const R of RANKS) if (meta.rooms.guildhall >= R.hall) cap = R.cap; return cap; };
+export const maxCompanies = (meta) => Math.min(ROLES.length, meta.rooms.guildhall + 1);
+export const charterCost = (meta) => Math.round(2000 * Math.pow(1.6, Object.keys(meta.companies || {}).length));
+// perks: one choice at each rank
+const P = (name, desc, eff) => ({ name, desc, eff });
+export const PERKS = {
+  miner:      [[P('Deep Veins', '+10% ore', { ore: 0.1 }), P('Ore Sense', '+25% gems', { gems: 0.25 })], [P('Night Shift', '+1 h storeroom time', { cap: 1 }), P('Strong Backs', '+10% ore', { ore: 0.1 })], [P('Seam Masters', '+15% ore', { ore: 0.15 }), P('Treasure Nose', '+40% gems', { gems: 0.4 })], [P('Mountain Shakers', '+25% ore', { ore: 0.25 }), P('Endless Shifts', '+3 h storeroom time', { cap: 3 })]],
+  smith:      [[P('Hot Furnaces', '+15% smelting', { smelt: 0.15 }), P('Fine Work', '+5% gold', { gold: 0.05 })], [P('Bellows Masters', '+15% smelting', { smelt: 0.15 }), P('Goldsmiths', '+8% gold', { gold: 0.08 })], [P('Ember Crucibles', '+25% smelting', { smelt: 0.25 }), P('Master Assayers', '+12% gold', { gold: 0.12 })], [P('Forge of Ages', '+40% smelting', { smelt: 0.4 }), P('Kingsmiths', '+20% gold', { gold: 0.2 })]],
+  brewer:     [[P('Strong Ale', '+15% ale', { ale: 0.15 }), P('Merry Cellars', '+15% tavern cheer', { cheer: 0.15 })], [P('Deep Casks', '+20% ale', { ale: 0.2 }), P('Songs and Toasts', '+25% tavern cheer', { cheer: 0.25 })], [P('Mead Halls', '+30% ale', { ale: 0.3 }), P('Famous Brews', '+2 migrants a day', { migrants: 2 })], [P('Brew of Legends', '+40% ale', { ale: 0.4 }), P('Feast Masters', '+50% tavern cheer', { cheer: 0.5 })]],
+  farmer:     [[P('Rich Loam', '+15% harvests', { harvest: 0.15 }), P('Hearty Stews', '+10% harvests', { harvest: 0.1 })], [P('Cavern Orchards', '+20% harvests', { harvest: 0.2 }), P('Root Cellars', '+1 h storeroom time', { cap: 1 })], [P('Glowcap Groves', '+30% harvests', { harvest: 0.3 }), P('Granaries', '+2 migrants a day', { migrants: 2 })], [P('Endless Fields', '+40% harvests', { harvest: 0.4 }), P('Feast Days', '+20% tavern cheer', { cheer: 0.2 })]],
+  mason:      [[P('Sharp Chisels', '+15% stone', { stone: 0.15 }), P('Fine Cutting', '+15% marble', { fine: 0.15 })], [P('Quarrymen', '+20% stone', { stone: 0.2 }), P('Master Builders', '−10% stone for rooms', { stoneCheap: 0.1 })], [P('Stone Singers', '+30% stone', { stone: 0.3 }), P('Marble Eyes', '+30% marble', { fine: 0.3 })], [P('Mountain Carvers', '+40% stone', { stone: 0.4 }), P('Grand Architects', '−20% stone for rooms', { stoneCheap: 0.2 })]],
+  guard:      [[P('Shield Wall', '+20% defense', { def: 0.2 }), P('Watchful', '+10% defense', { def: 0.1 })], [P('Iron Discipline', '+25% defense', { def: 0.25 }), P('Wardens', '+25% defense', { def: 0.25 })], [P('Hammerguard', '+40% defense', { def: 0.4 }), P('Bounty Hunters', '+10% gold', { gold: 0.1 })], [P('Unbreakable', '+60% defense', { def: 0.6 }), P('Legion of the Gate', '+40% defense', { def: 0.4 })]],
+  prospector: [[P('Keen Eyes', '+30% gems', { gems: 0.3 }), P('Old Maps', '+10% ore', { ore: 0.1 })], [P('Gem Hounds', '+40% gems', { gems: 0.4 }), P('Lucky Strikes', '+10% ore', { ore: 0.1 })], [P('Seers', '+60% gems', { gems: 0.6 }), P('Vein Readers', '+15% ore', { ore: 0.15 })], [P('Stone Whisperers', '+100% gems', { gems: 1 }), P('Mother Lodes', '+25% ore', { ore: 0.25 })]],
+  artisan:    [[P('Steady Hands', '+15% crafting', { craft: 0.15 }), P('Eye for Detail', 'better masterwork odds', { mw: 0.003 })], [P('Workshops', '+25% crafting', { craft: 0.25 }), P('Masters’ Marks', 'better masterwork odds', { mw: 0.005 })], [P('Guild Standards', '+40% crafting', { craft: 0.4 }), P('Legend Makers', 'better masterwork odds', { mw: 0.008 })], [P('Halls of Craft', '+60% crafting', { craft: 0.6 }), P('Artisans of Ages', 'better masterwork odds', { mw: 0.012 })]],
+  musician:   [[P('Drums and Horns', '+20% cheer', { cheer: 0.2 }), P('Wandering Bards', '+1 migrant a day', { migrants: 1 })], [P('Choirs', '+30% cheer', { cheer: 0.3 }), P('Ballads of the Hold', '+2 migrants a day', { migrants: 2 })], [P('Great Organ', '+40% cheer', { cheer: 0.4 }), P('Famed Halls', '+3 migrants a day', { migrants: 3 })], [P('Songs Eternal', '+60% cheer', { cheer: 0.6 }), P('Legend of the Hold', '+5 migrants a day', { migrants: 5 })]],
+  poet:       [[P('Silver Tongues', '+5% caravan prices', { favor: 0.05 }), P('Sagas', '+15% cheer', { cheer: 0.15 })], [P('Envoys', '+8% caravan prices', { favor: 0.08 }), P('Epics', '+25% cheer', { cheer: 0.25 })], [P('Court Poets', '+12% caravan prices', { favor: 0.12 }), P('Chroniclers', '+20% dwarf experience', { xp: 0.2 })], [P('Voices of Kings', '+20% caravan prices', { favor: 0.2 }), P('Living Legends', '+40% dwarf experience', { xp: 0.4 })]],
+  scribe:     [[P('Quick Quills', '+20% books', { books: 0.2 }), P('Tutors', '+10% dwarf experience', { xp: 0.1 })], [P('Scriptoria', '+30% books', { books: 0.3 }), P('Academies', '+15% dwarf experience', { xp: 0.15 })], [P('Grand Archives', '+50% books', { books: 0.5 }), P('Rune Scholars', '+25% dwarf experience', { xp: 0.25 })], [P('Libraries of Ages', '+80% books', { books: 0.8 }), P('Sages', '+40% dwarf experience', { xp: 0.4 })]],
+};
+export function perkSum(meta, key) {
+  if (!meta || !meta.companies) return 0;
+  let v = 0;
+  for (const [role, c] of Object.entries(meta.companies)) for (let r = 0; r < (c.perks || []).length; r++) { const k = c.perks[r]; if (k == null) continue; const pk = PERKS[role] && PERKS[role][r] && PERKS[role][r][k]; if (pk && pk.eff[key]) v += pk.eff[key]; }
+  return v;
+}
+export const masterOf = (meta, role) => { const c = meta.companies[role]; return c && c.master != null ? meta.dwarves.find((d) => d.id === c.master) : null; };
+// how much each worker of a company adds (its master's level and trait matter)
+export function companyMult(meta, role) {
+  const m = masterOf(meta, role);
+  // bigger companies are better organised: each rank makes every hand work harder
+  const rank = [1, 1.3, 1.8, 2.5][rankOf((meta.companies[role] || { workers: 0 }).workers)];
+  if (!m) return 0.8 * rank;
+  let k = (1 + 0.03 * dwarfLevel(m)) * rank;
+  if (m.role === role) k *= 1.15; // a master of their own trade
+  if (m.trait === 'stout') k *= 1.1;
+  if (m.trait === 'brave' && role === 'guard') k *= 1.2;
+  return k;
+}
+export function charter(meta, role, masterId) {
+  if (meta.companies[role] || Object.keys(meta.companies).length >= maxCompanies(meta) || !meta.rooms.guildhall) return false;
+  const c = charterCost(meta);
+  if (meta.gold < c) return false;
+  meta.gold -= c;
+  meta.companies[role] = { workers: 0, master: masterId ?? null, perks: [], founded: now() };
+  addLedger(meta, `The ${ROLES.find((x) => x.id === role).name}s’ company is chartered.`);
+  return true;
+}
+export function setMaster(meta, role, id) { const c = meta.companies[role]; if (c) c.master = id; }
+export function choosePerk(meta, role, rank, k) {
+  const c = meta.companies[role];
+  if (!c || rankOf(c.workers) < rank || (c.perks[rank] != null)) return false;
+  c.perks[rank] = k;
+  return true;
+}
+// gold for each new worker, rising as the clan grows
+// a company hand does less than a named hero, and each one is harder to house and feed
+export const WORKER_POWER = 0.1;
+export const workerCostAt = (pop) => Math.ceil(100 * Math.pow(1 + pop / 40, 2));
+export const workerCost = (meta) => workerCostAt(population(meta));
+export function recruitBulk(meta, role, n) {
+  const c = meta.companies[role];
+  if (!c) return 0;
+  let k = 0;
+  const lim = n === 'max' ? 100000 : n;
+  while (k < lim && c.workers < companyCap(meta) && population(meta) < beds(meta)) {
+    const cost = workerCost(meta);
+    if (meta.gold < cost) break;
+    meta.gold -= cost; c.workers++; k++;
+  }
+  return k;
+}
+export function recruitQuote(meta, role, n) {
+  const c = meta.companies[role];
+  if (!c) return { n: 0, gold: 0 };
+  let k = 0, gold = 0;
+  const pop0 = population(meta), room = Math.min(companyCap(meta) - c.workers, beds(meta) - pop0);
+  const lim = Math.min(room, n === 'max' ? 100000 : n);
+  while (k < lim) { const cost = workerCostAt(pop0 + k); if (n === 'max' && gold + cost > meta.gold) break; gold += cost; k++; }
+  return { n: k, gold };
+}
+// migrants: a steady trickle once companies exist, if there are beds, food and ale
+export function migrantRate(meta, foodFrac = 1, aleFrac = 1, tavernBonus = 0) {
+  if (!meta.companies || !Object.keys(meta.companies).length) return 0;
+  const fame = 2 + 1.5 * meta.rooms.greathall + 1 * meta.rooms.gatehouse + 20 * tavernBonus + 0.5 * meta.renown + perkSum(meta, 'migrants') + displayed(meta).length * 0.5;
+  return 0.25 * fame * Math.min(foodFrac, aleFrac);
+}
+export function migrantTick(meta, r, dt, rand = Math.random) {
+  if (!r.migrantsPerDay) return 0;
+  meta.migrantCarry = (meta.migrantCarry || 0) + (r.migrantsPerDay * dt) / 86400;
+  let arrived = 0;
+  while (meta.migrantCarry >= 1 && population(meta) < beds(meta)) {
+    const role = pickQuota(meta, rand);
+    if (!role) break;
+    meta.companies[role].workers++;
+    meta.migrantCarry -= 1; arrived++;
+  }
+  if (meta.migrantCarry > 5) meta.migrantCarry = 5; // nobody waits at the gate forever
+  if (arrived) addLedger(meta, `${arrived} migrant${arrived > 1 ? 's' : ''} arrived and joined the companies.`);
+  return arrived;
+}
+// send a newcomer where the quotas say the clan is shortest
+function pickQuota(meta, rand) {
+  const roles = Object.keys(meta.companies).filter((role) => meta.companies[role].workers < companyCap(meta));
+  if (!roles.length) return null;
+  const q = meta.quotas || {};
+  const total = roles.reduce((a, role) => a + (q[role] || 1), 0);
+  const workers = roles.reduce((a, role) => a + meta.companies[role].workers, 0) + 1;
+  let best = roles[0], gap = -Infinity;
+  for (const role of roles) { const want = (q[role] || 1) / total, have = meta.companies[role].workers / workers; const g0 = want - have + rand() * 0.001; if (g0 > gap) { gap = g0; best = role; } }
+  return best;
 }
