@@ -767,3 +767,14 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-warn-txt { color: var(--warn, #c0392b); }
 .dv-note { margin: 0 0 14px; text-align: left; }
 .dv-note p { margin: 6px 0 0; font-size: 14px; }
+.dv-asks { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.dv-ask { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 8px 10px; }
+.dv-ask small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.dv-card.prisoner { border-left: 3px solid #8a6a4a; }
+.dv-card.tomb { border-left: 3px solid #9a8f88; }
+.dv-card.tomb small { display: block; }
+.dv-epithet { font-style: italic; color: var(--dwarf, #b7791f); display: block; }
+.dv-dim { color: var(--muted); }
+.dv-dwarf.hurt { opacity: .7; }
+.dv-face-btn { background: none; border: 0; padding: 0; cursor: pointer; }
+.dv-dwarf .lbl { cursor: pointer; }

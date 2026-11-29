@@ -21,6 +21,10 @@ function track() {
   for (const n of [10, 25, 40]) chk(`half the rooms at level ${n}`, lv.filter((L) => L >= n).length >= lv.length / 2);
   for (let k = 1; k <= 5; k++) { chk(`Gatehouse stage ${k}`, meta.rooms.gatehouse >= k); chk(`Great Hall stage ${k}`, meta.rooms.greathall >= k); }
   chk('first company', Object.keys(meta.companies).length > 0);
+  for (const id of ['infirmary', 'tomb', 'library', 'museum']) chk(`${D.ROOM[id].name} built`, meta.rooms[id] >= 1);
+  chk('first hero wounded', meta.dwarves.some((d) => (d.deeds || {}).wounds) || (meta.fallen || []).length > 0);
+  chk('first hero fallen', (meta.fallen || []).length > 0);
+  for (const n of [3, 10]) chk(`${n} heroes fallen`, (meta.fallen || []).length >= n);
   chk('first masterwork', (meta.stats.masterworks || 0) > 0);
   chk('first legendary artifact', meta.artifacts.length > 0);
 }
@@ -34,7 +38,7 @@ function snapshot(label) {
   lastSnap = cur;
 }
 let spentBars = 0; const spentStone = [0, 0, 0, 0, 0]; let soldGoods = 0;
-const ROLE_ORDER = ['miner', 'farmer', 'brewer', 'mason', 'smith', 'guard', 'artisan', 'prospector', 'musician', 'scribe', 'poet'];
+const ROLE_ORDER = ['miner', 'farmer', 'brewer', 'mason', 'smith', 'guard', 'artisan', 'prospector', 'jailer', 'musician', 'scribe', 'poet'];
 function buyLoop(horizonH) {
   for (let guard = 0; guard < 4000; guard++) {
     const r = D.rates(meta);
@@ -65,7 +69,9 @@ function buyLoop(horizonH) {
         case 'farm': roi = need(r.foodFrac) || (L < 3 ? 1e9 : 0); break;
         case 'storeroom': roi = D.capHours(meta) < Math.min(24, horizonH * 1.1) ? 1e9 : 0; break;
         case 'halls': roi = r.pop >= r.beds - 1 ? 1e9 : 0; break;
-        case 'guard': roi = r.defense < r.threat * 1.3 ? 1e9 : 0; break;
+        case 'guard': roi = D.raidOdds(r.defense, r.threat) < 0.88 ? 1e9 : 0; break;
+        case 'infirmary': roi = L < Math.min(12, 1 + meta.depth * 1.5) ? gph * 0.02 / cu.gold + (L < 2 ? 1e9 : 0) : 0; break;
+        case 'tomb': roi = D.unburied(meta) > 0 || L < 1 ? 1e9 : 0; break;
         case 'forge': roi = gph * 0.05 / (1 + 0.05 * L) / cu.gold; break;
         case 'tavern': roi = gph * 0.03 / cu.gold; break;
         case 'guildhall': roi = L < 1 ? 1e9 : gph * 0.04 / cu.gold; break;
@@ -87,7 +93,7 @@ function buyLoop(horizonH) {
     else if (o.k === 'room') D.upgradeRoom(meta, o.id);
     else if (o.k === 'hire') {
       const counts = {}; for (const d of meta.dwarves) counts[d.role] = (counts[d.role] || 0) + 1;
-      const want = r.foodFrac < 0.95 ? 'farmer' : r.aleFrac < 0.95 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : !counts.mason ? 'mason' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && !counts.artisan ? 'artisan' : meta.depth >= 3 && !counts.prospector ? 'prospector' : 'miner';
+      const want = meta.rooms.jail && !counts.jailer && meta.depth >= 3 ? 'jailer' : r.foodFrac < 0.95 ? 'farmer' : r.aleFrac < 0.95 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : !counts.mason ? 'mason' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && !counts.artisan ? 'artisan' : meta.depth >= 3 && !counts.prospector ? 'prospector' : 'miner';
       D.hire(meta, want, rand);
     } else if (o.k === 'charter') {
       const role = ROLE_ORDER.find((x) => !meta.companies[x]);
@@ -109,6 +115,11 @@ function buyLoop(horizonH) {
     if (!D.recruitBulk(meta, role, 1)) break;
     spent += cost;
   }
+  // prisoners: ask for a little (safe), then execute when spirits could use it
+  for (const p of D.prisoners(meta)) { if (!p.asked) D.interrogate(meta, p.id, D.interroChance(meta, 1) > 0.6 ? 1 : 0, rand); }
+  for (const p of D.prisoners(meta)) if (p.asked && D.buffSum(meta, 'cheer') < 0.12) D.execute(meta, p.id);
+  // armor for the most seasoned heroes, when cheap next to income
+  for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp).slice(0, 8)) { const c = D.armorCost(meta, d); if (c && c.gold < meta.gold * 0.1 && meta.bars[c.metal] > c.bars * 3) D.buyArmor(meta, d.id); }
   if (!meta.rune && meta.depth >= 3 && meta.rooms.runehall) {
     const ids = D.RUNES.map((x) => x.id).filter((id) => { const c = D.runeCost(meta, id); return c && c.gems <= meta.gems && c.gold <= meta.gold * 0.3; }).sort((a, b) => D.runeLv(meta, a) - D.runeLv(meta, b));
     if (ids.length) D.startRune(meta, ids[0]);
@@ -144,5 +155,7 @@ console.log('\n' + daily.join('\n'));
 const R = D.rates(meta);
 console.log("sources", JSON.stringify(Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("sales", JSON.stringify(Object.fromEntries(Object.entries(meta.stats.sales || {}).map(([k, v]) => [k, D.fmtShort(v)]))));
+console.log("peril: fallen", (meta.fallen || []).length, "wounds", meta.dwarves.reduce((a, d) => a + ((d.deeds || {}).wounds || 0), 0) + (meta.fallen || []).reduce((a, f) => a + (f.deeds.wounds || 0) + 1, 0), "raids won/lost", meta.stats.raidsWon, meta.stats.raidsLost, "breakouts", meta.stats.breakouts || 0, "executions", meta.stats.executions || 0);
+for (const f of (meta.fallen || []).slice(0, 12)) { const e = D.epitaph(f); console.log(`  ✝ ${e.title}: ${e.summary} ${e.lines.join('; ')}`); }
 console.log("heroes", meta.dwarves.length, JSON.stringify(meta.dwarves.reduce((a, d) => (a[d.role] = (a[d.role] || 0) + 1, a), {})), "levels", meta.dwarves.map(D.dwarfLevel).join(","));
 console.log(`\nend: pop ${R.pop}, companies ${Object.entries(meta.companies).map(([k, c]) => k + ':' + c.workers).join(' ')}, rooms ${JSON.stringify(meta.rooms)}, shafts ${meta.shafts.join(',')}`);

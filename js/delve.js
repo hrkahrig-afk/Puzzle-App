@@ -122,7 +122,7 @@ export function mount(view, params, ui) {
   let W = 300, VH = 200, dpr = 1, DEV = 4, U = 2, AW = 180, AH = 100; // U = css px per art px, AW/AH = art size of the view
   const CUT = 34; // the top of the sky is trimmed so the gate and the hall sit in view
   const TOP_RAW = 180, TOP_H = TOP_RAW - CUT, ROOMS_Y = TOP_H + 4, CH = 58, CGAP = 4, LAYER_H = 60;
-  const ROOM_LIST = ['tavern', 'brewery', 'smelter', 'forge', 'workshop', 'depot', 'storeroom', 'halls', 'farm', 'library', 'guard', 'jail', 'museum', 'runehall', 'guildhall'];
+  const ROOM_LIST = ['tavern', 'brewery', 'smelter', 'forge', 'workshop', 'depot', 'storeroom', 'halls', 'farm', 'library', 'guard', 'jail', 'museum', 'runehall', 'guildhall', 'infirmary', 'tomb'];
   const ROOMS_H = Math.ceil(ROOM_LIST.length / 2) * (CH + CGAP) + 4;
   const LAYERS_Y = ROOMS_Y + ROOMS_H;
   const artH = () => LAYERS_Y + (meta.depth + 2) * LAYER_H;
@@ -441,6 +441,34 @@ export function mount(view, params, ui) {
         }
         break;
       }
+      case 'infirmary': {
+        // cots with the wounded, a herb shelf and a kettle
+        const hurt = meta.dwarves.filter(D.isHurt);
+        for (let k = 0; k < 3; k++) {
+          const bx = X + 4 + k * 16;
+          px(bx, fy - 5, 14, 6, P.ink); px(bx + 1, fy - 4, 12, 4, P.wood1); px(bx + 1, fy - 6, 4, 2, P.cream); px(bx + 5, fy - 6, 8, 2, '#d9d3c7');
+          const d = hurt[k];
+          if (d) { px(bx + 1, fy - 8, 3, 2, '#f2c79b'); px(bx + 1, fy - 9, 3, 1, d.helm || P.steel1); px(bx + 4, fy - 7, 1, 1, d.beard); px(bx + 5, fy - 7, 8, 1, d.hood); if (Math.sin(clock * 1.5 + k) > 0.6) px(bx + 3, fy - 13, 2, 2, 'rgba(255,255,255,0.6)'); }
+        }
+        px(X + w - 20, Y + 10, 16, 1, P.wood2); for (let k = 0; k < 4; k++) px(X + w - 19 + k * 4, Y + 6, 3, 4, [P.green, '#8fbf6a', P.ale, '#c69bff'][k]);
+        px(X + w - 14, fy - 6, 7, 6, P.ink); px(X + w - 13, fy - 5, 5, 4, P.steel1); fire(X + w - 13, fy - 1, 5);
+        lantern(X + w / 2 + 4, Y + 4);
+        break;
+      }
+      case 'tomb': {
+        // a sarcophagus for each of the honored dead (the greatest gilded), candles burning
+        const lay = D.entombed(meta).slice(-4);
+        const n = Math.max(2, lay.length);
+        for (let k = 0; k < n; k++) {
+          const sx = X + 4 + k * Math.floor((w - 8) / n), rec = lay[k];
+          const top = rec ? (rec.renown >= 70 ? P.gold : rec.renown >= 15 ? '#c9c2b8' : '#8a8178') : '#3a332e';
+          px(sx, fy - 7, 13, 8, P.ink); px(sx + 1, fy - 6, 11, 6, rec ? '#9a8f88' : '#2a2420'); px(sx + 1, fy - 8, 11, 2, top);
+          if (rec) { px(sx + 5, fy - 4, 3, 1, P.ink2); px(sx + 6, fy - 5, 1, 3, P.ink2); }
+        }
+        for (const cx of [X + 3, X + w - 5]) { px(cx, fy - 4, 2, 5, P.cream); px(cx, fy - 6, 2, 2, Math.sin(clock * 6 + cx) > 0 ? P.fire1 : P.fire0); glow(cx + 1, fy - 5, 10); }
+        if (D.unburied(meta)) for (let k = 0; k < Math.min(3, D.unburied(meta)); k++) px(X + 10 + k * 12, Y + 12, 8, 3, '#5a4a40');
+        break;
+      }
       case 'guildhall': {
         // a company banner for each charter, a long table, and the masters at it
         const cs = Object.keys(meta.companies || {});
@@ -744,7 +772,7 @@ export function mount(view, params, ui) {
   // ----- panel -----
   let tab = { dwarves: 'clan', runes: 'lore', relics: 'treasures' }[store.get('dv:tab', 'hold')] || store.get('dv:tab', 'hold');
   let qty = store.get('dv:qty', 1);
-  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['farms', 'Farms'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
+  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['watch', 'Watch'], ['farms', 'Farms'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
   function setTab(id) { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); }
   function drawTabs() {
     tabsEl.replaceChildren(...TABS.map(([id, l]) => h('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); } }, l)));
@@ -779,9 +807,10 @@ export function mount(view, params, ui) {
     if (tab === 'hold') body.replaceChildren(holdTab());
     else if (tab === 'clan') body.replaceChildren(dwarvesTab());
     else if (tab === 'craft') body.replaceChildren(craftTab());
+    else if (tab === 'watch') body.replaceChildren(watchTab());
     else if (tab === 'farms') body.replaceChildren(farmsTab());
     else if (tab === 'trade') body.replaceChildren(tradeTab());
-    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab()));
+    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab(), h('div', { class: 'dv-head' }, h('span', {}, 'The Tombs')), tombPart()));
     else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
     else body.replaceChildren(ledgerTab());
     const tc = tutorialCard();
@@ -790,12 +819,15 @@ export function mount(view, params, ui) {
   }
   function holdTab() {
     const r = D.rates(meta);
-    const safe = r.defense >= r.threat * 1.4 ? 'Safe' : r.defense >= r.threat ? 'Holding' : 'At risk';
+    const odds = D.raidOdds(r.defense, r.threat);
+    const safe = `${Math.round(odds * 100)}%`;
     const out = [h('div', { class: 'dv-stats' },
       stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1.2 ? 'warn' : ''),
-      stat('Defense', safe, safe === 'At risk' ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
-    if (r.defense < r.threat) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
-      h('small', {}, `Raids now hit as hard as ${f(r.threat)} and your defense is ${f(r.defense)}. Strengthen the Guardhouse, hire guards or carve the Rune of Warding, or raiders will carry off gold.`)));
+      stat('Raids held', safe, odds < 0.7 ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
+    if (odds < 0.7) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
+      h('small', {}, `You would drive off only ${Math.round(odds * 100)}% of ordinary raids (${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones). Lost raids cost gold and wound your heroes. Strengthen the Guardhouse, add guards or carve the Rune of Warding.`)));
+    const hurt = meta.dwarves.filter(D.isHurt);
+    if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
     // dig
     if (meta.dig) {
@@ -865,13 +897,15 @@ export function mount(view, params, ui) {
       case 'halls': return `${r.pop} of ${r.beds} beds filled (heroes and company hands)`;
       case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore`;
       case 'guildhall': return L ? `${Object.keys(meta.companies).length} of ${D.maxCompanies(meta)} companies · up to ${D.companyCap(meta)} hands each` : 'Build it to charter companies of workers, each led by a hero';
-      case 'guard': return `Defense ${f(r.defense)} against raids of about ${f(r.threat)}`;
+      case 'guard': return `Drives off ${Math.round(D.raidOdds(r.defense, r.threat) * 100)}% of ordinary raids, ${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones`;
+      case 'infirmary': return L ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days (grave ones ${+D.healDays(meta, true).toFixed(1)}) · ${meta.dwarves.filter(D.isHurt).length} resting` : 'Build it so wounded heroes heal faster and die less often';
+      case 'tomb': return L ? `${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts filled${D.unburied(meta) ? ` · ${D.unburied(meta)} unburied!` : ''}` : (D.unburied(meta) ? `${D.unburied(meta)} fallen lie unburied: spirits suffer` : 'Build it to lay the fallen to rest');
       case 'runehall': return L ? `Rune carving ${10 * L}% faster` : 'Build it to carve runes';
       case 'farm': return L ? `${D.farmPlots(meta)} plots · food ${Math.round(r.farm.frac.food * 100)}% · grain ${Math.round(r.farm.frac.grain * 100)}%` : 'Build it to grow food, grain, paper, honey and flax';
       case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% (more with ale, musicians and poets)` : 'Build it for music, poetry and higher spirits';
       case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works ${Math.round(D.craftSpeed(meta, r) * 100)}% of its metal’s bars` : 'Build it to craft goods for caravans';
       case 'depot': return L ? `Each caravan buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
-      case 'jail': return L ? `${D.prisonerCount(meta)} of ${D.jailCapacity(meta)} cells full` : 'Build it to keep captured raiders';
+      case 'jail': return L ? `${D.prisonerCount(meta)} of ${D.jailCapacity(meta)} cells full · ${Math.round(D.captureChance(meta, D.raidOdds(r.defense, r.threat)) * 100)}% chance to take a captive` : 'Build it to keep captured raiders';
       case 'library': return L ? `${D.shelves(meta)} shelves · knowledge ${D.knowledge(meta)}` : 'Build it to keep the scribes’ books';
       case 'museum': return L ? `${D.displayed(meta).length} of ${D.museumSlots(meta)} plinths filled` : 'Build it to display legendary artifacts';
       case 'gatehouse': return `${L ? D.GRAND_STAGES.gatehouse[L - 1] : 'A rough-cut tunnel'} · defense +${30 * L}%, caravans pay +${6 * L}%${L < D.grandMax('gatehouse') ? ` · next: ${D.GRAND_STAGES.gatehouse[L]}` : ''}`;
@@ -979,12 +1013,91 @@ export function mount(view, params, ui) {
       const p = (d.xp - D.xpFor(L)) / (D.xpFor(L + 1) - D.xpFor(L));
       const leads = Object.entries(meta.companies).filter(([, c]) => c.master === d.id).map(([rid]) => roleName(rid).toLowerCase() + 's');
       const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
-      out.push(h('div', { class: 'dv-dwarf' }, portrait(d),
-        h('div', { class: 'lbl' }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}`),
+      const status = D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '';
+      out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
+        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
     }
-    out.push(h('p', { class: 'hint' }, 'Heroes gain experience all the time, even while you’re away. Each level makes them 4% better at their work, and better masters for their companies.'));
+    out.push(h('p', { class: 'hint' }, 'Tap a hero for their deeds, armor and shelter. Heroes gain experience all the time, even while you’re away; each level makes them 4% better at their work and better masters for their companies.'));
     return h('div', {}, ...out);
+  }
+  function watchTab() {
+    const r = D.rates(meta);
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const o1 = D.raidOdds(r.defense, r.threat), oS = D.raidOdds(r.defense, r.threat * 0.6), oG = D.raidOdds(r.defense, r.threat * D.GREAT_RAID);
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, 'The watch'),
+      h('div', { class: 'dv-stats' }, stat('Small raid', pct(oS)), stat('Ordinary', pct(o1), o1 < 0.7 ? 'warn' : ''), stat('Great host', pct(oG), oG < 0.4 ? 'warn' : '')),
+      h('small', {}, `Chance to drive off each kind of raid. Raids vary in size; about one in twelve is a great host. Every Guardhouse level, guard and ward tips the odds further your way. Won ${f(meta.stats.raidsWon)}, lost ${f(meta.stats.raidsLost)}.`),
+      meta.rooms.jail ? h('small', {}, `After a won fight there is a ${pct(D.captureChance(meta, o1))} chance to take a captive.`) : h('small', {}, 'Build the Jail to take captives after won fights.'))];
+    const bf = D.activeBuffs(meta);
+    if (bf.length) out.push(h('div', { class: 'dv-card' }, h('b', {}, 'In effect'), ...bf.map((b) => h('small', {}, `${b.label}: ${b.k === 'calm' ? `raids ${pct(b.v)} weaker` : b.k === 'ore' ? `+${pct(b.v)} ore` : `spirits +${pct(b.v)}`} · ${D.fmtDur((b.until - D.now()) / 1000)} left`))));
+    // the jail
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, `Jail${meta.rooms.jail ? ` · ${D.prisonerCount(meta)}/${D.jailCapacity(meta)}` : ''}`)));
+    const ps = D.prisoners(meta);
+    if (!meta.rooms.jail) out.push(h('p', { class: 'hint' }, 'No jail yet.'));
+    else if (!ps.length) out.push(h('p', { class: 'hint' }, 'The cells are empty. Captives make every raid a little weaker while they are held, can be questioned for secrets, or put to death to lift the clan’s spirits.'));
+    else {
+      const br = D.breakoutChance(meta);
+      out.push(h('p', { class: 'hint' }, `Each captive makes raids 4% weaker while held; they are ransomed off after ${D.PRISON_DAYS} days. Chance of a prison break: ${pct(br)} a day${D.rates(meta) && !meta.dwarves.some((d) => d.role === 'jailer') && !meta.companies.jailer ? ' (jailers would keep them in, and get more out of them)' : ''}.`));
+      for (const p0 of ps) {
+        const rows = p0.asked ? [h('small', {}, 'Already questioned.')] : D.INTERRO_TIER.map((T, k) => {
+          const kind = D.INTERRO_K[p0.offers[k]];
+          return h('button', { class: 'btn btn-soft dv-ask', onclick: () => askPrisoner(p0, k) }, h('b', {}, `${T.name} · ${pct(D.interroChance(meta, k))}`), h('small', {}, `${kind.name}: ${kind.text(T.mult)}`));
+        });
+        out.push(h('div', { class: 'dv-card prisoner' },
+          h('div', { class: 'dv-row' }, h('b', {}, `A captive ${p0.foe.toLowerCase().replace(/s$/, '')}`), h('small', {}, `from ${D.layer(p0.layer).name} · ${D.fmtDur((p0.until - D.now()) / 1000)} left`)),
+          h('small', {}, p0.asked ? '' : 'Question them: the more you press for, the less likely they talk (and they may die trying).'),
+          h('div', { class: 'dv-asks' }, ...rows),
+          h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pct(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute'))));
+      }
+    }
+    // the wounded
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Infirmary')));
+    const hurt = meta.dwarves.filter(D.isHurt);
+    out.push(h('p', { class: 'hint' }, meta.rooms.infirmary ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days, grave ones in ${+D.healDays(meta, true).toFixed(1)}. A grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes.` : `No infirmary: wounds heal slowly and a grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes. Build one in the Hold tab.`));
+    if (!hurt.length) out.push(h('p', { class: 'hint' }, 'Nobody is wounded.'));
+    for (const d of hurt) out.push(h('div', { class: 'dv-dwarf', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`))));
+    out.push(h('p', { class: 'hint' }, `Heroes can be hurt by raids, tavern brawls (about ${pct(D.brawlChance(meta, r))} a day), prison breaks and dangerous work, miners most of all. Armor and keeping a hero sheltered (tap a hero in the Clan tab) help keep your best alive.`));
+    return h('div', {}, ...out);
+  }
+  function askPrisoner(p0, k) {
+    const res = D.interrogate(meta, p0.id, k);
+    if (!res) return;
+    haptic(res.ok ? 25 : 10); save(); refresh();
+    const K = D.INTERRO_K[res.kind];
+    toast(res.ok ? `They talked! ${K.name}${res.gold ? `: +${f(res.gold)} gold` : res.gems ? `: +${res.gems} gems` : res.cut ? `: the dig is ${D.fmtDur(res.cut)} shorter` : ''}.` : res.died ? 'The captive died under questioning without a word.' : 'The captive would not talk.', 2800);
+  }
+  function tombPart() {
+    const all = (meta.fallen || []).slice().reverse();
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, meta.rooms.tomb ? `The Tombs · ${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts` : 'No tombs yet'),
+      h('small', {}, meta.rooms.tomb ? `Honored ancestors lift spirits (now ${D.tombMorale(meta) >= 0 ? '+' : ''}${Math.round(D.tombMorale(meta) * 100)}%). The greater their deeds, the more they inspire.` : D.roomUnlocked(meta, 'tomb') ? 'Build the Tombs (Hold tab) to lay the fallen to rest.' : `The Tombs can be built once you reach ${D.layer(D.ROOM.tomb.unlock).name}.`),
+      D.unburied(meta) ? h('small', { class: 'dv-warn-txt' }, `${D.unburied(meta)} of the fallen lie unburied, and the clan feels it (spirits ${Math.round(Math.min(0.1, 0.02 * D.unburied(meta)) * 100)}% lower). Expand the Tombs.`) : null)];
+    if (!all.length) out.push(h('p', { class: 'hint' }, 'No dwarf has fallen. May it stay so.'));
+    for (const rec of all) {
+      const e = D.epitaph(rec);
+      out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
+        h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
+        h('small', {}, e.summary), ...e.lines.map((l) => h('small', {}, '· ' + l)),
+        h('small', { class: 'dv-dim' }, `Hold #${rec.hold} · ${ago(rec.died)}`)));
+    }
+    return h('div', {}, ...out);
+  }
+  function showHero(d) {
+    const L = D.dwarfLevel(d);
+    const c = D.armorCost(meta, d);
+    const rec = { ...d, level: L, died: D.now(), cause: '' };
+    const score = D.renownScore(rec);
+    const lines = D.epitaph(rec).lines;
+    const canArmor = c && meta.depth >= c.needDepth && meta.gold >= c.gold && meta.bars[c.metal] >= c.bars;
+    const close = sheet(d.name, h('div', {},
+      h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
+      D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
+      lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
+      h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
+        h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds, and a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time.`),
+        c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
+          btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
+      h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
   }
   function portrait(d) { return bigPortrait(d, 40); }
   function portraitOld(d) {
@@ -1134,7 +1247,7 @@ export function mount(view, params, ui) {
     return h('div', {}, ...out);
   }
   function libraryPart() {
-    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Hold tab) and assign scribes to write books that train your dwarves.' : `The Library can be built once you reach ${D.layer(2).name}.`));
+    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Hold tab) and assign scribes to write books that train your dwarves.' : `The Library is a luxury of a settled hold: it can be built once you reach ${D.layer(D.ROOM.library.unlock).name}.`));
     const b = meta.books;
     const total = b.reduce((a, x) => a + x, 0);
     return h('div', { class: 'dv-card' }, h('b', {}, `Library · ${f(Math.min(total, D.shelves(meta)))} of ${D.shelves(meta)} shelves`),
@@ -1146,7 +1259,7 @@ export function mount(view, params, ui) {
   function museumPart() {
     const shown = D.displayed(meta), vault = meta.artifacts.slice(D.museumSlots(meta));
     const out = [h('div', { class: 'dv-card' }, h('b', {}, `Museum · ${shown.length} of ${D.museumSlots(meta)} plinths`),
-      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Hold tab) to display legendary artifacts.' : `The Museum can be built once you reach ${D.layer(3).name}.`),
+      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Hold tab) to display legendary artifacts.' : `The Museum is a luxury of a great hold: it can be built once you reach ${D.layer(D.ROOM.museum.unlock).name}.`),
       !meta.artifacts.length ? h('small', {}, 'No legendary artifacts yet. A master artisan (level 5+) at the Craft Hall may one day forge one.') : null)];
     const art = (a, on) => h('div', { class: 'dv-item' + (on ? '' : ' locked') }, h('div', { class: 'lbl' }, h('b', {}, `${a.name} · ${a.item}`), h('small', {}, `By ${a.maker}. ${D.ART_TEXT[a.stat](a.v)}${on ? '' : ' when displayed'}.`)));
     shown.forEach((a) => out.push(art(a, true)));
@@ -1181,7 +1294,7 @@ export function mount(view, params, ui) {
       h('p', { class: 'hint', style: { textAlign: 'left' } }, room.desc + '.'),
       h('div', { class: 'big-result' }, unlocked ? roomEffect(id, r) : c.why, h('b', {}, room.grand ? `Stage ${meta.rooms[id]} of ${D.grandMax(id)}` : `Lv ${meta.rooms[id]}`)),
       unlocked ? h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { if (D.upgradeRoom(meta, id)) { haptic(10); save(); refresh(); close(); showRoom(id); } } },
-        c.max ? 'Complete' : c.why && c.bc && c.bc.metal >= meta.depth ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc)}`)) : null));
+        c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc, c.sc)}`)) : null));
   }
   function showAway() {
     const p = meta.pending;
@@ -1199,8 +1312,18 @@ export function mount(view, params, ui) {
     const won = p.raids.filter((x) => x.win), lost = p.raids.filter((x) => !x.win);
     if (p.raids.some((x) => x.deep)) kids.splice(1, 0, h('p', { class: 'dv-motto dark' }, D.SAYING_STIR));
     if (lost.length) kids.push(h('p', { class: 'dv-motto loss' }, D.SAYING_LOSS));
-    if (won.length) list.push(line(`Raids driven off (${[...new Set(won.map((x) => x.foe))].join(', ')})`, `${won.length}`));
+    if (won.length) list.push(line(`Raids driven off (${[...new Set(won.map((x) => x.foe))].join(', ')})${won.some((x) => x.great) ? ' · including a great host!' : ''}`, `${won.length}`));
+    const caps = won.reduce((a, x) => a + (x.captured || 0), 0);
+    if (caps) list.push(line('Captives taken', `${caps} (see the Watch tab)`));
     if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
+    for (const e of (p.peril || [])) {
+      if (e.breakout) list.push(line('A prison break!', `${e.breakout} escaped`));
+      else if (e.dead) list.push(line(`${e.name} fell to ${e.cause}`, '✝'));
+      else list.push(line(`${e.name} ${e.grave ? 'gravely ' : ''}hurt by ${e.cause}`, 'resting'));
+    }
+    for (const r0 of p.raids) for (const n of (r0.dead || [])) list.push(line(`${n} fell in battle`, '✝'));
+    for (const r0 of p.raids) for (const n of (r0.hurt || [])) list.push(line(`${n} wounded in battle`, 'resting'));
+    if ((p.peril || []).some((e) => e.dead) || p.raids.some((x) => (x.dead || []).length)) kids.push(h('p', { class: 'dv-motto loss' }, 'The Deep demands its due.'));
     for (const id of p.relics) { const rel = D.RELICS.find((x) => x.id === id); list.push(line(`Relic found: ${rel.name}`, D.RELIC_TEXT[rel.stat](rel.v))); }
     const crafted = Object.entries(p.crafted || {}).filter(([, n]) => n > 0);
     if (crafted.length) list.push(line(`Crafted: ${crafted.map(([id, n]) => `${f(n)} ${D.GOOD[id].name.toLowerCase()}`).join(', ')}`, p.masterworks ? `${f(p.masterworks)} masterwork${p.masterworks > 1 ? 's' : ''}` : ''));
@@ -1259,7 +1382,9 @@ export function mount(view, params, ui) {
       h('p', {}, h('b', {}, 'Bars and stone. '), 'Bars come from the Smelter. Building stone comes up with the ore, and masons cut more of it. Rooms need bars and stone as well as gold: grey stone at first, then sandstone, white and green marble, and gold-veined marble from the deepest layers.'),
       h('p', {}, h('b', {}, 'Heroes and companies. '), `You can have up to ${D.MAX_HEROES} named heroes. To grow beyond that, the Guild Hall charters companies: many workers in one trade, led by a hero master. Companies grow into guilds, choose perks as they rise, and migrants join them on their own while there are beds, food and ale.`),
       h('p', {}, h('b', {}, 'Dwarves '), 'have roles: miners dig more ore, smiths smelt and craft, brewers keep spirits up, guards fight off raids and prospectors find gems and relics. They level up over time, even while you’re away. Masons cut building stone, farmers grow food.'),
-      h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. A strong Guardhouse and guards drive them off and win loot; if they break through, they carry off some gold.'),
+      h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. Raids vary in size, from a handful to a great host. Your defense sets the odds of driving each one off: every Guardhouse level, guard and ward tips them further your way. Won fights bring loot and sometimes a captive; lost ones cost gold and wound your heroes.'),
+      h('p', {}, h('b', {}, 'Captives. '), 'Prisoners in the Jail make raids weaker. In the Watch tab you can question them, pressing for a little (likely) or everything (unlikely, and they may die), or put them to death to lift spirits. Jailers make questioning work and stop prison breaks.'),
+      h('p', {}, h('b', {}, 'Wounds and the fallen. '), 'Heroes can be hurt in raids, tavern brawls, prison breaks and dangerous work, and a grave wound can kill. The Infirmary heals them faster and saves lives; armor and sheltering protect your best. The Tombs keep the fallen and their deeds, and honored ancestors lift spirits, while the unburied weigh on them.'),
       h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours for an instant double shift (${Math.round(D.hornHaulSecs(meta) / 60)} minutes of output). Glittering veins sometimes appear while you watch: tap them for a bonus.`),
       h('p', {}, h('b', {}, 'Crafting and trade. '), 'Artisans in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'),
       h('p', {}, h('b', {}, 'Tavern. '), 'Ale plus musicians and poets lift spirits, which speeds up everything. Poets’ songs also win favor with traders.'),
@@ -1293,7 +1418,8 @@ export function mount(view, params, ui) {
     if (document.hidden || destroyed) return;
     const t = performance.now();
     const dt = Math.min(5, (t - lastTick) / 1000); lastTick = t;
-    D.tick(meta, dt);
+    const tr = D.tick(meta, dt);
+    for (const e of (tr.peril || [])) toast(e.breakout ? `A prison break! ${e.breakout} captive${e.breakout > 1 ? 's' : ''} escaped.` : e.dead ? `${e.name} has fallen to ${e.cause}. The Deep demands its due.` : `${e.name} was ${e.grave ? 'gravely ' : ''}hurt in ${e.cause}.`, 3200);
     meta.lastSeen = D.now();
     const dug = D.checkDig(meta);
     if (dug) { digNews.push(dug); fit(); showNews(); }
@@ -1306,7 +1432,7 @@ export function mount(view, params, ui) {
       const kind = /spider/i.test(res.foe) ? 'spider' : /crawler|worm/i.test(res.foe) ? 'crawler' : 'humanoid';
       const col = /goblin/i.test(res.foe) ? '#6abf4b' : /kobold/i.test(res.foe) ? '#c0703c' : /troll/i.test(res.foe) ? '#7f8c6d' : /drake|ember|ash/i.test(res.foe) ? '#ff5a2b' : '#9b8bd6';
       foes.push({ layer: li, t: 0, win: res.win, kind, col, name: res.foe });
-      setTimeout(() => toast(res.win ? `${res.foe} attacked and were driven off! +${f(res.gold)} gold` : `${D.SAYING_LOSS} ${res.foe} broke through and stole ${f(res.lost)} gold.`, 3400), 2200);
+      setTimeout(() => toast((res.win ? `${res.great ? 'A great host of ' : ''}${res.foe} attacked and were driven off! +${f(res.gold)} gold${res.captured ? ' and a captive' : ''}` : `${D.SAYING_LOSS} ${res.great ? 'A great host of ' : ''}${res.foe} broke through and stole ${f(res.lost)} gold.`) + (res.dead.length ? ` ${res.dead.join(', ')} fell.` : res.hurt.length ? ` ${res.hurt.join(', ')} wounded.` : ''), 3600), 2200);
     }
     for (const cv of D.caravansDue(meta)) {
       arriving = { pid: cv.pid, t: 0 };
