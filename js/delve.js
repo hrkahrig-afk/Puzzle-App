@@ -4,7 +4,7 @@ import * as D from './delve-engine.js';
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;
-const SURFACE_H = 150, LAYER_H = 100;
+
 
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
@@ -104,499 +104,511 @@ export function mount(view, params, ui) {
   }
   catchUp();
 
-  // ----- scene (drawn at low resolution and scaled up for a crisp pixel-art look) -----
+  // ----- scene: cozy pixel art, drawn in art pixels and scaled up by a whole number of device pixels -----
   const octx = canvas.getContext('2d');
   const pix = document.createElement('canvas');
-  let ctx = pix.getContext('2d');
-  // each art pixel is a whole number of device pixels, so nothing is ever blurred
-  let PX = 2, DEV = 4;
-  let W = 300, VH = 200, dpr = 1;
-  const totalH = () => yLayer(meta.depth + 2);
+  let x = pix.getContext('2d');
+  let W = 300, VH = 200, dpr = 1, DEV = 4, U = 2, AW = 180, AH = 100; // U = css px per art px, AW/AH = art size of the view
+  const CUT = 34; // the top of the sky is trimmed so the gate and the hall sit in view
+  const TOP_RAW = 180, TOP_H = TOP_RAW - CUT, ROOMS_Y = TOP_H + 4, CH = 58, CGAP = 4, LAYER_H = 60;
+  const ROOM_LIST = ['tavern', 'brewery', 'smelter', 'forge', 'workshop', 'depot', 'storeroom', 'halls', 'farm', 'library', 'guard', 'jail', 'museum', 'runehall'];
+  const ROOMS_H = Math.ceil(ROOM_LIST.length / 2) * (CH + CGAP) + 4;
+  const LAYERS_Y = ROOMS_Y + ROOMS_H;
+  const artH = () => LAYERS_Y + (meta.depth + 2) * LAYER_H;
+  const totalH = () => artH() * U;
   function fit() {
     W = scroller.clientWidth; VH = scroller.clientHeight;
-    dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    dpr = Math.min(3, window.devicePixelRatio || 1);
+    DEV = Math.max(2, Math.round((W * dpr) / 180));
+    U = DEV / dpr;
+    AW = Math.ceil((W * dpr) / DEV); AH = Math.ceil((VH * dpr) / DEV) + 2;
     canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(VH * dpr);
     canvas.style.width = W + 'px'; canvas.style.height = VH + 'px';
-    DEV = Math.max(2, Math.round(2 * dpr));
-    PX = DEV / dpr;
-    pix.width = Math.ceil((W * dpr) / DEV) + 1; pix.height = Math.ceil((VH * dpr) / DEV) + 2;
-    ctx = pix.getContext('2d');
+    pix.width = AW; pix.height = AH;
+    x = pix.getContext('2d');
+    bgCache.clear();
     spacer.style.height = Math.max(0, totalH() - VH) + 'px';
   }
 
-  // decorations, stable per layer
-  const rng = (n) => { let a = n * 9301 + 49297; return () => { a = (a * 233280 + 12345) % 2147483647; return a / 2147483647; }; };
-  const veinCache = new Map();
-  function veins(i) {
-    if (veinCache.has(i)) return veinCache.get(i);
-    const r = rng(i + 3);
-    const v = Array.from({ length: 16 }, () => ({ x: r(), y: r(), s: 2 + r() * 4, ph: r() * 6 }));
-    veinCache.set(i, v); return v;
-  }
-  const floats = []; // { x, y (world), text, col, t }
-  const foes = [];   // live raid animation { layer, t, win, kind, col }
-  let vein = null;   // { layer, x, t }
-  let arriving = null; // a caravan rolling in { pid, t }
-  let nextVeinAt = performance.now() + (60 + Math.random() * 120) * 1000;
-  let clock = 0, last = performance.now(), raf = 0, shake = 0;
-  let labels = [];
-  const label = (text, x, y, font, color, align = 'left', stroke = true) => labels.push({ text, x, y, font, color, align, stroke });
+  // ---------- palette and materials ----------
+  const P = {
+    ink: '#241a24', ink2: '#3b2b35',
+    sky: ['#5b8fd6', '#84b3e6', '#b7d4ea', '#f3d9b1'], night: ['#0d1233', '#171a45', '#231f52', '#33285c'],
+    far0: '#7d8bb3', farN: '#2b2d4f',
+    grass0: '#7fb24a', grass1: '#5a8f3a', grass2: '#3f6b33', leaf0: '#4d8a42', leaf1: '#2f5a37',
+    rock0: '#a8957f', rock1: '#8a7765', rock2: '#6b5a4e', rock3: '#4d4039', rock4: '#352b29',
+    snow: '#f4f1ea', snow1: '#cdd6e6',
+    wood0: '#c68a52', wood1: '#9a6239', wood2: '#6e4229', wood3: '#4a2c1e',
+    gold: '#ffd35a', gold1: '#d9962e', fire0: '#fff2a8', fire1: '#ffbf3a', fire2: '#ff7b2a', fire3: '#c2402a',
+    steel0: '#d6dde6', steel1: '#9aa4b1', steel2: '#6b7380',
+    skin: '#f2c2a0', skin1: '#d99a78', red: '#c83c3c', red1: '#8f2a33', blue: '#3f6fc4', green: '#4f9a50', purple: '#7a4fa0',
+    cream: '#f0e2c4', ale: '#e8a83a', foam: '#fff8e8', gem: '#ff5fa8', ore: '#ffb85a', crys: '#8fe3ff', crys1: '#3f9ac4',
+  };
+  // wall materials, from rough rock up to gold-veined marble
+  const MATS = [
+    { name: 'Rough rock',   b: ['#7d7068', '#6a5e57', '#554a45'], m: '#3a312e', hi: '#90827a', col: '#7d7068' },
+    { name: 'Grey stone',   b: ['#8f7f78', '#76665f', '#5a4c47'], m: '#3e3431', hi: '#a2938c', col: '#8f7f78' },
+    { name: 'Sandstone',    b: ['#d8b27a', '#c49a62', '#a67f4c'], m: '#6e5232', hi: '#ecc994', col: '#d8b27a' },
+    { name: 'White marble', b: ['#f1ede6', '#ddd7cc', '#c8c0b5'], m: '#9e958c', hi: '#ffffff', col: '#ece6dc', vein: '#b9b0c6' },
+    { name: 'Green marble', b: ['#5f8f79', '#4d7a66', '#3c6353'], m: '#22382f', hi: '#7fae97', col: '#e9e3d6', vein: '#a9d1bd', trim: '#ffd35a' },
+    { name: 'Gold marble',  b: ['#f7f2e6', '#eae0cb', '#d9cbb0'], m: '#d9962e', hi: '#ffffff', col: '#ffd35a', vein: '#e6c27a', trim: '#ffd35a' },
+  ];
+  const roomTier = (L) => (L <= 0 ? 0 : L < 10 ? 1 : L < 25 ? 2 : L < 50 ? 3 : L < 100 ? 4 : 5);
+  const hash = (a, b) => { let h0 = (a * 374761393 + b * 668265263) | 0; h0 = (h0 ^ (h0 >>> 13)) * 1274126177; return ((h0 ^ (h0 >>> 16)) >>> 0) / 4294967296; };
+  const shade = (hex, k = 0.7) => { const n = parseInt(hex.slice(1), 16); return `rgb(${((n >> 16) * k) | 0},${(((n >> 8) & 255) * k) | 0},${((n & 255) * k) | 0})`; };
 
-  // layout: surface, the Great Hall, rows of rooms, then the mine layers
-  const GREAT_H = 112, ROW_H = 88;
-  const ROWS = [['smelter', 'forge', 'brewery', 'tavern'], ['storeroom', 'halls', 'guard', 'jail'], ['farm', 'workshop', 'depot', 'library'], ['museum', 'runehall']];
-  const ROOMS_TOP = SURFACE_H + GREAT_H;
-  const ROOMS_H = ROWS.length * ROW_H + 14;
-  const yLayer = (i) => ROOMS_TOP + ROOMS_H + i * LAYER_H;
-  const GATE_X = () => W * 0.5, GATE_B = 124;
-  function roomRects() {
-    const out = [];
-    ROWS.forEach((row, ri) => {
-      const pad = 8, cols = 4, w = (W - pad * (cols + 1)) / cols;
-      const n = row.length, x0 = (W - (n * w + (n - 1) * pad)) / 2;
-      row.forEach((id, ci) => out.push({ id, x: x0 + ci * (w + pad), y: ROOMS_TOP + 10 + ri * ROW_H, w, h: ROW_H - 12 }));
-    });
-    return out;
+  // ---------- drawing helpers (art pixels) ----------
+  const px = (X, Y, w, h0, col) => { x.fillStyle = col; x.fillRect(Math.round(X), Math.round(Y), Math.round(w), Math.round(h0)); };
+  function spr(rows, X, Y, map, flip = false) {
+    X = Math.round(X); Y = Math.round(Y);
+    for (let j = 0; j < rows.length; j++) { const r = rows[j]; for (let i = 0; i < r.length; i++) { const k = r[flip ? r.length - 1 - i : i]; if (k !== '.' && map[k]) { x.fillStyle = map[k]; x.fillRect(X + i, Y + j, 1, 1); } } }
   }
-  const ro = new ResizeObserver(fit);
-  ro.observe(scroller);
-  fit();
-
-  // ----- sprites -----
-  const snap = (v) => Math.round(v / PX) * PX;
-  function rect(x, y, w, hh, c) {
-    ctx.fillStyle = c;
-    const x0 = snap(x), y0 = snap(y);
-    ctx.fillRect(x0, y0, Math.max(PX, snap(x + w) - x0), Math.max(PX, snap(y + hh) - y0));
-  }
-  // filled shapes are drawn row by row on the pixel grid, with no smoothing
-  function poly(points, c, yMin = -Infinity, yMax = Infinity) {
-    let lo = Infinity, hi = -Infinity;
-    for (const [, py] of points) { lo = Math.min(lo, py); hi = Math.max(hi, py); }
-    lo = Math.max(lo, yMin); hi = Math.min(hi, yMax);
-    ctx.fillStyle = c;
-    for (let y = snap(lo); y < hi; y += PX) {
-      const yc = y + PX / 2, xs = [];
-      for (let i = 0; i < points.length; i++) {
-        const [x1, y1] = points[i], [x2, y2] = points[(i + 1) % points.length];
-        if ((y1 <= yc && y2 > yc) || (y2 <= yc && y1 > yc)) xs.push(x1 + ((yc - y1) * (x2 - x1)) / (y2 - y1));
+  function bricks(X, Y, w, h0, mat, seed = 0) {
+    px(X, Y, w, h0, mat.m);
+    for (let row = 0; row * 5 < h0; row++) {
+      const off = row % 2 ? 4 : 0;
+      for (let col = -1; col * 9 < w; col++) {
+        const bx = X + col * 9 + off, by = Y + row * 5;
+        const sx = Math.max(X, bx), ex = Math.min(X + w, bx + 8);
+        if (ex <= sx) continue;
+        const t = hash(col + seed, row + seed * 7);
+        px(sx, by, ex - sx, Math.min(4, Y + h0 - by), mat.b[t < 0.33 ? 0 : t < 0.7 ? 1 : 2]);
+        px(sx, by, ex - sx, 1, t < 0.33 ? mat.hi : mat.b[0]);
+        if (mat.vein && t > 0.75) px(sx + 2, by + 2, 3, 1, mat.vein);
       }
-      xs.sort((a, b) => a - b);
-      for (let k = 0; k + 1 < xs.length; k += 2) { const a = snap(xs[k]), b = snap(xs[k + 1]); if (b > a) ctx.fillRect(a, y, b - a, PX); }
     }
   }
-  function disc(x, y, r, c, top = false) {
-    ctx.fillStyle = c;
-    for (let dy = -r; dy <= (top ? 0 : r); dy += PX) {
-      const hw = Math.sqrt(Math.max(0, r * r - dy * dy));
-      if (hw < PX / 2) continue;
-      const a = snap(x - hw), b = snap(x + hw);
-      ctx.fillRect(a, snap(y + dy), Math.max(PX, b - a), PX);
+  function planks(X, Y, w, h0) { for (let j = 0; j < h0; j += 3) { px(X, Y + j, w, Math.min(3, h0 - j), j % 6 ? P.wood1 : P.wood0); px(X, Y + j + 2, w, 1, P.wood2); for (let i = (j * 7) % 13; i < w; i += 13) px(X + i, Y + j, 1, 2, P.wood2); } }
+  function tiles(X, Y, w, h0, mat) { for (let i = 0; i < w; i += 6) for (let r0 = 0; r0 * 3 < h0; r0++) { px(X + i, Y + r0 * 3, Math.min(6, w - i), 3, ((i / 6 + r0) % 2) ? mat.b[1] : mat.b[2]); px(X + i, Y + r0 * 3, Math.min(6, w - i), 1, mat.b[0]); } }
+  function rockFill(X, Y, w, h0, c0, c1, c2, seed) {
+    px(X, Y, w, h0, c1);
+    const n = Math.floor((w * h0) / 26);
+    for (let k = 0; k < n; k++) { const rx = X + hash(k, seed) * w, ry = Y + hash(seed, k) * h0, rw = 3 + hash(k, k + seed) * 6, rh = 2 + hash(k + 3, seed) * 3; px(rx, ry, rw, rh, c2); px(rx, ry, Math.max(1, rw - 1), 1, c0); }
+  }
+  // stepped light: a warm glow on the image and a hole in the darkness
+  function glow(X, Y, r) {
+    for (const [k, a] of [[1, 0.06], [0.6, 0.08], [0.3, 0.12]]) {
+      x.fillStyle = `rgba(255,190,90,${a})`; const rr = r * k;
+      for (let j = -rr; j <= rr; j++) { const hw = Math.floor(Math.sqrt(rr * rr - j * j)); x.fillRect(Math.round(X - hw), Math.round(Y + j), hw * 2, 1); }
     }
+    lights.push([X, Y + lyOff, r * 1.3]);
   }
-  // a doorway: straight sides with a round top
-  function arch(x, bottom, hw, height, c) { rect(x - hw, bottom - height + hw, hw * 2, height - hw, c); disc(x, bottom - height + hw, hw, c, true); }
-  function bands(y0, y1, cols) { const n = cols.length, hh = (y1 - y0) / n; cols.forEach((c, k) => rect(0, y0 + k * hh, W, hh + PX, c)); }
-  // a little pixel dwarf, 7 art pixels wide and 11 tall, standing on (x, y)
-  const drawD = (d, x, y, phase, swing = false, flip = false) => drawDwarf(x, y, 1, d.hood, d.beard, phase, swing, flip, d.helm, d.gender === 'f', !!d.founder);
-  function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false, helm = '#9aa3ad', fem = false, crest = false) {
-    const u = PX, ox = snap(x), oy = snap(y + 6);
-    const px = (cx, cy, w, hh, c) => { const xx = flip ? -cx - w + 1 : cx; ctx.fillStyle = c; ctx.fillRect(ox + xx * u, oy + cy * u, w * u, hh * u); };
-    const walk = Math.sin(phase) > 0;
-    px(-2, 3, 2, walk ? 2 : 1, '#3b2a1e'); px(1, 3, 2, walk ? 1 : 2, '#3b2a1e');      // legs
-    px(-3, -2, 7, 5, hood); px(-3, 2, 7, 1, shade(hood, -0.35));                      // body and belt
-    px(-2, -6, 5, 1, shade(helm || '#9aa3ad', 0.25)); px(-3, -5, 7, 1, helm || '#9aa3ad');  // helmet
-    if (crest) px(0, -8, 1, 2, '#ffd34d');
-    px(-2, -4, 5, 2, '#f2c79b'); px(-1, -4, 1, 1, '#2b201b'); px(1, -4, 1, 1, '#2b201b'); // face
-    if (fem) { px(-3, -4, 1, 5, beard); px(3, -4, 1, 5, beard); px(-1, -2, 3, 1, '#e0b08a'); } // braids
-    else { px(-2, -2, 5, 2, beard); px(-1, 0, 3, 1, beard); px(0, 1, 1, 1, beard); }      // beard
-    if (swing) {
-      if (Math.sin(phase * 2) > 0) { px(3, -4, 1, 4, '#7a5536'); px(2, -5, 3, 1, '#c9d1db'); }
-      else { px(3, -1, 4, 1, '#7a5536'); px(6, -2, 1, 3, '#c9d1db'); }
+  let lights = [], lyOff = 0;
+
+  // ---------- sprites ----------
+  const DWARF = ['...oooo...', '..ohhhho..', '.ohhhhhho.', '.oHHHHHHo.', '.osseesso.', '.ossssSso.', 'obbbsSbbbo', 'obbBbbBbbo', 'ocbbbbbbco', 'occbbbbcco', 'occcbbccco', 'oCcccccCco', '.oPPooPPo.', '.oKKooKKo.'];
+  const DWARF_F = ['...oooo...', '..ohhhho..', '.ohhhhhho.', '.oHHHHHHo.', 'bosseesob.', 'bossssSsob', 'bosssssso.', 'b.oSSSSo.b', 'ocbcccbcco', 'occccccco.'.slice(0, 10), 'occcccccco', 'oCcccccCco', '.oPPooPPo.', '.oKKooKKo.'];
+  function dwarf(X, Y, d, opts = {}) {
+    const bob = opts.bob ? (Math.sin(clock * 6 + X) > 0 ? 1 : 0) : 0;
+    const map = { o: P.ink, h: d.helm ? shadeUp(d.helm) : P.steel0, H: d.helm || P.steel2, s: P.skin, S: P.skin1, e: P.ink, b: d.beard, B: shade(d.beard), c: d.hood, C: shade(d.hood), P: P.wood2, K: P.ink2 };
+    spr(d.gender === 'f' ? DWARF_F : DWARF, X, Y - bob, map, opts.flip);
+    if (d.founder) { px(X + 4, Y - 2 - bob, 2, 2, P.gold); px(X + 3, Y - 1 - bob, 4, 1, P.gold1); }
+    if (opts.pick) {
+      const up = Math.sin(clock * 5 + X) > 0, hx = opts.flip ? X - 4 : X + 9;
+      if (up) { px(hx + (opts.flip ? 2 : 0), Y + 2, 1, 7, P.wood2); px(hx - 1, Y + 1, 5, 1, P.steel1); px(hx - 1, Y + 1, 1, 2, P.steel0); px(hx + 3, Y + 1, 1, 2, P.steel0); }
+      else { px(hx, Y + 8, 6, 1, P.wood2); px(hx + 5, Y + 6, 1, 5, P.steel1); px(hx + 5, Y + 6, 1, 1, P.steel0); }
     }
+    if (opts.hammer) { const up = Math.sin(clock * 8 + X) > 0; px(X + 9, Y + (up ? 3 : 7), 4, 1, P.wood2); px(X + 12, Y + (up ? 1 : 6), 2, 3, P.steel1); }
+    if (opts.mug) { px(X + 9, Y + 8, 3, 4, P.ale); px(X + 9, Y + 7, 3, 1, P.foam); px(X + 12, Y + 9, 1, 2, P.cream); px(X + 8, Y + 7, 1, 5, P.ink); }
+    if (opts.lute) { px(X - 3, Y + 8, 5, 4, P.wood0); px(X - 3, Y + 8, 5, 1, P.wood1); px(X + 1, Y + 6, 4, 1, P.wood2); if (Math.sin(clock * 3) > 0) { px(X - 3, Y - 4, 1, 3, P.cream); px(X - 2, Y - 4, 2, 1, P.cream); } }
+    if (opts.book) { px(X + 8, Y + 8, 4, 3, P.cream); px(X + 8, Y + 8, 4, 1, P.red1); }
   }
-  function shade(hex, f0) {
-    const n = parseInt(hex.slice(1), 16);
-    let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-    const t = f0 < 0 ? 0 : 255, p = Math.abs(f0);
-    return `rgb(${Math.round((t - r) * p + r)},${Math.round((t - g) * p + g)},${Math.round((t - b) * p + b)})`;
+  function shadeUp(hex) { const n = parseInt(hex.slice(1), 16); const f = (v) => Math.min(255, v + 50); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
+  const anon = (k) => ({ hood: ['#c0392b', '#2e86de', '#27ae60', '#8e44ad', '#d35400'][k % 5], beard: ['#8e5a2b', '#3b2a1e', '#cfd4d8', '#e67e22', '#c0392b'][(k * 3) % 5] });
+  const PINE = ['.....o.....', '....oLo....', '...oLLlo...', '...oLlLo...', '..oLLLlLo..', '..olLLLlo..', '.oLLlLLLlo.', '.oLLLLlLLo.', 'oLlLLLLLlLo', 'oooooTooooo', '.....T.....'];
+  const BARREL = ['.oooooo.', 'oWwwwwWo', 'oBBBBBBo', 'oWwwwwWo', 'oWwwgwWo', 'oWwwwwWo', 'oBBBBBBo', 'oWwwwwWo', '.oooooo.'];
+  const barrelMap = { o: P.ink, W: P.wood1, w: P.wood0, B: P.steel2, g: P.gold1 };
+  const LANTERN = ['.o.', 'oho', 'ofo', 'oFo', 'ooo'];
+  const lanternMap = { o: P.ink, h: P.steel2, f: P.fire0, F: P.fire1 };
+  const ANVIL = ['oooooooooo', 'oSssssssso', '.ooSssooo.', '...oSso...', '..oSSSSo..', '.oooooooo.'];
+  const CRATE = ['oooooooo', 'oWwwwwWo', 'owWwwWwo', 'owwWWwwo', 'owwWWwwo', 'owWwwWwo', 'oWwwwwWo', 'oooooooo'];
+  const crateMap = { o: P.ink, W: P.wood2, w: P.wood0 };
+  const GOBLIN = ['..o..o..', '.oGooGo.', '.oGGGGo.', '.oGrGrG.', '.oGGGGo.', 'oGgggggo', 'oggggggo', '.oo..oo.'];
+  const SPIDER = ['o..oo..o', '.oGGGGo.', 'oGrGGrGo', '.oGGGGo.', 'o.o..o.o', 'o......o'];
+  const TROLL = ['...oooo...', '..oGGGGo..', '.oGrGGrGo.', '.oGGGGGGo.', 'oGGGggGGGo', 'oGgggggggo', 'oGgggggggo', '.oGGooGGo.', '.oGo..oGo.', '.oo....oo.'];
+  function lantern(X, Y) { px(X + 1, Y - 5, 1, 5, P.ink2); spr(LANTERN, X, Y, lanternMap); glow(X + 1, Y + 3, 20); }
+  function torch(X, Y) { px(X, Y, 2, 5, P.wood2); const fl = Math.sin(clock * 12 + X) > 0; px(X - 1, Y - 3, 4, 3, fl ? P.fire1 : P.fire2); px(X, Y - 4, 2, 2, P.fire0); glow(X + 1, Y - 2, 14); }
+  function fire(X, Y, w) { const fl = Math.sin(clock * 9 + X) > 0; px(X, Y, w, 4, fl ? P.fire2 : P.fire3); px(X + 1, Y - 2, w - 2, 3, P.fire1); px(X + Math.floor(w / 2) - 1, Y - 3, 2, 2, P.fire0); }
+
+  // ---------- cached backgrounds ----------
+  const bgCache = new Map();
+  function cached(key, w, h0, paint) {
+    let c0 = bgCache.get(key);
+    if (!c0) {
+      c0 = document.createElement('canvas'); c0.width = Math.max(1, w); c0.height = Math.max(1, h0);
+      const keep = x; x = c0.getContext('2d'); paint(); x = keep;
+      bgCache.set(key, c0);
+    }
+    return c0;
   }
-  function glow(x, y, r, a = 0.8, col = '255,190,90') {
-    disc(x, y, r, `rgba(${col},${a * 0.18})`);
-    disc(x, y, r * 0.66, `rgba(${col},${a * 0.22})`);
-    disc(x, y, r * 0.36, `rgba(${col},${a * 0.3})`);
+  const veinCache = bgCache; // cleared on new holds too
+
+  // ---------- the mountain top: sky, the gate on the left slope, the Great Hall in its heart ----------
+  const M = () => [[0, 132], [14, 100], [34, 78], [56, 62], [AW * 0.49, 52], [AW * 0.61, 40], [AW * 0.72, 50], [AW * 0.82, 46], [AW, 64], [AW, TOP_RAW], [0, TOP_RAW]];
+  function ridgeY(X) { const m = M(); for (let i = 0; i + 1 < m.length - 2; i++) { const [a, b] = m[i], [c2, d] = m[i + 1]; if (X >= a && X <= c2) return b + ((X - a) / (c2 - a)) * (d - b); } return TOP_RAW; }
+  const GX = 30, GB = 168;
+  const HX = 52, HY = 92, HH = 84;
+  const HWf = () => AW - HX - 2;
+  function paintMountain(day) {
+    const sky = day ? P.sky : P.night;
+    for (let k = 0; k < 4; k++) { px(0, k * 40, AW, 40, sky[k]); for (let i = 0; i < AW; i++) if ((i + k) % 2 === 0 && k < 3) px(i, k * 40 + 38, 1, 2, sky[k + 1]); }
+    if (!day) for (let k = 0; k < 40; k++) px(hash(k, 1) * AW, CUT + hash(1, k) * 60, 1, 1, '#fff');
+    x.fillStyle = day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 84); [[AW * 0.14, 62], [AW * 0.3, 76], [AW * 0.47, 56], [AW * 0.64, 72], [AW * 0.8, 58], [AW, 74], [AW, TOP_RAW], [0, TOP_RAW]].forEach(([a, b]) => x.lineTo(a, b)); x.fill();
+    const m = M();
+    x.fillStyle = day ? P.rock1 : '#4a4152'; x.beginPath(); m.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.fill();
+    for (let X = 0; X < AW; X++) px(X, Math.ceil(ridgeY(X)), 1, 1, P.ink2);
+    for (let k = 0; k < 30; k++) { const sy = 20 + k * 5; for (let X = 0; X < AW; X++) if (sy > ridgeY(X) + 1) px(X, sy, 1, 1, k % 3 ? (day ? P.rock2 : '#3d3442') : (day ? P.rock0 : '#5a4f62')); }
+    for (let X = Math.round(AW * 0.61); X < AW; X++) for (let Y = Math.ceil(ridgeY(X)) + 1; Y < TOP_RAW; Y++) if ((X + Y) % 2 === 0) px(X, Y, 1, 1, 'rgba(36,26,36,0.14)');
+    const sx = AW * 0.61;
+    x.fillStyle = day ? P.snow : '#c9d3f0'; x.beginPath(); [[sx - 12, 52], [sx, 40], [sx + 12, 49], [sx + 8, 51], [sx + 4, 48], [sx + 1, 53], [sx - 4, 49], [sx - 8, 54]].forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.fill();
+    // grass by the gate
+    px(0, 168, HX, 12, day ? P.grass1 : '#2f4a22'); for (let i = 0; i < HX; i += 2) px(i, 168, 1, 1, day ? P.grass0 : '#3f5f2c'); px(0, 178, HX, 2, P.grass2);
+    for (let k = 0; k < 6; k++) px(2 + hash(k, 9) * 40, 171 + hash(9, k) * 6, 1, 1, [P.red, P.gold, P.cream][k % 3]);
+    spr(PINE, -4, 157, { o: P.ink, L: day ? P.leaf0 : '#2a4a2e', l: P.leaf1, T: P.wood2 });
   }
-  function torch(x, y) { rect(x - 1, y, 2, 6, '#5c3f27'); const fl = Math.sin(clock * 13 + x) > 0; rect(x - 2, y - 4, 4, 4, fl ? '#ffb02e' : '#ff7a1e'); rect(x - 1, y - 6, 2, 2, '#ffe28a'); glow(x, y - 3, 14, 0.55 + 0.15 * Math.sin(clock * 9 + x)); }
-  function statue(x, y, s, col = '#8f93a3') {
-    // a stern dwarf statue holding an axe, standing on a plinth
-    rect(x - 7 * s, y - 3 * s, 14 * s, 3 * s, shade(col, -0.25));
-    rect(x - 5 * s, y - 15 * s, 10 * s, 12 * s, col);
-    rect(x - 4 * s, y - 21 * s, 8 * s, 6 * s, shade(col, 0.15));
-    rect(x - 4 * s, y - 17 * s, 8 * s, 5 * s, shade(col, -0.12)); // beard
-    rect(x - 5 * s, y - 23 * s, 10 * s, 2 * s, shade(col, 0.25)); // helm
-    rect(x + 5 * s, y - 20 * s, 1.5 * s, 17 * s, shade(col, -0.2)); // axe haft
-    rect(x + 4 * s, y - 21 * s, 5 * s, 4 * s, shade(col, 0.3));
-  }
-  function column(x, y0, y1, w, col = '#9aa0b0') {
-    rect(x - w / 2 - 2, y1 - 4, w + 4, 4, shade(col, -0.2));
-    rect(x - w / 2, y0 + 4, w, y1 - y0 - 8, col);
-    rect(x - w / 2 + 2, y0 + 4, 2, y1 - y0 - 8, shade(col, 0.25));
-    rect(x + w / 2 - 3, y0 + 4, 2, y1 - y0 - 8, shade(col, -0.2));
-    rect(x - w / 2 - 3, y0, w + 6, 5, shade(col, 0.15));
-  }
-  function wagon(x, y, col, flag) {
-    rect(x, y - 8, 22, 7, '#7a5536');
-    disc(x + 11, y - 8, 10, col, true);
-    rect(x + 3, y - 2, 4, 4, '#2b201b'); rect(x + 15, y - 2, 4, 4, '#2b201b');
-    rect(x - 10, y - 9, 9, 5, '#8b6b4a'); rect(x - 12, y - 11, 4, 4, '#8b6b4a'); rect(x - 9, y - 4, 2, 4, '#5c3f27'); rect(x - 4, y - 4, 2, 4, '#5c3f27');
-    rect(x + 20, y - 26, 1, 14, '#5c3f27'); rect(x + 21, y - 26, 6, 4, flag);
+  function paintHall(stage) {
+    const HW = HWf(), mat = MATS[Math.min(5, stage + (stage >= 2 ? 1 : 0)) % 6] || MATS[1];
+    const wallMat = MATS[[1, 1, 2, 3, 4, 5][stage]], colMat = MATS[[1, 1, 2, 3, 3, 5][stage]];
+    const FLOOR = HY + HH - 6;
+    px(HX - 2, HY - 2, HW + 4, HH + 4, P.ink);
+    bricks(HX, HY, HW, HH - 6, wallMat, 3);
+    for (let X = 0; X < HW; X++) { const t = (X / HW) * 2 - 1, depth = Math.round(10 * (1 - Math.sqrt(1 - t * t * 0.96))) + 2; px(HX + X, HY, 1, depth, P.rock3); px(HX + X, HY + depth, 1, 1, P.ink2); }
+    tiles(HX, FLOOR, HW, 6, stage >= 3 ? MATS[3] : MATS[1]);
+    px(HX, FLOOR - 1, HW, 1, P.ink);
+    if (stage >= 4) { px(HX + 10, FLOOR + 1, HW - 20, 3, P.red1); px(HX + 10, FLOOR + 1, HW - 20, 1, P.red); px(HX + 10, FLOOR + 4, HW - 20, 1, P.gold1); }
+    px(HX - 6, FLOOR - 16, 8, 16, P.ink); px(HX - 5, FLOOR - 15, 7, 15, '#1d161c');
+    const nCol = 2 + stage, colW = 3 + Math.min(4, stage), cap = stage >= 4 ? P.gold : colMat.hi;
+    const colX = [];
+    for (let k = 0; k < nCol; k++) {
+      const cx = HX + Math.round(((k + 0.5) / nCol) * HW); colX.push(cx);
+      px(cx - colW / 2 - 1, HY + 8, colW + 2, FLOOR - HY - 8, P.ink);
+      px(cx - colW / 2, HY + 9, colW, FLOOR - HY - 9, colMat.col);
+      px(cx - colW / 2, HY + 9, 1, FLOOR - HY - 9, colMat.hi);
+      px(cx + colW / 2 - 1, HY + 9, 1, FLOOR - HY - 9, shade(colMat.col, 0.8));
+      if (colMat.vein) for (let yy = HY + 14; yy < FLOOR - 4; yy += 7) px(cx - 1, yy, 2, 1, colMat.vein);
+      if (stage >= 1) { px(cx - colW / 2 - 2, HY + 8, colW + 4, 3, P.ink); px(cx - colW / 2 - 1, HY + 9, colW + 2, 1, cap); px(cx - colW / 2 - 2, FLOOR - 3, colW + 4, 3, P.ink); px(cx - colW / 2 - 1, FLOOR - 2, colW + 2, 1, cap); }
+    }
+    if (stage >= 1) for (let k = 0; k + 1 < nCol; k += 2) { const bx = Math.round((colX[k] + colX[k + 1]) / 2); px(bx - 3, HY + 14, 7, 16, P.ink); px(bx - 2, HY + 14, 5, 14, P.red); px(bx - 2, HY + 14, 5, 1, P.gold); px(bx - 1, HY + 19, 3, 3, P.gold1); }
+    if (stage >= 2) for (let k = 1; k + 1 < nCol; k += 2) {
+      const sx = Math.round((colX[k] + colX[k + 1]) / 2), g = stage >= 5 ? [P.gold, P.gold1] : stage >= 3 ? ['#f1ede6', '#c8c0b5'] : [P.steel1, P.steel2];
+      px(sx - 5, FLOOR - 5, 11, 5, P.ink); px(sx - 4, FLOOR - 4, 9, 3, colMat.col);
+      px(sx - 4, FLOOR - 24, 9, 19, P.ink); px(sx - 3, FLOOR - 23, 7, 17, g[1]); px(sx - 3, FLOOR - 23, 7, 5, g[0]); px(sx - 3, FLOOR - 18, 7, 6, g[0]);
+      px(sx + 4, FLOOR - 26, 1, 20, P.ink); px(sx + 3, FLOOR - 27, 4, 3, g[0]);
+    }
+    if (stage >= 5) { // the Founder's colossus
+      const fx = Math.round(HX + HW / 2);
+      px(fx - 12, FLOOR - 8, 25, 8, P.ink); px(fx - 11, FLOOR - 7, 23, 6, P.gold1); px(fx - 11, FLOOR - 7, 23, 1, P.gold);
+      px(fx - 9, HY + 14, 19, FLOOR - HY - 22, P.ink); px(fx - 8, HY + 15, 17, FLOOR - HY - 24, P.gold1);
+      px(fx - 9, HY + 13, 19, 4, P.gold); px(fx - 6, HY + 11, 13, 2, P.gold); px(fx - 1, HY + 8, 3, 3, P.gold);   // helm
+      px(fx - 6, HY + 18, 13, 6, '#f6d98a'); px(fx - 4, HY + 21, 2, 1, P.ink); px(fx + 3, HY + 21, 2, 1, P.ink);    // face
+      px(fx - 8, HY + 24, 17, 10, P.gold); px(fx - 6, HY + 34, 13, 8, P.gold); px(fx - 3, HY + 42, 7, 4, P.gold); px(fx - 1, HY + 46, 3, 2, P.gold); // beard
+      for (let yy = HY + 26; yy < HY + 44; yy += 4) px(fx - 4, yy, 9, 1, P.gold1);
+      px(fx + 10, HY + 20, 2, FLOOR - HY - 28, P.ink); px(fx + 8, HY + 17, 7, 6, P.gold); px(fx + 8, HY + 17, 7, 1, '#fff2a8'); // axe
+    }
+    return colX;
   }
 
-  // ----- the gatehouse, grander with every stage -----
-  function drawGate(stage) {
-    const gx = GATE_X(), gb = GATE_B;
-    if (stage >= 3) { // colossal columns and a pediment, cut into the mountainside
-      const top = 52;
-      for (const dx of [-44, -26, 26, 44]) column(gx + dx, top + 10, gb, 10, '#a7adbd');
-      poly([[gx - 54, top + 12], [gx, top - 6], [gx + 54, top + 12]], '#b5bbca');
-      rect(gx - 54, top + 10, 108, 4, '#8d93a3');
-      if (stage >= 5) rect(gx - 50, top + 5, 100, 2, '#ffd34d');
-    }
-    if (stage >= 4) { // the Founder: a giant bearded face carved into the peak above the gate
-      const fy = 34;
-      rect(gx - 16, fy - 26, 32, 8, '#9aa0b0'); rect(gx - 18, fy - 20, 36, 4, '#c9a227');
-      rect(gx - 13, fy - 16, 26, 14, '#a7adbd');
-      const eye = `rgba(255,211,77,${0.7 + 0.3 * Math.sin(clock * 2)})`;
-      rect(gx - 8, fy - 11, 4, 2, eye); rect(gx + 4, fy - 11, 4, 2, eye);
-      glow(gx - 6, fy - 10, 6, 0.4); glow(gx + 6, fy - 10, 6, 0.4);
-      rect(gx - 14, fy - 4, 28, 10, '#8f95a5'); rect(gx - 10, fy + 6, 20, 8, '#8f95a5'); rect(gx - 5, fy + 14, 10, 5, '#8f95a5');
-      for (let k = -12; k <= 12; k += 4) rect(gx + k, fy - 2, 1, 18 - Math.abs(k) * 0.6, '#7d8393');
-    }
-    if (stage === 0) { // a rough-cut tunnel with timber props
-      arch(gx, gb, 9, 19, '#1a1210');
-      rect(gx - 11, gb - 14, 3, 14, '#7a5536'); rect(gx + 8, gb - 14, 3, 14, '#7a5536'); rect(gx - 12, gb - 16, 24, 3, '#7a5536');
-      torch(gx + 16, gb - 14);
-      return;
-    }
-    // stone frame
-    const fw = stage >= 2 ? 22 : 18, fh = stage >= 2 ? 42 : 36;
-    rect(gx - fw, gb - fh, fw * 2, fh, '#7b7f8f');
-    for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 4; c2++) if ((r2 + c2) % 2) rect(gx - fw + c2 * (fw / 2), gb - fh + r2 * (fh / 4), fw / 2, fh / 4, '#6a6e7d');
-    poly([[gx - fw - 4, gb - fh], [gx, gb - fh - 10], [gx + fw + 4, gb - fh]], '#8f93a3');
-    // the doors
-    const dw = stage >= 2 ? 12 : 10, dh = stage >= 2 ? 30 : 24;
-    const door = stage >= 5 ? '#bfe8ff' : stage >= 2 ? '#4a4f5c' : '#1a1210';
-    arch(gx, gb, dw, dh, door);
-    if (stage >= 2) {
-      rect(gx - 0.5, gb - dh, 1, dh, '#2b2f3a');
-      for (const yy of [gb - 6, gb - 14, gb - 22]) rect(gx - dw, yy, dw * 2, 1.5, stage >= 5 ? '#ffd34d' : '#22252e');
-      for (const xx of [gx - dw + 3, gx + dw - 4]) for (const yy of [gb - 4, gb - 12, gb - 20]) rect(xx, yy, 1, 1, '#c9d1db');
-    }
-    if (stage >= 5) glow(gx, gb - 14, 26, 0.45, '170,230,255');
-    torch(gx - fw - 6, gb - 18); torch(gx + fw + 6, gb - 18);
-    // banners
-    if (stage < 3) {
-      rect(gx - 1, gb - fh - 30, 2, 22, '#5c3f27');
-      poly([[gx + 1, gb - fh - 30], [gx + 14 + (Math.sin(clock * 4) > 0 ? 2 : 0), gb - fh - 25], [gx + 1, gb - fh - 20]], '#c0392b');
-    } else for (const dx of [-35, 35]) { rect(gx + dx - 4, 66, 8, 22, '#c0392b'); rect(gx + dx - 4, 66, 8, 2, '#ffd34d'); rect(gx + dx - 2, 82, 4, 2, '#ffd34d'); }
-    if (stage >= 2) { // guardian statues flank the gate
-      const sc = stage >= 4 ? 1.9 : 1.55, dx = stage >= 3 ? 62 : 44;
-      statue(gx - dx, gb, sc, stage >= 5 ? '#c7b07a' : '#8f93a3'); statue(gx + dx, gb, sc, stage >= 5 ? '#c7b07a' : '#8f93a3');
-    }
-    if (stage >= 5) for (const dx of [-74, 74]) { rect(gx + dx - 4, gb - 8, 8, 8, '#3b3f4a'); torchFlame(gx + dx, gb - 8); }
+  // ---------- room chambers ----------
+  function roomRect(k) {
+    const cw = Math.floor((AW - 3 * CGAP) / 2);
+    const col = k % 2, row = Math.floor(k / 2);
+    return { x: CGAP + col * (cw + CGAP), y: ROOMS_Y + row * (CH + CGAP), w: cw, h: CH };
   }
-
-  // ----- the Great Hall -----
-  function drawGreatHall(y) {
-    const L = meta.rooms.greathall;
-    bands(y, y + GREAT_H, ['#4a3d33', '#45392f', '#40352c', '#3a2f28']);
-    const fy = y + GREAT_H - 14;
-    rect(0, fy, W, 14, L >= 5 ? '#6b5a3a' : '#5a4a3c');
-    for (let x = 0; x < W; x += 16) rect(x, fy, 1, 14, 'rgba(0,0,0,.25)');
-    const top = y + 8;
-    const n = 2 + 2 * L;
-    const pw = 8 + L * 2.5;
-    for (let k = 0; k < n; k++) {
-      const x = ((k + 0.5) / n) * W;
-      column(x, top, fy, pw, L >= 5 ? '#c7b07a' : '#9aa0b0');
-      if (L >= 4) rect(x - pw / 2 - 3, top, pw + 6, 2, '#ffd34d');
-    }
-    if (L >= 2) for (let k = 0; k < n - 1; k++) { const x = ((k + 1) / n) * W; statue(x, fy, 0.9 + 0.1 * L); }
-    if (L >= 3) for (let k = 0; k < n; k++) { const x = ((k + 0.5) / n) * W; const by = fy - 2; rect(x - 4, by - 6, 8, 6, '#3b3f4a'); torchFlame(x, by - 6); }
-    if (L >= 5) { glow(W / 2, y + 40, 60, 0.25, '255,210,120'); statue(W / 2, fy, 2.2, '#d9c07a'); }
-    // a few dwarves going about their day
-    const walkers = meta.dwarves.filter((d) => !meta.founder || d.id !== meta.founder.dwarfId).slice(0, 6);
-    walkers.forEach((d, k) => {
-      const sp = 10 + (d.id % 5) * 3, span = W - 40;
-      const t = (clock * sp + d.id * 53) % (span * 2);
-      const x = 20 + (t < span ? t : span * 2 - t);
-      drawD(d, x, fy - 10, clock * 7 + k, false, t >= span);
-    });
-    label(L ? `Great Hall · ${D.GRAND_STAGES.greathall[L - 1]}` : 'Great Hall · a plain hall', 8, y + 16, '800 11px system-ui, sans-serif', '#f5e6c8');
+  function paintChamber(id, w, tier, locked) {
+    const mat = MATS[tier];
+    px(0, 0, w, CH, P.ink);
+    if (locked) { rockFill(1, 1, w - 2, CH - 2, P.rock2, P.rock3, P.rock4, id.length * 7); return; }
+    bricks(1, 1, w - 2, CH - 13, mat, id.length);
+    const fy = CH - 12;
+    if (['tavern', 'halls', 'library', 'storeroom', 'depot', 'brewery', 'workshop'].includes(id)) planks(1, fy, w - 2, 11);
+    else if (id === 'farm') { px(1, fy, w - 2, 11, '#4a3020'); for (let i = 2; i < w - 2; i += 3) px(i, fy + 1 + (i % 2), 1, 1, '#6b4a2b'); }
+    else tiles(1, fy, w - 2, 11, tier >= 3 ? MATS[3] : MATS[1]);
+    px(1, fy - 1, w - 2, 1, P.ink);
+    if (mat.trim) { px(1, 1, w - 2, 1, mat.trim); px(1, fy - 2, w - 2, 1, mat.trim); }
   }
-  function torchFlame(x, y) { const fl = Math.sin(clock * 13 + x) > 0; rect(x - 2, y - 4, 4, 4, fl ? '#ffb02e' : '#ff7a1e'); rect(x - 1, y - 6, 2, 2, '#ffe28a'); glow(x, y - 3, 16, 0.5); }
-
-  // ----- room interiors -----
-  function drawRoomArt(id, x, y, w, hh, lvl, locked) {
-    const cx = Math.round(x + w / 2), cy = Math.round(y + hh / 2 + 4);
-    if (locked) { rect(cx - 5, cy - 4, 10, 8, 'rgba(255,255,255,.2)'); rect(cx - 3, cy - 9, 6, 6, 'rgba(255,255,255,.15)'); return; }
-    const flick = Math.sin(clock * 9 + x) > 0;
+  function drawRoomProps(id, X, Y, w, L) {
+    const fy = Y + CH - 13; // feet line
+    const byRole = (role) => meta.dwarves.filter((d) => d.role === role);
+    const who = (role, k = 0) => byRole(role)[k] || null;
     switch (id) {
-      case 'smelter':
-        rect(cx - 14, cy - 12, 28, 24, '#4a3b33'); rect(cx - 8, cy - 22, 16, 10, '#2b201b');
-        rect(cx - 8, cy - 2, 16, 9, flick ? '#ff7a2b' : '#ff9a3b'); glow(cx, cy + 2, 18, 0.6);
-        break;
-      case 'forge':
-        rect(cx - 14, cy - 2, 26, 5, '#596270'); rect(cx + 8, cy - 6, 8, 4, '#596270'); rect(cx - 6, cy + 3, 10, 8, '#4a515d');
-        for (let k = 0; k < 4; k++) { const p = (clock * 2 + k * 0.25) % 1; rect(cx + Math.cos(k * 2) * p * 14, cy - 6 - p * 16, 2, 2, `rgba(255,${180 + k * 15},60,${1 - p})`); }
-        if (meta.dwarves.some((d) => d.role === 'smith')) drawDwarf(cx - 16, cy - 2, 1.4, '#5d4037', '#3b2a1e', clock * 6, true);
-        break;
-      case 'brewery':
-        for (const dx of [-11, 11]) { rect(cx + dx - 8, cy - 9, 16, 20, '#8b5a2b'); rect(cx + dx - 8, cy - 4, 16, 2, '#3b2a1e'); rect(cx + dx - 8, cy + 5, 16, 2, '#3b2a1e'); rect(cx + dx - 1, cy, 2, 2, '#c9a227'); }
-        break;
       case 'tavern': {
-        rect(cx - 20, cy + 2, 40, 6, '#7a5536'); rect(cx - 20, cy + 8, 40, 4, '#5c3f27');
-        for (const dx of [-14, -4, 8]) { rect(cx + dx, cy - 3, 4, 5, '#ffd34d'); rect(cx + dx, cy - 4, 4, 2, '#fff6dc'); }
-        glow(cx, cy - 10, 20, 0.35);
+        px(X + 6, fy - 9, 34, 10, P.ink); px(X + 7, fy - 8, 32, 2, P.wood0); px(X + 7, fy - 6, 32, 6, P.wood1);
+        for (let k = 0; k < 3; k++) { px(X + 10 + k * 10, fy - 11, 3, 3, P.ale); px(X + 10 + k * 10, fy - 12, 3, 1, P.foam); }
+        px(X + 6, Y + 14, 34, 1, P.wood2); for (let k = 0; k < 6; k++) px(X + 8 + k * 5, Y + 10, 3, 4, [P.green, P.ale, P.red, P.cream][k % 4]);
         const ent = meta.dwarves.filter((d) => d.role === 'musician' || d.role === 'poet');
-        if (ent.length) { const d = ent[0]; drawD(d, cx + 16, cy - 8, clock * 3); rect(cx + 19, cy - 9, 5, 4, '#c9a227'); if (Math.sin(clock * 4) > 0) rect(cx + 22, cy - 18, 2, 3, '#fff'); }
+        dwarf(X + 12, fy - 13, meta.dwarves[1] || anon(1), { mug: true, bob: true });
+        if (meta.dwarves.length > 3) dwarf(X + 28, fy - 13, meta.dwarves[3] || anon(3), { mug: true, bob: true, flip: true });
+        if (ent[0]) dwarf(X + w - 16, fy - 13, ent[0], { lute: true, bob: true, flip: true });
+        spr(BARREL, X + w - 30, fy - 8, barrelMap);
+        lantern(X + w / 2, Y + 6);
         break;
       }
-      case 'storeroom': {
-        const box = (bx, by, s0) => { rect(bx, by, s0, s0, '#a0703c'); rect(bx, by, s0, 2, '#c08a4c'); rect(bx + s0 / 2 - 1, by, 2, s0, '#5c3f27'); };
-        box(cx - 18, cy - 2, 14); box(cx - 3, cy - 2, 14); box(cx - 11, cy - 16, 14);
-        rect(cx + 13, cy + 5, 7, 7, '#ffd34d'); rect(cx + 14, cy + 4, 5, 1, '#fff3b0');
+      case 'brewery': {
+        spr(BARREL, X + 6, fy - 8, barrelMap); spr(BARREL, X + 15, fy - 8, barrelMap); spr(BARREL, X + 10, fy - 16, barrelMap);
+        px(X + 34, fy - 16, 20, 17, P.ink); px(X + 35, fy - 15, 18, 15, '#c97a3a'); px(X + 35, fy - 15, 18, 2, '#e8a060'); px(X + 41, fy - 22, 6, 7, P.ink); px(X + 42, fy - 21, 4, 6, '#c97a3a');
+        fire(X + 38, fy - 2, 12);
+        for (let k = 0; k < 3; k++) { const p0 = (clock * 0.5 + k / 3) % 1; px(X + 44 + Math.sin(k * 4) * 3, fy - 24 - p0 * 10, 2, 2, `rgba(230,230,235,${0.6 * (1 - p0)})`); }
+        if (who('brewer')) dwarf(X + w - 16, fy - 13, who('brewer'), { bob: true, flip: true });
+        glow(X + 44, fy - 4, 18);
         break;
       }
-      case 'halls':
-        rect(cx - 18, cy + 2, 16, 8, '#6b4a2b'); rect(cx + 2, cy + 2, 16, 8, '#6b4a2b');
-        rect(cx - 17, cy - 1, 14, 4, '#c0392b'); rect(cx + 3, cy - 1, 14, 4, '#2e86de');
-        rect(cx - 5, cy - 18, 10, 8, '#3b3f4a'); torchFlame(cx, cy - 18);
+      case 'smelter': {
+        px(X + 6, fy - 22, 26, 23, P.ink); bricks(X + 7, fy - 21, 24, 22, MATS[1], 5);
+        px(X + 12, fy - 11, 14, 11, P.ink); fire(X + 13, fy - 5, 12);
+        px(X + 14, fy - 30, 10, 9, P.ink); bricks(X + 15, fy - 29, 8, 8, MATS[1], 9);
+        for (let k = 0; k < 3; k++) { const p0 = (clock * 0.6 + k / 3) % 1; px(X + 18 + Math.sin(k * 3) * 3, fy - 32 - p0 * 10, 2, 2, `rgba(200,200,210,${0.6 * (1 - p0)})`); }
+        for (let k = 0; k < 4; k++) { px(X + 40 + k * 7, fy - 3, 6, 3, P.ink); px(X + 41 + k * 7, fy - 2, 4, 1, k % 2 ? '#d9823b' : P.steel1); }
+        glow(X + 19, fy - 5, 24);
+        if (who('smith')) dwarf(X + w - 16, fy - 13, who('smith'), { flip: true });
         break;
-      case 'guard':
-        rect(cx - 10, cy - 14, 20, 22, '#b8c4d6'); rect(cx - 8, cy + 8, 16, 3, '#b8c4d6'); rect(cx - 5, cy + 11, 10, 3, '#b8c4d6');
-        rect(cx - 2, cy - 12, 4, 22, '#c0392b'); rect(cx - 8, cy - 4, 16, 4, '#c0392b');
-        break;
-      case 'jail': {
-        rect(cx - 20, cy - 14, 40, 26, '#1c1614');
-        const pr = D.prisonerCount(meta);
-        for (let k = 0; k < Math.min(4, pr); k++) { const px = cx - 14 + k * 9; rect(px, cy - 2, 6, 8, '#6abf4b'); rect(px + 1, cy - 7, 4, 5, '#7fd35a'); rect(px + 1, cy - 6, 1, 1, '#ff3b3b'); rect(px + 3, cy - 6, 1, 1, '#ff3b3b'); }
-        for (let k = -18; k <= 18; k += 6) rect(cx + k, cy - 14, 2, 26, '#8a8f9c');
-        rect(cx - 20, cy - 14, 40, 2, '#8a8f9c'); rect(cx - 20, cy + 10, 40, 2, '#8a8f9c');
+      }
+      case 'forge': {
+        spr(ANVIL, X + 24, fy - 5, { o: P.ink, S: P.steel2, s: P.steel1 });
+        for (let k = 0; k < 5; k++) { const sp = (clock * 2 + k / 5) % 1; if (sp < 0.7) px(X + 30 + Math.cos(k * 1.7) * sp * 12, fy - 7 - sp * 10 + sp * sp * 8, 1, 1, k % 2 ? P.fire0 : P.fire1); }
+        dwarf(X + 12, fy - 13, who('smith') || anon(2), { hammer: true });
+        px(X + w - 30, Y + 12, 26, 2, P.wood2); for (let k = 0; k < 4; k++) { px(X + w - 28 + k * 6, Y + 14, 1, 12, P.steel1); px(X + w - 29 + k * 6, Y + 14, 3, 3, P.steel0); }
+        torch(X + w - 8, Y + 22);
         break;
       }
       case 'workshop': {
-        rect(cx - 18, cy + 2, 36, 5, '#8b6b4a'); rect(cx - 16, cy + 7, 3, 6, '#5c3f27'); rect(cx + 13, cy + 7, 3, 6, '#5c3f27');
-        const id0 = D.slotGood(meta, 0, D.rates(meta));
-        const col = id0 ? D.LAYERS[D.GOOD[id0].metal].color : '#c9d1db';
-        rect(cx - 6, cy - 3, 12, 5, col); rect(cx - 4, cy - 5, 8, 2, shade(col, 0.3));
-        const art = meta.dwarves.find((d) => d.role === 'artisan');
-        if (art) drawD(art, cx + 14, cy - 6, clock * 6, true, true);
-        if (Math.sin(clock * 6) > 0.6) { rect(cx - 2, cy - 10, 2, 2, '#fff6c4'); rect(cx + 3, cy - 12, 2, 2, '#ffd34d'); }
+        px(X + 8, fy - 7, 34, 3, P.ink); px(X + 9, fy - 7, 32, 2, P.wood0); px(X + 11, fy - 4, 2, 5, P.wood2); px(X + 37, fy - 4, 2, 5, P.wood2);
+        const id0 = D.slotGood(meta, 0, R0); const col = id0 ? D.LAYERS[D.GOOD[id0].metal].color : P.steel1;
+        px(X + 18, fy - 10, 8, 3, col); px(X + 28, fy - 9, 4, 2, P.gold);
+        if (who('artisan')) dwarf(X + w - 18, fy - 13, who('artisan'), { hammer: true, flip: true });
+        lantern(X + 24, Y + 6);
         break;
       }
       case 'depot': {
-        rect(cx - 20, cy + 4, 12, 10, '#a0703c'); rect(cx - 6, cy + 6, 10, 8, '#a0703c'); rect(cx - 18, cy - 6, 9, 10, '#8b5a2b');
-        D.PEOPLES.forEach((P, k) => { if (D.peopleUnlocked(meta, P.id)) { rect(cx + 8 + k * 5, cy - 16, 1, 22, '#5c3f27'); rect(cx + 9 + k * 5, cy - 16, 4, 3, P.color); } });
+        spr(CRATE, X + 6, fy - 7, crateMap); spr(CRATE, X + 14, fy - 7, crateMap); spr(CRATE, X + 10, fy - 14, crateMap);
+        D.PEOPLES.forEach((Pp, k) => { if (!D.peopleUnlocked(meta, Pp.id)) return; const fx = X + 34 + k * 12; px(fx, Y + 8, 1, 24, P.wood2); px(fx + 1, Y + 8, 7, 5, Pp.color); px(fx + 1, Y + 12, 7, 1, shade(Pp.color)); });
+        lantern(X + w - 12, Y + 6);
         break;
       }
-      case 'library':
-        for (let r2 = 0; r2 < 3; r2++) {
-          rect(cx - 20, cy - 14 + r2 * 9, 40, 2, '#5c3f27');
-          for (let k = 0; k < 9; k++) rect(cx - 19 + k * 4.2, cy - 21 + r2 * 9, 3, 7, ['#c0392b', '#2e86de', '#27ae60', '#f39c12', '#8e44ad'][(k + r2 * 2) % 5]);
-        }
+      case 'storeroom': {
+        spr(CRATE, X + 6, fy - 7, crateMap); spr(CRATE, X + 15, fy - 7, crateMap); spr(CRATE, X + 24, fy - 7, crateMap); spr(CRATE, X + 10, fy - 14, crateMap); spr(CRATE, X + 19, fy - 14, crateMap);
+        for (let k = 0; k < 3; k++) { px(X + 40 + k * 6, fy - 6, 5, 7, P.ink); px(X + 41 + k * 6, fy - 5, 3, 5, '#d9c08a'); }
+        px(X + w - 16, fy - 4, 10, 5, P.ink); px(X + w - 15, fy - 3, 8, 3, P.gold1); px(X + w - 15, fy - 3, 8, 1, P.gold);
+        lantern(X + w / 2, Y + 6);
         break;
+      }
+      case 'halls': {
+        for (let k = 0; k < 2; k++) { const bx = X + 6 + k * 24; px(bx, fy - 5, 20, 6, P.ink); px(bx + 1, fy - 4, 18, 4, P.wood1); px(bx + 1, fy - 6, 6, 2, P.cream); px(bx + 7, fy - 6, 12, 2, [P.red, P.blue][k]); }
+        px(X + w - 22, fy - 18, 18, 19, P.ink); bricks(X + w - 21, fy - 17, 16, 18, MATS[1], 4); px(X + w - 17, fy - 8, 8, 8, P.ink); fire(X + w - 16, fy - 4, 6);
+        glow(X + w - 13, fy - 5, 22);
+        break;
+      }
+      case 'guard': {
+        for (let k = 0; k < 3; k++) { const rx = X + 8 + k * 7; px(rx, Y + 12, 1, 22, P.wood2); px(rx - 1, Y + 10, 3, 3, P.steel0); }
+        px(X + 30, Y + 12, 10, 12, P.ink); px(X + 31, Y + 13, 8, 10, '#b8c4d6'); px(X + 34, Y + 13, 2, 10, P.red); px(X + 31, Y + 17, 8, 2, P.red);
+        const gs = byRole('guard');
+        dwarf(X + w - 30, fy - 13, gs[0] || anon(0), {}); if (gs[1]) dwarf(X + w - 16, fy - 13, gs[1], { flip: true });
+        torch(X + w - 6, Y + 18);
+        break;
+      }
+      case 'jail': {
+        px(X + 4, Y + 8, w - 8, CH - 20, '#1c1614');
+        const pr = D.prisonerCount(meta);
+        for (let k = 0; k < Math.min(4, pr); k++) spr(GOBLIN, X + 8 + k * 14, fy - 7, { o: P.ink, G: '#6abf4b', g: '#3f7f3a', r: P.red });
+        for (let k = X + 4; k < X + w - 4; k += 5) px(k, Y + 8, 1, CH - 20, P.steel2);
+        px(X + 4, Y + 8, w - 8, 2, P.steel2);
+        torch(X + w / 2, Y + 4);
+        break;
+      }
+      case 'library': {
+        for (let r0 = 0; r0 < 3; r0++) { px(X + 4, Y + 10 + r0 * 9, 40, 1, P.wood2); for (let k = 0; k < 13; k++) px(X + 5 + k * 3, Y + 4 + r0 * 9, 2, 6, [P.red, P.blue, P.green, P.ale, P.purple][(k + r0 * 2) % 5]); }
+        px(X + w - 30, fy - 6, 20, 3, P.wood0); px(X + w - 28, fy - 3, 2, 4, P.wood2); px(X + w - 14, fy - 3, 2, 4, P.wood2); px(X + w - 22, fy - 9, 2, 3, P.cream); px(X + w - 22, fy - 10, 2, 1, P.fire1);
+        glow(X + w - 21, fy - 9, 16);
+        if (who('scribe')) dwarf(X + w - 16, fy - 13, who('scribe'), { book: true, flip: true });
+        break;
+      }
       case 'museum': {
-        const shown = D.displayed(meta);
-        const n = Math.max(3, Math.min(5, shown.length));
+        const shown = D.displayed(meta), n = 4;
         for (let k = 0; k < n; k++) {
-          const px = cx - (n - 1) * 8 + k * 16;
-          rect(px - 4, cy + 2, 8, 10, '#b8bccb'); rect(px - 5, cy + 1, 10, 2, '#d5d8e2');
-          if (k < shown.length) { const c0 = ['#ffd34d', '#8fe3ff', '#ff6a2b', '#c69bff', '#7dffc4'][k % 5]; rect(px - 2, cy - 5, 4, 6, c0); glow(px, cy - 2, 10, 0.5, '255,230,150'); }
+          const px0 = X + 8 + k * ((w - 16) / n);
+          px(px0, fy - 8, 9, 9, P.ink); px(px0 + 1, fy - 7, 7, 7, '#e6e0d6'); px(px0 + 1, fy - 7, 7, 1, '#ffffff');
+          if (k < shown.length) { const c0 = [P.gold, P.crys, P.fire2, '#c69bff'][k % 4]; px(px0 + 2, fy - 14, 5, 6, P.ink); px(px0 + 3, fy - 13, 3, 4, c0); glow(px0 + 4, fy - 11, 10); }
         }
-        break;
-      }
-      case 'farm': {
-        // a cavern garden: glowing mushrooms in tilled beds
-        rect(cx - 20, cy + 6, 40, 6, '#4a3020'); rect(cx - 20, cy + 6, 40, 1, '#6b4a2b');
-        const crops = D.rates(meta).farm.crops;
-        const cols = crops.map((id) => D.CROP[id].color);
-        for (let k = 0; k < 6; k++) {
-          const px = cx - 17 + k * 7, c0 = cols[k % Math.max(1, cols.length)] || '#c98a5c';
-          rect(px, cy - 1, 2, 7, '#e9e2d4'); rect(px - 2, cy - 4, 6, 3, c0);
-          if (Math.sin(clock * 2 + k) > 0.3) rect(px, cy - 6, 2, 1, '#fff6c4');
-        }
-        glow(cx, cy, 20, 0.2, '170,255,200');
-        const fm = meta.dwarves.find((d) => d.role === 'farmer');
-        if (fm) drawD(fm, cx + 16, cy - 4, clock * 3);
         break;
       }
       case 'runehall': {
-        rect(cx - 10, cy - 14, 20, 28, '#5a6270');
-        const on = 0.6 + 0.4 * Math.sin(clock * 2);
-        const c0 = `rgba(125,255,196,${on})`;
-        rect(cx - 5, cy - 9, 10, 2, c0); rect(cx - 1, cy - 9, 2, 16, c0); rect(cx - 5, cy + 1, 10, 2, c0);
-        glow(cx, cy - 2, 16, 0.3 * on, '125,255,196');
+        px(X + w / 2 - 8, fy - 26, 16, 27, P.ink); px(X + w / 2 - 7, fy - 25, 14, 26, '#6b7380');
+        const on = Math.sin(clock * 2) > -0.3 ? '#7dffc4' : '#3fbf8f';
+        px(X + w / 2 - 4, fy - 20, 8, 1, on); px(X + w / 2 - 1, fy - 20, 2, 14, on); px(X + w / 2 - 4, fy - 10, 8, 1, on);
+        lights.push([X + w / 2, fy - 14, 20]);
+        if (who('scribe', 1)) dwarf(X + 6, fy - 13, who('scribe', 1), { hammer: true });
+        break;
+      }
+      case 'farm': {
+        const crops = R0.farm.crops;
+        for (let k = 0; k < 8; k++) {
+          const mx = X + 5 + k * 6, c0 = crops.length ? D.CROP[crops[k % crops.length]].color : '#c98a5c';
+          px(mx + 1, fy - 3, 1, 4, '#e9e2d4'); px(mx - 1, fy - 5, 5, 2, P.ink); px(mx, fy - 5, 3, 1, c0);
+          if (Math.sin(clock * 2 + k) > 0.4) px(mx + 1, fy - 7, 1, 1, '#fff6c4');
+        }
+        lights.push([X + 26, fy - 4, 26]);
+        if (crops.includes('goats')) { const gx0 = X + w - 26 + (Math.sin(clock * 0.5) > 0 ? 1 : 0); spr(['..o.o', '.oWWWo', 'oWWWWo', '.o..o.'], gx0, fy - 3, { o: P.ink, W: '#e9e2d4' }); }
+        if (crops.includes('bees')) { px(X + w - 14, fy - 7, 7, 8, P.ink); px(X + w - 13, fy - 6, 5, 6, '#c98a2c'); px(X + w - 13, fy - 4, 5, 1, P.wood2); if (Math.sin(clock * 5) > 0) px(X + w - 10, fy - 11, 1, 1, P.gold); }
+        if (who('farmer')) dwarf(X + w - 34, fy - 13, who('farmer'), { bob: true });
         break;
       }
     }
   }
 
+  // ---------- mine layers ----------
+  function paintLayer(i, open) {
+    const L = D.layer(i);
+    const w = AW, c1 = L.rock[0], c2 = L.rock[1];
+    rockFill(0, 0, w, LAYER_H, shadeUp(c1), c1, c2, i * 31 + 5);
+    if (!open) { px(0, 0, w, LAYER_H, 'rgba(10,6,12,0.55)'); return; }
+    px(3, 12, w - 6, 38, P.ink); px(4, 13, w - 8, 36, '#1d161c');
+    for (let i2 = 0; i2 < w - 8; i2 += 2) if (hash(i2, i) < 0.5) px(4 + i2, 13, 1, 3, '#2a2129');
+    for (let k = 0; k < 18; k++) { const vx = 6 + hash(k, i + 40) * (w - 12), vy = k % 2 ? 51 + hash(i, k) * 6 : 2 + hash(i, k) * 8; px(vx, vy, 2, 2, L.color); }
+    for (const bx of [w * 0.15, w * 0.5, w * 0.85]) { const b = Math.round(bx); px(b, 13, 4, 36, P.wood2); px(b + 1, 13, 1, 36, P.wood1); px(b - 6, 12, 16, 3, P.wood1); px(b - 6, 12, 16, 1, P.wood0); }
+    px(4, 47, w - 8, 1, P.wood2); for (let i2 = 6; i2 < w - 6; i2 += 6) px(i2, 48, 3, 1, P.wood3);
+  }
+  function drawFoe(fo, X, Y) {
+    const big = /troll|horror|wyrm|Hollow|Nameless/i.test(fo.name || '');
+    const map = { o: P.ink, G: fo.col, g: shade(fo.col), r: P.red };
+    if (fo.kind === 'spider' || fo.kind === 'crawler') spr(SPIDER, X, Y + 2, map);
+    else if (big) spr(TROLL, X - 1, Y - 2, map);
+    else spr(GOBLIN, X, Y, map);
+  }
+
+  // ---------- frame ----------
+  const floats = [], foes = [];
+  let vein = null, arriving = null;
+  let nextVeinAt = performance.now() + (60 + Math.random() * 120) * 1000;
+  let clock = 0, last = performance.now(), raf = 0, shake = 0;
+  let labels = [];
+  let R0 = D.rates(meta);
+  const darkC = document.createElement('canvas');
+  const label = (text, ax, ay, size, color, align = 'left') => labels.push({ text, ax, ay, size, color, align });
   function draw() {
     const nowp = performance.now();
     const dt = Math.min(0.1, (nowp - last) / 1000); last = nowp; clock += dt;
-    const top = snap(scroller.scrollTop);
-    labels = [];
-    ctx.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
-    ctx.clearRect(0, 0, W, VH + PX * 2);
-    const sx = shake ? Math.round((Math.random() - 0.5) * shake / PX) * PX : 0;
+    R0 = D.rates(meta);
+    const top = Math.round(scroller.scrollTop / U);
+    labels = []; lights = [];
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, AW, AH);
+    const sx = shake ? Math.round((Math.random() - 0.5) * shake / U) : 0;
     shake = Math.max(0, shake - dt * 20);
-    ctx.translate(sx, -top);
-    const R = D.rates(meta);
-    // ----- surface: the hold is carved into the mountain; sky follows the time of day -----
+    x.translate(sx, -top);
     const hr = new Date().getHours() + new Date().getMinutes() / 60;
     const day = hr >= 6 && hr < 19;
-    if (top < SURFACE_H) {
-      bands(0, SURFACE_H, day ? ['#3f97ff', '#5aa8ff', '#7ebcff', '#a8ccf0', '#d6d6d0', '#ffd9a8'] : ['#0b1030', '#141640', '#1d1c4a', '#272250', '#312656', '#3a2a5c']);
-      if (!day) for (let k = 0; k < 30; k++) if (Math.sin(clock + k) > -0.3) rect((k * 97) % W, (k * 37) % (SURFACE_H * 0.5), 3, 3, '#fff');
-      rect(W * 0.08, 16, 18, 18, day ? '#fff6c4' : '#e9eefc'); rect(W * 0.08 - 3, 19, 24, 12, day ? '#fff6c4' : '#e9eefc');
+    const vis = (y0, h0) => y0 < top + AH && y0 + h0 > top;
+    // mountain and hall
+    if (vis(0, TOP_H)) {
+      x.save(); x.translate(0, -CUT); lyOff = -CUT;
+      x.drawImage(cached(`mtn:${day}:${AW}`, AW, TOP_RAW, () => paintMountain(day)), 0, 0);
       // clouds
-      if (day) for (let k = 0; k < 3; k++) { const cx0 = ((clock * 4 + k * 140) % (W + 80)) - 40; rect(cx0, 30 + k * 12, 30, 6, 'rgba(255,255,255,.85)'); rect(cx0 + 6, 25 + k * 12, 16, 6, 'rgba(255,255,255,.85)'); }
-      const far = [[0, 74], [0.12, 46], [0.24, 66], [0.36, 38], [0.5, 60], [0.7, 30], [0.84, 54], [1, 40]];
-      poly([[0, SURFACE_H], ...far.map(([px, py]) => [px * W, py]), [W, SURFACE_H]], day ? '#8a9ac0' : '#2a2d48');
-      const M = [[0, 134], [0.08, 118], [0.18, 122], [0.33, 64], [0.45, 40], [0.55, 12], [0.66, 46], [0.74, 38], [0.86, 76], [1, 100]];
-      const mPts = [[0, SURFACE_H], ...M.map(([px, py]) => [px * W, py]), [W, SURFACE_H]];
-      poly(mPts, day ? '#9c8a78' : '#4a4152');
-      // stylised rock bands
-      for (let k = 0; k < 8; k++) poly(mPts, k % 2 ? (day ? '#8d7b69' : '#433a4a') : (day ? '#a8957f' : '#51475a'), 40 + k * 14, 46 + k * 14);
-      poly([[W * 0.55, 12], [W * 0.66, 46], [W * 0.74, 38], [W * 0.86, 76], [W, 100], [W, SURFACE_H], [W * 0.62, SURFACE_H]], 'rgba(0,0,0,.18)');
-      poly([[W * 0.45, 40], [W * 0.55, 12], [W * 0.66, 46], [W * 0.62, 40], [W * 0.595, 50], [W * 0.565, 38], [W * 0.53, 48], [W * 0.5, 40], [W * 0.475, 48]], day ? '#ffffff' : '#c9d3f0');
-      // entry passage into the halls
-      rect(GATE_X(), GATE_B - 14, W * 0.26, 12, '#1a1210');
-      rect(W * 0.76, GATE_B - 14, 12, SURFACE_H - GATE_B + 16, '#1a1210');
-      for (const lx of [0.64, 0.72]) torchFlame(W * lx, GATE_B - 6);
-      rect(W * 0.7 - 3, 46, 6, 10, '#1a1210');
-      for (let k = 0; k < 5; k++) { const p = ((clock * 0.18 + k / 5) % 1); const s0 = 3 + p * 8; rect(W * 0.7 + Math.sin(p * 6 + k) * 6 + p * 18 - s0 / 2, 46 - p * 40 - s0 / 2, s0, s0, `rgba(${day ? '230,230,235' : '150,150,170'},${0.55 * (1 - p)})`); }
-      // ledge, path and pines
-      poly([[W * 0.06, GATE_B], [W * 0.74, GATE_B], [W * 0.74, GATE_B + 6], [W * 0.08, GATE_B + 6]], day ? '#8c7a66' : '#3f3634');
-      for (let k = 0; k < 6; k++) rect(W * (0.0 + k * 0.012), GATE_B + 18 - k * 3, 6, 2, day ? '#c9a77a' : '#6e5a44');
-      const pine = (x, y, s0) => { const c = day ? '#2f6b45' : '#1d3b2b'; for (let k = 0; k < 4; k++) rect(x - (k + 1) * 2 * s0, y - 16 * s0 + k * 4 * s0, (k + 1) * 4 * s0, 4 * s0, c); rect(x - 1, y, 2, 3 * s0, '#5c3f27'); };
-      pine(W * 0.9, 116, 0.9); pine(W * 0.95, 120, 1.1); pine(W * 0.84, 106, 0.7);
-      // mountain fields for the crops that grow in the open
-      if (meta.rooms.farm) {
-        const open = D.rates(meta).farm.crops.filter((id) => id !== 'mushroom');
-        [...new Set(open)].slice(0, 4).forEach((id, k) => {
-          const fx = W * 0.8 + (k % 2) * 34 - 20, fy = SURFACE_H - 6 - Math.floor(k / 2) * 12;
-          const c0 = D.CROP[id].color;
-          rect(fx, fy, 30, 8, day ? '#6b8f3a' : '#2f4a22');
-          if (id === 'goats') { for (let g0 = 0; g0 < 3; g0++) { const gx0 = fx + 4 + g0 * 9 + (Math.sin(clock * 0.5 + g0) > 0 ? 1 : 0); rect(gx0, fy - 2, 5, 3, c0); rect(gx0 + 4, fy - 4, 2, 2, c0); } }
-          else if (id === 'bees') { for (let b0 = 0; b0 < 3; b0++) { rect(fx + 3 + b0 * 9, fy - 4, 6, 6, '#c98a2c'); rect(fx + 3 + b0 * 9, fy - 2, 6, 1, '#7a5536'); } if (Math.sin(clock * 5) > 0) rect(fx + 12, fy - 9, 1, 1, '#ffd34d'); }
-          else for (let k2 = 0; k2 < 7; k2++) rect(fx + 2 + k2 * 4, fy - 3 - (Math.sin(clock * 1.5 + k2) > 0.6 ? 1 : 0), 2, 4, c0);
-        });
-      }
+      if (day) for (const [cx, cy] of [[AW * 0.3, CUT + 10], [AW * 0.8, CUT + 22]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, '#fff'); px(cx2 + 4, cy - 3, 9, 3, '#fff'); px(cx2 + 1, cy + 3, 16, 1, '#dfe9f2'); }
+      else { px(14, CUT + 8, 7, 7, '#e9eefc'); px(16, CUT + 7, 3, 1, '#e9eefc'); }
+      if (day) { px(14, CUT + 6, 9, 9, '#f6c66a'); px(15, CUT + 7, 7, 7, '#fff1b0'); }
+      // forge smoke from the peak vents
+      px(AW * 0.75, 52, 3, 4, P.ink);
+      for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(AW * 0.75 + Math.sin(p0 * 6 + k) * 3 + p0 * 10, 50 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); }
+      const hs = meta.rooms.greathall;
+      x.drawImage(cached(`hall:${hs}:${AW}`, AW, TOP_RAW, () => paintHall(hs)), 0, 0);
       drawGate(meta.rooms.gatehouse);
-      // caravans at the foot of the mountain
-      const here = D.PEOPLES.filter((P) => { const c = meta.caravans && meta.caravans[P.id]; return c && c.last && D.now() - c.last.at < 6 * 3600000; });
-      here.forEach((P, k) => {
-        let x = 8 + k * 34;
-        if (arriving && arriving.pid === P.id) x = Math.min(x, -40 + arriving.t * 40);
-        wagon(x + 10, SURFACE_H - 4, P.color, P.color);
+      // hall life: braziers, chandeliers, dwarves
+      const HW = HWf(), FLOOR = HY + HH - 6, nCol = 2 + hs;
+      if (hs >= 3) for (let k = 0; k < nCol; k++) { const bx = HX + Math.round(((k + 0.5) / nCol) * HW) + 6; if (bx > HX + HW - 4) continue; px(bx - 2, FLOOR - 6, 5, 6, P.ink); px(bx - 1, FLOOR - 5, 3, 4, P.steel2); fire(bx - 1, FLOOR - 9, 3); glow(bx, FLOOR - 8, 12); }
+      else { torch(HX + 12, HY + 34); torch(HX + HW - 14, HY + 34); }
+      if (hs >= 4) for (const f0 of [0.3, 0.7]) { const ccx = Math.round(HX + HW * f0); px(ccx, HY + 8, 1, 10, P.ink2); px(ccx - 6, HY + 18, 13, 2, P.ink); px(ccx - 5, HY + 18, 11, 1, P.gold1); for (const d0 of [-5, 0, 5]) { px(ccx + d0, HY + 16, 1, 2, P.cream); px(ccx + d0, HY + 15, 1, 1, P.fire1); } glow(ccx, HY + 19, 18); }
+      if (hs >= 5) { const fx = Math.round(HX + HW / 2); const eye = Math.sin(clock * 2) > -0.5 ? '#fff2a8' : P.gold; px(fx - 4, HY + 21, 2, 1, eye); px(fx + 3, HY + 21, 2, 1, eye); glow(fx, HY + 36, 34); }
+      const walkers = meta.dwarves.filter((d) => !meta.founder || d.id !== meta.founder.dwarfId).slice(0, 4);
+      walkers.forEach((d, k) => { const sp = 6 + (d.id % 4) * 2, span = HW - 24, t = (clock * sp + d.id * 37) % (span * 2); dwarf(HX + 8 + (t < span ? t : span * 2 - t), FLOOR - 14, d, { flip: t >= span }); });
+      // caravans by the foot of the mountain
+      const here = D.PEOPLES.filter((Pp) => { const c0 = meta.caravans && meta.caravans[Pp.id]; return c0 && c0.last && D.now() - c0.last.at < 6 * 3600000; });
+      here.slice(0, 1).forEach((Pp) => {
+        let wx = 2; if (arriving && arriving.pid === Pp.id) wx = Math.min(2, -30 + arriving.t * 10);
+        spr(['....oooooo....', '...oCCCCCCo...', '..oCCCCCCCCo..', '.oWWWWWWWWWWo.', '.oWwwwwwwwwWo.', '.oooooooooooo.', '..oKo....oKo..'], wx, 160, { o: P.ink, C: Pp.color, W: P.wood1, w: P.wood0, K: P.ink2 });
       });
-      if (meta.rooms.gatehouse) drawDwarf(GATE_X() - (meta.rooms.gatehouse >= 3 ? 84 : 64), GATE_B - 8, 1.6, '#c0392b', '#8e5a2b', clock * 2, false);
-      const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
-      if (fd) drawD(fd, GATE_X() + (meta.rooms.gatehouse >= 3 ? 84 : 64), GATE_B - 8, clock * 1.5, false, true);
+      label(hs ? `Great Hall · ${D.GRAND_STAGES.greathall[hs - 1]}` : 'Great Hall', HX + 3, HY + 6 - CUT, 10, '#f5e6c8');
+      x.restore(); lyOff = 0;
     }
-    // ----- Great Hall -----
-    if (top < SURFACE_H + GREAT_H && top + VH > SURFACE_H) drawGreatHall(SURFACE_H);
-    // ----- rooms -----
-    if (top < ROOMS_TOP + ROOMS_H && top + VH > ROOMS_TOP) {
-      bands(ROOMS_TOP, ROOMS_TOP + ROOMS_H, ['#6b5a4a', '#655446', '#5f4f42', '#5a4a3e', '#55463a']);
-      for (let k = 0; k < 40; k++) rect((k * 73) % W, ROOMS_TOP + (k * 41) % ROOMS_H, 6, 3, 'rgba(0,0,0,.12)');
-      for (const r of roomRects()) {
-        const locked = !D.roomUnlocked(meta, r.id);
-        rect(r.x, r.y, r.w, r.h, locked ? '#3a3029' : '#2a1f19');
-        rect(r.x, r.y, r.w, 3, locked ? '#4a3d33' : '#5a4636');
-        if (!locked) { rect(r.x + 2, r.y + 3, r.w - 4, r.h * 0.4, 'rgba(255,190,110,.08)'); }
-        drawRoomArt(r.id, r.x, r.y, r.w, r.h - 16, meta.rooms[r.id], locked);
-        label(D.ROOM[r.id].name, r.x + r.w / 2, r.y + r.h - 17, '700 10.5px system-ui, sans-serif', locked ? 'rgba(255,255,255,.4)' : '#f5e6c8', 'center');
-        if (!locked) label(meta.rooms[r.id] ? `Lv ${meta.rooms[r.id]}` : 'Build', r.x + r.w / 2, r.y + r.h - 5, '800 10px system-ui, sans-serif', '#ffd34d', 'center');
-      }
-    }
-    // ----- layers -----
+    // rooms
+    ROOM_LIST.forEach((id, k) => {
+      const r = roomRect(k);
+      if (!vis(r.y, r.h)) return;
+      const L = meta.rooms[id], locked = !D.roomUnlocked(meta, id), tier = locked ? 0 : roomTier(L);
+      x.drawImage(cached(`room:${id}:${tier}:${locked}:${r.w}`, r.w, CH, () => paintChamber(id, r.w, tier, locked)), r.x, r.y);
+      if (!locked && L > 0) drawRoomProps(id, r.x, r.y, r.w, L);
+      else if (!locked) { label('Not built yet', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.65)', 'center'); }
+      label(D.ROOM[id].name, r.x + 4, r.y + 9, 10, locked ? 'rgba(255,255,255,.45)' : '#f5e6c8');
+      if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - 4, r.y + 9, 10, '#ffd34d', 'right');
+      if (locked) label(`🔒 ${D.layer(D.ROOM[id].unlock).name}`, r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.55)', 'center');
+    });
+    // mine layers
     const miners = meta.dwarves.filter((d) => d.role === 'miner');
     for (let i = 0; i <= meta.depth + 1; i++) {
-      const y = yLayer(i);
-      if (y > top + VH + 10 || y + LAYER_H < top - 10) continue;
-      const L = D.layer(i);
-      const open = i < meta.depth;
-      const vs = veins(i);
-      rect(0, y, W, LAYER_H, L.rock[0]);
-      rect(0, y + LAYER_H * 0.55, W, LAYER_H * 0.45, L.rock[1]);
-      for (const v of vs) rect(v.x * W, y + v.y * LAYER_H, v.s * 3, v.s * 1.5, 'rgba(0,0,0,.18)');
+      const y = LAYERS_Y + i * LAYER_H;
+      if (!vis(y, LAYER_H)) continue;
+      const L = D.layer(i), open = i < meta.depth;
+      x.drawImage(cached(`layer:${i}:${open}:${AW}`, AW, LAYER_H, () => paintLayer(i, open)), 0, y);
+      px(0, y, AW, 1, P.ink);
       if (!open) {
-        rect(0, y, W, LAYER_H, 'rgba(0,0,0,.55)');
-        if (i === meta.depth) {
-          if (meta.dig) {
-            const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
-            label(`Digging toward ${L.name}`, W / 2, y + 34, '700 13px system-ui, sans-serif', 'rgba(255,255,255,.85)', 'center');
-            rect(W * 0.2, y + 48, W * 0.6, 9, 'rgba(255,255,255,.15)');
-            rect(W * 0.2, y + 48, W * 0.6 * p, 9, L.color);
-            label(D.fmtDur((meta.dig.endAt - D.now()) / 1000) + ' left', W / 2, y + 76, '600 11.5px system-ui, sans-serif', 'rgba(255,255,255,.75)', 'center');
-            const tx = 30 + p * (W - 60);
-            rect(0, y - 3, tx, 7, '#1b1412');
-            drawDwarf(tx, y + 16, 1.8, '#d35400', '#8e5a2b', clock * 8, true);
-          } else {
-            label(`${L.name} lies below`, W / 2, y + 40, '700 13px system-ui, sans-serif', 'rgba(255,255,255,.8)', 'center');
-            label('Start a dig in the Hold tab', W / 2, y + 60, '600 11.5px system-ui, sans-serif', 'rgba(255,255,255,.6)', 'center');
-          }
-        } else label('?', W / 2, y + 56, '700 16px system-ui, sans-serif', 'rgba(255,255,255,.5)', 'center');
+        if (i === meta.depth && meta.dig) {
+          const p0 = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
+          const tx = 10 + p0 * (AW - 30);
+          px(0, y + 26, tx, 14, P.ink); px(0, y + 27, tx, 12, '#1d161c');
+          dwarf(tx - 4, y + 25, { hood: '#d35400', beard: '#8e5a2b' }, { pick: true });
+          px(AW * 0.2, y + 48, AW * 0.6, 3, 'rgba(255,255,255,.18)'); px(AW * 0.2, y + 48, AW * 0.6 * p0, 3, L.color);
+          label(`Digging toward ${L.name} · ${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`, AW / 2, y + 16, 11, '#fff', 'center');
+          lights.push([tx, y + 32, 18]);
+        } else if (i === meta.depth) label(`${L.name} lies below · start a dig in the Hold tab`, AW / 2, y + 32, 10.5, 'rgba(255,255,255,.75)', 'center');
+        else label('?', AW / 2, y + 34, 14, 'rgba(255,255,255,.5)', 'center');
         continue;
       }
-      const ty = y + 30, th = 50;
-      rect(10, ty, W - 20, th, 'rgba(15,10,8,.8)');
-      rect(10, ty, W - 20, 3, 'rgba(0,0,0,.4)');
-      for (const v of vs) if (Math.sin(clock * 2.2 + v.ph) > -0.2) rect(v.x * W, y + 4 + v.y * 20 + (v.y > 0.5 ? th + 20 : 0), 3 + v.s * 0.6, 3 + v.s * 0.6, L.color);
-      for (let k = 1; k <= 3; k++) { const lx = (W * k) / 4; rect(lx, ty, 1, 7, '#3b2a1e'); rect(lx - 2, ty + 7, 5, 5, '#ffd27a'); glow(lx, ty + 10, 30, 0.28); }
-      rect(16, ty + th - 6, W - 32, 2, '#8b6b4a');
-      const cartX = 24 + ((clock * (18 + i * 2) + i * 70) % (W - 60));
-      rect(cartX, ty + th - 18, 22, 10, '#5a6270'); rect(cartX + 3, ty + th - 22, 16, 4, L.color);
-      rect(cartX + 3, ty + th - 8, 4, 4, '#222'); rect(cartX + 15, ty + th - 8, 4, 4, '#222');
+      // twinkling ore, lanterns, cart, miners
+      for (let k = 0; k < 6; k++) if (Math.sin(clock * 3 + k + i) > 0.7) px(6 + hash(k, i + 40) * (AW - 12), y + (k % 2 ? 52 : 3), 1, 1, '#fff6d0');
+      lantern(Math.round(AW * 0.5) + 1, y + 16);
+      const cx0 = 12 + Math.round((clock * (10 + i) + i * 40) % (AW - 40));
+      spr(['.oooooooooo.', 'oSssssssssSo', 'oSOOOOOOOOSo', 'oSssssssssSo', 'oooooooooooo', '..oKo..oKo..'], cx0, y + 41, { o: P.ink, S: P.steel2, s: P.steel1, O: L.color, K: P.ink2 });
       const here = miners.filter((_, k) => k % meta.depth === i);
-      const crew = here.length ? here : [{ hood: '#7f8c8d', beard: '#5d4037', id: i }];
-      crew.slice(0, 4).forEach((d, k) => drawD(d, W - 40 - k * 36, ty + th - 22, clock * 6 + k + d.id, true));
-      label(L.name, 12, y + 18, '800 12px system-ui, sans-serif', '#fff');
-      label(`${L.metal} · Lv ${meta.shafts[i]} · ${f(R.ore[i] * D.layerValue(i) * R.goldMult)}/s`, 12, y + 18, '700 11px system-ui, sans-serif', L.color, 'after');
-      if (vein && vein.layer === i) {
-        const vx = vein.x * W, vy = ty + th / 2;
-        const big = Math.sin(clock * 8) > 0;
-        glow(vx, vy, 26, 0.8, '255,255,255');
-        rect(vx - (big ? 9 : 6), vy - 1, big ? 18 : 12, 3, '#fff'); rect(vx - 1, vy - (big ? 9 : 6), 3, big ? 18 : 12, '#fff');
+      const crew = here.length ? here : [anon(i)];
+      crew.slice(0, 3).forEach((d, k) => { dwarf(AW - 22 - k * 24, y + 34, d, { pick: true }); });
+      lights.push([AW - 30, y + 38, 22]);
+      if (vein && vein.layer === i) { const vx = Math.round(vein.x * AW), vy = y + 30, big = Math.sin(clock * 8) > 0; px(vx - (big ? 4 : 3), vy, big ? 9 : 7, 1, '#fff'); px(vx, vy - (big ? 4 : 3), 1, big ? 9 : 7, '#fff'); lights.push([vx, vy, 14]); }
+      for (const fo of foes) if (fo.layer === i) {
+        const p0 = fo.t / 4.5;
+        const fx = fo.win ? AW - 12 - Math.min(p0, 0.5) * (AW * 0.5) + Math.max(0, p0 - 0.55) * AW * 1.2 : AW - 12 - p0 * AW * 0.7;
+        for (let k = 0; k < 3; k++) drawFoe(fo, fx + k * 11, y + 39);
+        if (fo.t > 1.6 && fo.t < 2.8) for (let k = 0; k < 3; k++) px(fx - 4 + Math.random() * 8, y + 34 + Math.random() * 8, 1, 1, '#fff6c4');
       }
-      for (const fo of foes) if (fo.layer === i) drawFoe(fo, ty + th - 14);
+      label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]} · ${f(R0.ore[i] * D.layerValue(i) * R0.goldMult)}/s`, 5, y + 9, 10.5, L.color);
     }
-    // the lift shaft down the left side
-    const liftTop = ROOMS_TOP + ROOMS_H;
-    rect(2, liftTop, 6, meta.depth * LAYER_H, 'rgba(0,0,0,.35)');
-    const lift = liftTop + ((Math.sin(clock * 0.6) + 1) / 2) * Math.max(0, meta.depth * LAYER_H - 14);
-    rect(1, lift, 8, 12, '#c9a227');
-
-    // ----- blit the pixel layer, then crisp text on top -----
+    // lift shaft on the left
+    const liftTop = LAYERS_Y;
+    px(0, liftTop, 3, meta.depth * LAYER_H, 'rgba(0,0,0,.4)');
+    px(0, liftTop + ((Math.sin(clock * 0.6) + 1) / 2) * Math.max(0, meta.depth * LAYER_H - 8), 4, 6, P.gold1);
+    // darkness over everything underground (and the hall), with holes where light falls
+    if (darkC.width !== AW || darkC.height !== AH) { darkC.width = AW; darkC.height = AH; }
+    const dk = darkC.getContext('2d');
+    dk.setTransform(1, 0, 0, 1, 0, -top); dk.globalCompositeOperation = 'source-over'; dk.clearRect(0, top, AW, AH);
+    dk.fillStyle = 'rgba(18,10,26,0.5)'; dk.fillRect(0, Math.max(top, ROOMS_Y - 4), AW, AH + top);
+    dk.fillStyle = `rgba(18,10,26,${meta.rooms.greathall >= 4 ? 0.2 : 0.4})`; dk.fillRect(HX, HY - CUT, HWf(), HH);
+    dk.globalCompositeOperation = 'destination-out';
+    for (const [lx, ly, lr] of lights) {
+      if (ly + lr < top || ly - lr > top + AH) continue;
+      for (const [kk, a] of [[1, 0.35], [0.72, 0.35], [0.45, 0.4]]) { dk.fillStyle = `rgba(0,0,0,${a})`; const rr = lr * kk; for (let j = -rr; j <= rr; j++) { const hw = Math.floor(Math.sqrt(rr * rr - j * j)); dk.fillRect(Math.round(lx - hw), Math.round(ly + j), hw * 2, 1); } }
+    }
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.drawImage(darkC, 0, 0);
+    // ----- blit, then crisp text on top -----
     octx.setTransform(1, 0, 0, 1, 0, 0);
     octx.imageSmoothingEnabled = false;
     octx.clearRect(0, 0, canvas.width, canvas.height);
-    octx.drawImage(pix, 0, 0, pix.width, pix.height, 0, 0, pix.width * DEV, pix.height * DEV);
+    octx.drawImage(pix, 0, 0, AW, AH, 0, 0, AW * DEV, AH * DEV);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    octx.translate(sx, -top);
-    octx.textBaseline = 'alphabetic';
-    let lastEnd = 0;
+    octx.translate(sx * U, -top * U);
     for (const l of labels) {
-      octx.font = l.font;
-      let x = l.x;
-      if (l.align === 'after') { x = lastEnd + 8; octx.textAlign = 'left'; } else octx.textAlign = l.align;
-      if (l.stroke) { octx.lineWidth = 3; octx.strokeStyle = 'rgba(15,8,4,.8)'; octx.strokeText(l.text, x, l.y); }
-      octx.fillStyle = l.color; octx.fillText(l.text, x, l.y);
-      if (octx.textAlign === 'left') lastEnd = x + octx.measureText(l.text).width;
+      octx.font = `800 ${l.size}px system-ui, sans-serif`; octx.textAlign = l.align; octx.textBaseline = 'alphabetic';
+      octx.lineWidth = 3; octx.strokeStyle = 'rgba(20,10,15,.85)'; octx.strokeText(l.text, l.ax * U, l.ay * U); octx.fillStyle = l.color; octx.fillText(l.text, l.ax * U, l.ay * U);
     }
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.translate(0, -scroller.scrollTop);
     octx.textAlign = 'center';
     for (let k = floats.length - 1; k >= 0; k--) {
       const fl = floats[k]; fl.t += dt;
@@ -611,52 +623,75 @@ export function mount(view, params, ui) {
     if (arriving && (arriving.t += dt) > 6) arriving = null;
     raf = requestAnimationFrame(draw);
   }
-  function drawFoe(fo, y) {
-    const p = fo.t / 4.5;
-    const x = fo.win ? W - 20 - Math.min(p, 0.5) * (W * 0.5) + Math.max(0, p - 0.55) * W * 1.2 : W - 20 - p * W * 0.7;
-    for (let k = 0; k < 3; k++) {
-      const fx = Math.round(x + k * 18), fy = Math.round(y + (Math.sin(clock * 10 + k) > 0 ? 1 : 0));
-      if (fo.kind === 'spider' || fo.kind === 'crawler') {
-        rect(fx - 6, fy - 3, 12, 6, fo.col);
-        for (let m = -1; m <= 1; m++) { rect(fx + m * 4 - 1, fy + 3, 2, 4, fo.col); rect(fx + m * 4 - 1, fy - 7, 2, 4, fo.col); }
-        rect(fx - 5, fy - 2, 1, 1, '#ff3b3b');
-      } else {
-        rect(fx - 4, fy - 5, 8, 10, fo.col); rect(fx - 3, fy - 11, 6, 6, fo.col);
-        rect(fx - 2, fy - 9, 1, 1, '#ff3b3b'); rect(fx + 1, fy - 9, 1, 1, '#ff3b3b');
-        rect(fx + 4, fy - 8, 1, 10, '#8b8f9c');
-      }
+
+  // ---------- the gatehouse, grander with every stage ----------
+  function drawGate(GS) {
+    const mat = MATS[[0, 1, 2, 3, 4, 5][GS]];
+    if (GS >= 3) {
+      for (const d0 of [-19, 15]) { px(GX + d0, 124, 5, 44, P.ink); px(GX + d0 + 1, 125, 3, 43, mat.col); px(GX + d0 + 1, 125, 1, 43, mat.hi); px(GX + d0 - 1, 122, 7, 3, P.ink); px(GX + d0, 123, 5, 1, GS >= 4 ? P.gold : mat.hi); }
+      x.fillStyle = P.ink; x.beginPath(); x.moveTo(GX - 22, 122); x.lineTo(GX + 1, 110); x.lineTo(GX + 23, 122); x.fill();
+      x.fillStyle = mat.b[0]; x.beginPath(); x.moveTo(GX - 19, 121); x.lineTo(GX + 1, 112); x.lineTo(GX + 20, 121); x.fill();
+      if (GS >= 4) px(GX - 18, 120, 38, 1, P.gold);
     }
-    if (fo.t > 1.6 && fo.t < 2.8) for (let k = 0; k < 4; k++) rect(x - 6 + Math.random() * 10, y - 10 + Math.random() * 10, 2, 2, '#fff6c4');
+    if (GS >= 4) {
+      px(GX - 7, 92, 16, 18, P.ink); px(GX - 6, 93, 14, 16, mat.b[0]); px(GX - 7, 92, 16, 3, GS >= 5 ? P.gold : P.steel1);
+      const eye = Math.sin(clock * 2) > -0.4 ? P.gold : P.gold1; px(GX - 3, 98, 2, 1, eye); px(GX + 3, 98, 2, 1, eye);
+      px(GX - 5, 101, 12, 7, mat.b[1]); px(GX - 3, 108, 8, 2, mat.b[1]); px(GX - 1, 110, 4, 1, mat.b[1]);
+    }
+    if (GS === 0) {
+      for (let j = 0; j < 16; j++) { const hw = j < 6 ? Math.round(Math.sqrt(36 - (6 - j) ** 2)) + 2 : 8; px(GX - hw, GB - 16 + j, hw * 2, 1, P.ink); }
+      px(GX - 10, GB - 16, 2, 16, P.wood1); px(GX + 8, GB - 16, 2, 16, P.wood1); px(GX - 11, GB - 18, 22, 2, P.wood0);
+      torch(GX + 13, GB - 12);
+    } else {
+      const fw = GS >= 2 ? 14 : 11, fh = GS >= 2 ? 34 : 28;
+      px(GX - fw - 1, GB - fh - 1, fw * 2 + 2, fh + 1, P.ink);
+      x.drawImage(cached(`gatewall:${GS}`, fw * 2, fh, () => bricks(0, 0, fw * 2, fh, mat, 11)), GX - fw, GB - fh);
+      px(GX - fw - 3, GB - fh - 4, fw * 2 + 6, 4, P.ink); px(GX - fw - 2, GB - fh - 3, fw * 2 + 4, 2, mat.b[0]);
+      const dw = GS >= 2 ? 8 : 6, dh = GS >= 2 ? 24 : 18;
+      for (let j = 0; j < dh; j++) { const hw = j < dw ? Math.round(Math.sqrt(dw * dw - (dw - j) ** 2)) : dw; px(GX - hw, GB - dh + j, hw * 2, 1, P.ink); }
+      for (let j = 1; j < dh; j++) { const hw = (j < dw ? Math.round(Math.sqrt(dw * dw - (dw - j) ** 2)) : dw) - 1; if (hw > 0) px(GX - hw, GB - dh + j, hw * 2, 1, GS >= 5 ? (j % 3 ? '#cfe9f5' : P.crys) : j % 3 ? P.wood1 : P.wood0); }
+      px(GX, GB - dh + 2, 1, dh - 2, P.ink);
+      if (GS >= 2) for (const yy of [GB - 7, GB - 15]) px(GX - dw + 1, yy, dw * 2 - 2, 1, GS >= 5 ? P.gold : P.steel2);
+      if (GS >= 5) lights.push([GX, GB - 12 + lyOff, 18]);
+      torch(GX - fw - 4, GB - 16); torch(GX + fw + 3, GB - 16);
+      if (GS >= 2) for (const s0 of [GX - fw - 12, GX + fw + 5]) { px(s0, GB - 3, 7, 3, P.ink); px(s0 + 1, GB - 16, 5, 13, P.ink); px(s0 + 2, GB - 15, 3, 11, GS >= 5 ? P.gold1 : mat.b[1]); px(s0 + 2, GB - 18, 3, 3, GS >= 5 ? P.gold : mat.hi); px(s0 + 1, GB - 12, 5, 3, GS >= 5 ? P.gold : mat.b[2]); }
+    }
+    const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
+    dwarf(GX + 8, GB - 14, fd || { hood: P.red, beard: '#8e5a2b' }, { flip: true });
   }
   raf = requestAnimationFrame(draw);
 
-  // ----- taps on the scene -----
+  // ---------- taps on the scene ----------
   canvas.addEventListener('click', (e) => {
     const rect0 = canvas.getBoundingClientRect();
-    const x = e.clientX - rect0.left, y = e.clientY - rect0.top + scroller.scrollTop;
+    const ax = (e.clientX - rect0.left) / U, ay = (e.clientY - rect0.top + scroller.scrollTop) / U;
     if (vein) {
-      const ty = yLayer(vein.layer) + 55;
-      if (Math.hypot(x - vein.x * W, y - ty) < 34) {
+      const vy = LAYERS_Y + vein.layer * LAYER_H + 30;
+      if (Math.hypot(ax - vein.x * AW, ay - vy) < 16) {
         const r = D.tapVein(meta);
-        floats.push({ x, y, text: `+${f(r.gold)}`, col: '#ffd34d', t: 0 });
-        if (r.gems) floats.push({ x, y: y + 18, text: `+${r.gems} gem`, col: '#ff8fd0', t: 0 });
+        const cx = e.clientX - rect0.left, cy = e.clientY - rect0.top + scroller.scrollTop;
+        floats.push({ x: cx, y: cy, text: `+${f(r.gold)}`, col: '#ffd34d', t: 0 });
+        if (r.gems) floats.push({ x: cx, y: cy + 18, text: `+${r.gems} gem`, col: '#ff8fd0', t: 0 });
         haptic(20); vein = null; save(); refresh(); return;
       }
     }
-    if (y < SURFACE_H) {
-      if (Math.abs(x - GATE_X()) < 70 && y > 20) return showRoom('gatehouse');
-      if (x < W * 0.4 && y > SURFACE_H - 30) { setTab('trade'); return; }
+    if (ay < TOP_H) {
+      const ry = ay + CUT;
+      if (ax >= HX && ry >= HY - 4) return showRoom('greathall');
+      if (ax < HX && ry > 80) return ax < 12 && ry > 150 ? setTab('trade') : showRoom('gatehouse');
       return;
     }
-    if (y < ROOMS_TOP) return showRoom('greathall');
-    if (y < ROOMS_TOP + ROOMS_H) {
-      for (const r of roomRects()) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) showRoom(r.id);
+    if (ay < LAYERS_Y) {
+      ROOM_LIST.forEach((id, k) => { const r = roomRect(k); if (ax >= r.x && ax <= r.x + r.w && ay >= r.y && ay <= r.y + r.h) showRoom(id); });
       return;
     }
-    const i = Math.floor((y - ROOMS_TOP - ROOMS_H) / LAYER_H);
+    const i = Math.floor((ay - LAYERS_Y) / LAYER_H);
     if (i >= 0 && i < meta.depth) showShaft(i);
     else if (i === meta.depth) setTab('hold');
   });
+  const ro = new ResizeObserver(fit);
+  ro.observe(scroller);
+  fit();
 
   // ----- resource bar -----
   function renderRes() {
@@ -1159,7 +1194,7 @@ export function mount(view, params, ui) {
       if (res.deep) toast(`${D.SAYING_STIR} ${res.foe} are coming up from ${D.layer(li).name}…`, 2100);
       const kind = /spider/i.test(res.foe) ? 'spider' : /crawler|worm/i.test(res.foe) ? 'crawler' : 'humanoid';
       const col = /goblin/i.test(res.foe) ? '#6abf4b' : /kobold/i.test(res.foe) ? '#c0703c' : /troll/i.test(res.foe) ? '#7f8c6d' : /drake|ember|ash/i.test(res.foe) ? '#ff5a2b' : '#9b8bd6';
-      foes.push({ layer: li, t: 0, win: res.win, kind, col });
+      foes.push({ layer: li, t: 0, win: res.win, kind, col, name: res.foe });
       setTimeout(() => toast(res.win ? `${res.foe} attacked and were driven off! +${f(res.gold)} gold` : `${D.SAYING_LOSS} ${res.foe} broke through and stole ${f(res.lost)} gold.`, 3400), 2200);
     }
     for (const cv of D.caravansDue(meta)) {
