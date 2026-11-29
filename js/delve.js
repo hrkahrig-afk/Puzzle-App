@@ -4,7 +4,7 @@ import * as D from './delve-engine.js';
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;
-const SURFACE_H = 150, ROOMS_H = 190, LAYER_H = 100;
+const SURFACE_H = 150, LAYER_H = 100;
 
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
@@ -46,20 +46,22 @@ export function mount(view, params, ui) {
   }
   catchUp();
 
-  // ----- scene -----
-  const ctx = canvas.getContext('2d');
+  // ----- scene (drawn at low resolution and scaled up for a crisp pixel-art look) -----
+  const octx = canvas.getContext('2d');
+  const pix = document.createElement('canvas');
+  let ctx = pix.getContext('2d');
+  const PX = 3;
   let W = 300, VH = 200, dpr = 1;
-  const totalH = () => SURFACE_H + ROOMS_H + (meta.depth + 2) * LAYER_H;
+  const totalH = () => yLayer(meta.depth + 2);
   function fit() {
     W = scroller.clientWidth; VH = scroller.clientHeight;
     dpr = Math.min(2.5, window.devicePixelRatio || 1);
     canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(VH * dpr);
     canvas.style.width = W + 'px'; canvas.style.height = VH + 'px';
+    pix.width = Math.ceil(W / PX) + 1; pix.height = Math.ceil(VH / PX) + 2;
+    ctx = pix.getContext('2d');
     spacer.style.height = Math.max(0, totalH() - VH) + 'px';
   }
-  const ro = new ResizeObserver(fit);
-  ro.observe(scroller);
-  fit();
 
   // decorations, stable per layer
   const rng = (n) => { let a = n * 9301 + 49297; return () => { a = (a * 233280 + 12345) % 2147483647; return a / 2147483647; }; };
@@ -71,96 +73,263 @@ export function mount(view, params, ui) {
     veinCache.set(i, v); return v;
   }
   const floats = []; // { x, y (world), text, col, t }
-  const foes = [];   // live raid animation { layer, x, t, win, kind }
+  const foes = [];   // live raid animation { layer, t, win, kind, col }
   let vein = null;   // { layer, x, t }
+  let arriving = null; // a caravan rolling in { pid, t }
   let nextVeinAt = performance.now() + (60 + Math.random() * 120) * 1000;
   let clock = 0, last = performance.now(), raf = 0, shake = 0;
+  let labels = [];
+  const label = (text, x, y, font, color, align = 'left', stroke = true) => labels.push({ text, x, y, font, color, align, stroke });
 
-  const yLayer = (i) => SURFACE_H + ROOMS_H + i * LAYER_H;
-  const ROOM_ORDER = ['smelter', 'forge', 'brewery', 'storeroom', 'halls', 'guard', 'runehall'];
-  function roomRect(k) {
-    const cols = 4, row = k < 4 ? 0 : 1, col = k < 4 ? k : k - 4;
-    const n = row === 0 ? 4 : 3;
-    const pad = 8, w = (W - pad * (cols + 1)) / cols, hh = 78;
-    const x = row === 0 ? pad + col * (w + pad) : pad + (W - (n * w + (n - 1) * pad) - 2 * pad) / 2 + col * (w + pad);
-    return { x, y: SURFACE_H + 12 + row * (hh + 12), w, h: hh };
+  // layout: surface, the Great Hall, rows of rooms, then the mine layers
+  const GREAT_H = 112, ROW_H = 88;
+  const ROWS = [['smelter', 'forge', 'brewery', 'tavern'], ['storeroom', 'halls', 'guard', 'jail'], ['workshop', 'depot', 'library'], ['museum', 'runehall']];
+  const ROOMS_TOP = SURFACE_H + GREAT_H;
+  const ROOMS_H = ROWS.length * ROW_H + 14;
+  const yLayer = (i) => ROOMS_TOP + ROOMS_H + i * LAYER_H;
+  const GATE_X = () => W * 0.5, GATE_B = 124;
+  function roomRects() {
+    const out = [];
+    ROWS.forEach((row, ri) => {
+      const pad = 8, cols = 4, w = (W - pad * (cols + 1)) / cols;
+      const n = row.length, x0 = (W - (n * w + (n - 1) * pad)) / 2;
+      row.forEach((id, ci) => out.push({ id, x: x0 + ci * (w + pad), y: ROOMS_TOP + 10 + ri * ROW_H, w, h: ROW_H - 12 }));
+    });
+    return out;
   }
+  const ro = new ResizeObserver(fit);
+  ro.observe(scroller);
+  fit();
 
+  // ----- sprites -----
+  function rect(x, y, w, hh, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(hh)); }
   function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
-    // legs
-    const step = Math.sin(phase) * 1.5;
-    ctx.fillStyle = '#3b2a1e'; ctx.fillRect(-3, 6, 2.5, 4 + step * 0.3); ctx.fillRect(0.5, 6, 2.5, 4 - step * 0.3);
-    // body
-    ctx.fillStyle = hood; ctx.beginPath(); ctx.ellipse(0, 3, 5, 5, 0, 0, Math.PI * 2); ctx.fill();
-    // head
-    ctx.fillStyle = '#f2c79b'; ctx.beginPath(); ctx.arc(0, -3, 3.2, 0, Math.PI * 2); ctx.fill();
-    // beard
-    ctx.fillStyle = beard; ctx.beginPath(); ctx.moveTo(-3.2, -2.5); ctx.lineTo(3.2, -2.5); ctx.lineTo(1, 4); ctx.lineTo(-1, 4); ctx.closePath(); ctx.fill();
-    // helmet
-    ctx.fillStyle = '#9aa3ad'; ctx.beginPath(); ctx.arc(0, -4, 3.6, Math.PI, 0); ctx.fill();
-    ctx.fillRect(-4.2, -4.4, 8.4, 1.4);
-    ctx.fillStyle = '#ffd34d'; ctx.fillRect(-0.6, -8.2, 1.2, 1.6);
-    // pick
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.scale(flip ? -s : s, s);
+    const step = Math.sin(phase) > 0 ? 1 : 0;
+    ctx.fillStyle = '#3b2a1e'; ctx.fillRect(-3, 6, 2, 4 + step); ctx.fillRect(1, 6, 2, 5 - step);
+    ctx.fillStyle = hood; ctx.fillRect(-4, -1, 8, 8);
+    ctx.fillStyle = shade(hood, -0.3); ctx.fillRect(-4, 5, 8, 2);
+    ctx.fillStyle = '#f2c79b'; ctx.fillRect(-3, -6, 6, 5);
+    ctx.fillStyle = beard; ctx.fillRect(-3, -3, 6, 3); ctx.fillRect(-2, 0, 4, 3); ctx.fillRect(-1, 3, 2, 1);
+    ctx.fillStyle = '#2b201b'; ctx.fillRect(-2, -5, 1, 1); ctx.fillRect(1, -5, 1, 1);
+    ctx.fillStyle = '#9aa3ad'; ctx.fillRect(-4, -8, 8, 3); ctx.fillStyle = '#c9d1db'; ctx.fillRect(-3, -9, 6, 1);
     if (swing) {
-      ctx.save(); ctx.translate(3, 0); ctx.rotate(-1.2 + Math.max(0, Math.sin(phase * 2)) * 1.6);
-      ctx.fillStyle = '#7a5536'; ctx.fillRect(0, -1, 9, 1.6);
-      ctx.fillStyle = '#c9d1db'; ctx.beginPath(); ctx.moveTo(8, -4); ctx.quadraticCurveTo(11, 0, 8, 4); ctx.lineTo(9, 0); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.translate(3, 1); ctx.rotate(-1.1 + (Math.sin(phase * 2) > 0 ? 1.3 : 0));
+      ctx.fillStyle = '#7a5536'; ctx.fillRect(0, -1, 8, 2);
+      ctx.fillStyle = '#c9d1db'; ctx.fillRect(7, -4, 2, 8);
       ctx.restore();
     }
     ctx.restore();
   }
+  function shade(hex, f0) {
+    const n = parseInt(hex.slice(1), 16);
+    let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const t = f0 < 0 ? 0 : 255, p = Math.abs(f0);
+    return `rgb(${Math.round((t - r) * p + r)},${Math.round((t - g) * p + g)},${Math.round((t - b) * p + b)})`;
+  }
+  function glow(x, y, r, a = 0.8, col = '255,190,90') {
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+    g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  function torch(x, y) { rect(x - 1, y, 2, 6, '#5c3f27'); const fl = Math.sin(clock * 13 + x) > 0; rect(x - 2, y - 4, 4, 4, fl ? '#ffb02e' : '#ff7a1e'); rect(x - 1, y - 6, 2, 2, '#ffe28a'); glow(x, y - 3, 14, 0.55 + 0.15 * Math.sin(clock * 9 + x)); }
+  function statue(x, y, s, col = '#8f93a3') {
+    // a stern dwarf statue holding an axe, standing on a plinth
+    rect(x - 7 * s, y - 3 * s, 14 * s, 3 * s, shade(col, -0.25));
+    rect(x - 5 * s, y - 15 * s, 10 * s, 12 * s, col);
+    rect(x - 4 * s, y - 21 * s, 8 * s, 6 * s, shade(col, 0.15));
+    rect(x - 4 * s, y - 17 * s, 8 * s, 5 * s, shade(col, -0.12)); // beard
+    rect(x - 5 * s, y - 23 * s, 10 * s, 2 * s, shade(col, 0.25)); // helm
+    rect(x + 5 * s, y - 20 * s, 1.5 * s, 17 * s, shade(col, -0.2)); // axe haft
+    rect(x + 4 * s, y - 21 * s, 5 * s, 4 * s, shade(col, 0.3));
+  }
+  function column(x, y0, y1, w, col = '#9aa0b0') {
+    rect(x - w / 2 - 2, y1 - 4, w + 4, 4, shade(col, -0.2));
+    rect(x - w / 2, y0 + 4, w, y1 - y0 - 8, col);
+    rect(x - w / 2 + 2, y0 + 4, 2, y1 - y0 - 8, shade(col, 0.25));
+    rect(x + w / 2 - 3, y0 + 4, 2, y1 - y0 - 8, shade(col, -0.2));
+    rect(x - w / 2 - 3, y0, w + 6, 5, shade(col, 0.15));
+  }
+  function wagon(x, y, col, flag) {
+    rect(x, y - 8, 22, 7, '#7a5536');
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x + 1, y - 8); ctx.quadraticCurveTo(x + 11, y - 20, x + 21, y - 8); ctx.fill();
+    rect(x + 3, y - 2, 4, 4, '#2b201b'); rect(x + 15, y - 2, 4, 4, '#2b201b');
+    rect(x - 10, y - 9, 9, 5, '#8b6b4a'); rect(x - 12, y - 11, 4, 4, '#8b6b4a'); rect(x - 9, y - 4, 2, 4, '#5c3f27'); rect(x - 4, y - 4, 2, 4, '#5c3f27');
+    rect(x + 20, y - 26, 1, 14, '#5c3f27'); rect(x + 21, y - 26, 6, 4, flag);
+  }
+
+  // ----- the gatehouse, grander with every stage -----
+  function drawGate(stage) {
+    const gx = GATE_X(), gb = GATE_B;
+    if (stage >= 3) { // colossal columns and a pediment, cut into the mountainside
+      const top = 52;
+      for (const dx of [-44, -26, 26, 44]) column(gx + dx, top + 10, gb, 10, '#a7adbd');
+      ctx.fillStyle = '#b5bbca'; ctx.beginPath(); ctx.moveTo(gx - 54, top + 12); ctx.lineTo(gx, top - 6); ctx.lineTo(gx + 54, top + 12); ctx.closePath(); ctx.fill();
+      rect(gx - 54, top + 10, 108, 4, '#8d93a3');
+      if (stage >= 5) rect(gx - 50, top + 5, 100, 2, '#ffd34d');
+    }
+    if (stage >= 4) { // the Founder: a giant bearded face carved into the peak above the gate
+      const fy = 34;
+      rect(gx - 16, fy - 26, 32, 8, '#9aa0b0'); rect(gx - 18, fy - 20, 36, 4, '#c9a227');
+      rect(gx - 13, fy - 16, 26, 14, '#a7adbd');
+      const eye = `rgba(255,211,77,${0.7 + 0.3 * Math.sin(clock * 2)})`;
+      rect(gx - 8, fy - 11, 4, 2, eye); rect(gx + 4, fy - 11, 4, 2, eye);
+      glow(gx - 6, fy - 10, 6, 0.4); glow(gx + 6, fy - 10, 6, 0.4);
+      rect(gx - 14, fy - 4, 28, 10, '#8f95a5'); rect(gx - 10, fy + 6, 20, 8, '#8f95a5'); rect(gx - 5, fy + 14, 10, 5, '#8f95a5');
+      for (let k = -12; k <= 12; k += 4) rect(gx + k, fy - 2, 1, 18 - Math.abs(k) * 0.6, '#7d8393');
+    }
+    if (stage === 0) { // a rough-cut tunnel with timber props
+      ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.ellipse(gx, gb - 9, 9, 10, 0, Math.PI, 0); ctx.lineTo(gx + 9, gb); ctx.lineTo(gx - 9, gb); ctx.fill();
+      rect(gx - 11, gb - 14, 3, 14, '#7a5536'); rect(gx + 8, gb - 14, 3, 14, '#7a5536'); rect(gx - 12, gb - 16, 24, 3, '#7a5536');
+      torch(gx + 16, gb - 14);
+      return;
+    }
+    // stone frame
+    const fw = stage >= 2 ? 22 : 18, fh = stage >= 2 ? 42 : 36;
+    rect(gx - fw, gb - fh, fw * 2, fh, '#7b7f8f');
+    for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 4; c2++) if ((r2 + c2) % 2) rect(gx - fw + c2 * (fw / 2), gb - fh + r2 * (fh / 4), fw / 2, fh / 4, '#6a6e7d');
+    ctx.fillStyle = '#8f93a3'; ctx.beginPath(); ctx.moveTo(gx - fw - 4, gb - fh); ctx.lineTo(gx, gb - fh - 10); ctx.lineTo(gx + fw + 4, gb - fh); ctx.closePath(); ctx.fill();
+    // the doors
+    const dw = stage >= 2 ? 12 : 10, dh = stage >= 2 ? 30 : 24;
+    const door = stage >= 5 ? '#bfe8ff' : stage >= 2 ? '#4a4f5c' : '#1a1210';
+    ctx.fillStyle = door; ctx.beginPath(); ctx.moveTo(gx - dw, gb); ctx.lineTo(gx - dw, gb - dh + dw); ctx.arc(gx, gb - dh + dw, dw, Math.PI, 0); ctx.lineTo(gx + dw, gb); ctx.closePath(); ctx.fill();
+    if (stage >= 2) {
+      rect(gx - 0.5, gb - dh, 1, dh, '#2b2f3a');
+      for (const yy of [gb - 6, gb - 14, gb - 22]) rect(gx - dw, yy, dw * 2, 1.5, stage >= 5 ? '#ffd34d' : '#22252e');
+      for (const xx of [gx - dw + 3, gx + dw - 4]) for (const yy of [gb - 4, gb - 12, gb - 20]) rect(xx, yy, 1, 1, '#c9d1db');
+    }
+    if (stage >= 5) glow(gx, gb - 14, 26, 0.45, '170,230,255');
+    torch(gx - fw - 6, gb - 18); torch(gx + fw + 6, gb - 18);
+    // banners
+    if (stage < 3) {
+      rect(gx - 1, gb - fh - 30, 2, 22, '#5c3f27');
+      ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(gx + 1, gb - fh - 30); ctx.lineTo(gx + 14 + (Math.sin(clock * 4) > 0 ? 2 : 0), gb - fh - 25); ctx.lineTo(gx + 1, gb - fh - 20); ctx.fill();
+    } else for (const dx of [-35, 35]) { rect(gx + dx - 4, 66, 8, 22, '#c0392b'); rect(gx + dx - 4, 66, 8, 2, '#ffd34d'); rect(gx + dx - 2, 82, 4, 2, '#ffd34d'); }
+    if (stage >= 2) { // guardian statues flank the gate
+      const sc = stage >= 4 ? 1.9 : 1.55, dx = stage >= 3 ? 62 : 44;
+      statue(gx - dx, gb, sc, stage >= 5 ? '#c7b07a' : '#8f93a3'); statue(gx + dx, gb, sc, stage >= 5 ? '#c7b07a' : '#8f93a3');
+    }
+    if (stage >= 5) for (const dx of [-74, 74]) { rect(gx + dx - 4, gb - 8, 8, 8, '#3b3f4a'); torchFlame(gx + dx, gb - 8); }
+  }
+
+  // ----- the Great Hall -----
+  function drawGreatHall(y) {
+    const L = meta.rooms.greathall;
+    const g = ctx.createLinearGradient(0, y, 0, y + GREAT_H);
+    g.addColorStop(0, '#4a3d33'); g.addColorStop(1, '#3a2f28');
+    ctx.fillStyle = g; ctx.fillRect(0, y, W, GREAT_H);
+    const fy = y + GREAT_H - 14;
+    rect(0, fy, W, 14, L >= 5 ? '#6b5a3a' : '#5a4a3c');
+    for (let x = 0; x < W; x += 16) rect(x, fy, 1, 14, 'rgba(0,0,0,.25)');
+    const top = y + 8;
+    const n = 2 + 2 * L;
+    const pw = 8 + L * 2.5;
+    for (let k = 0; k < n; k++) {
+      const x = ((k + 0.5) / n) * W;
+      column(x, top, fy, pw, L >= 5 ? '#c7b07a' : '#9aa0b0');
+      if (L >= 4) rect(x - pw / 2 - 3, top, pw + 6, 2, '#ffd34d');
+    }
+    if (L >= 2) for (let k = 0; k < n - 1; k++) { const x = ((k + 1) / n) * W; statue(x, fy, 0.9 + 0.1 * L); }
+    if (L >= 3) for (let k = 0; k < n; k++) { const x = ((k + 0.5) / n) * W; const by = fy - 2; rect(x - 4, by - 6, 8, 6, '#3b3f4a'); torchFlame(x, by - 6); }
+    if (L >= 5) { glow(W / 2, y + 40, 60, 0.25, '255,210,120'); statue(W / 2, fy, 2.2, '#d9c07a'); }
+    // a few dwarves going about their day
+    const walkers = meta.dwarves.slice(0, Math.min(6, meta.dwarves.length));
+    walkers.forEach((d, k) => {
+      const sp = 10 + (d.id % 5) * 3, span = W - 40;
+      const t = (clock * sp + d.id * 53) % (span * 2);
+      const x = 20 + (t < span ? t : span * 2 - t);
+      drawDwarf(x, fy - 10, 1.6, d.hood, d.beard, clock * 7 + k, false, t >= span);
+    });
+    label(L ? `Great Hall · ${D.GRAND_STAGES.greathall[L - 1]}` : 'Great Hall · a plain hall', 8, y + 16, '800 11px system-ui, sans-serif', '#f5e6c8');
+  }
+  function torchFlame(x, y) { const fl = Math.sin(clock * 13 + x) > 0; rect(x - 2, y - 4, 4, 4, fl ? '#ffb02e' : '#ff7a1e'); rect(x - 1, y - 6, 2, 2, '#ffe28a'); glow(x, y - 3, 16, 0.5); }
+
+  // ----- room interiors -----
   function drawRoomArt(id, x, y, w, hh, lvl, locked) {
-    const cx = x + w / 2, cy = y + hh / 2 + 4;
-    if (locked) { ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🔒', cx, cy + 6); return; }
-    const flick = 0.8 + 0.2 * Math.sin(clock * 9 + x);
+    const cx = Math.round(x + w / 2), cy = Math.round(y + hh / 2 + 4);
+    if (locked) { rect(cx - 5, cy - 4, 10, 8, 'rgba(255,255,255,.2)'); rect(cx - 3, cy - 9, 6, 6, 'rgba(255,255,255,.15)'); return; }
+    const flick = Math.sin(clock * 9 + x) > 0;
     switch (id) {
-      case 'smelter': {
-        ctx.fillStyle = '#4a3b33'; ctx.fillRect(cx - 14, cy - 14, 28, 26);
-        ctx.fillStyle = '#2b201b'; ctx.fillRect(cx - 8, cy - 22, 16, 9);
-        const g = ctx.createRadialGradient(cx, cy + 2, 1, cx, cy + 2, 14);
-        g.addColorStop(0, `rgba(255,220,120,${flick})`); g.addColorStop(1, 'rgba(255,90,20,0)');
-        ctx.fillStyle = g; ctx.fillRect(cx - 16, cy - 12, 32, 28);
-        ctx.fillStyle = '#ff7a2b'; ctx.fillRect(cx - 7, cy - 2, 14, 8);
+      case 'smelter':
+        rect(cx - 14, cy - 12, 28, 24, '#4a3b33'); rect(cx - 8, cy - 22, 16, 10, '#2b201b');
+        rect(cx - 8, cy - 2, 16, 9, flick ? '#ff7a2b' : '#ff9a3b'); glow(cx, cy + 2, 18, 0.6);
         break;
-      }
-      case 'forge': {
-        ctx.fillStyle = '#596270'; ctx.beginPath(); ctx.moveTo(cx - 16, cy - 4); ctx.lineTo(cx + 12, cy - 4); ctx.lineTo(cx + 18, cy - 9); ctx.lineTo(cx + 8, cy); ctx.lineTo(cx + 4, cy); ctx.lineTo(cx + 6, cy + 10); ctx.lineTo(cx - 8, cy + 10); ctx.lineTo(cx - 6, cy); ctx.lineTo(cx - 16, cy); ctx.closePath(); ctx.fill();
-        for (let k = 0; k < 5; k++) { const a = clock * 3 + k * 1.3; const p = (a % 1); ctx.fillStyle = `rgba(255,${180 + k * 10},60,${1 - p})`; ctx.fillRect(cx + Math.cos(k * 2) * p * 14, cy - 6 - p * 14, 2, 2); }
+      case 'forge':
+        rect(cx - 14, cy - 2, 26, 5, '#596270'); rect(cx + 8, cy - 6, 8, 4, '#596270'); rect(cx - 6, cy + 3, 10, 8, '#4a515d');
+        for (let k = 0; k < 4; k++) { const p = (clock * 2 + k * 0.25) % 1; rect(cx + Math.cos(k * 2) * p * 14, cy - 6 - p * 16, 2, 2, `rgba(255,${180 + k * 15},60,${1 - p})`); }
+        if (meta.dwarves.some((d) => d.role === 'smith')) drawDwarf(cx - 16, cy - 2, 1.4, '#5d4037', '#3b2a1e', clock * 6, true);
         break;
-      }
-      case 'brewery': {
-        for (const dx of [-11, 11]) {
-          ctx.fillStyle = '#8b5a2b'; ctx.beginPath(); ctx.ellipse(cx + dx, cy + 2, 9, 11, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#3b2a1e'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx + dx - 9, cy - 3); ctx.lineTo(cx + dx + 9, cy - 3); ctx.moveTo(cx + dx - 9, cy + 7); ctx.lineTo(cx + dx + 9, cy + 7); ctx.stroke();
-        }
-        ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(cx, cy - 12 - Math.abs(Math.sin(clock * 2)) * 3, 2, 0, Math.PI * 2); ctx.fill();
+      case 'brewery':
+        for (const dx of [-11, 11]) { rect(cx + dx - 8, cy - 9, 16, 20, '#8b5a2b'); rect(cx + dx - 8, cy - 4, 16, 2, '#3b2a1e'); rect(cx + dx - 8, cy + 5, 16, 2, '#3b2a1e'); rect(cx + dx - 1, cy, 2, 2, '#c9a227'); }
+        break;
+      case 'tavern': {
+        rect(cx - 20, cy + 2, 40, 6, '#7a5536'); rect(cx - 20, cy + 8, 40, 4, '#5c3f27');
+        for (const dx of [-14, -4, 8]) { rect(cx + dx, cy - 3, 4, 5, '#ffd34d'); rect(cx + dx, cy - 4, 4, 2, '#fff6dc'); }
+        glow(cx, cy - 10, 20, 0.35);
+        const ent = meta.dwarves.filter((d) => d.role === 'musician' || d.role === 'poet');
+        if (ent.length) { const d = ent[0]; drawDwarf(cx + 16, cy - 8, 1.3, d.hood, d.beard, clock * 3); rect(cx + 19, cy - 9, 5, 4, '#c9a227'); if (Math.sin(clock * 4) > 0) rect(cx + 22, cy - 18, 2, 3, '#fff'); }
         break;
       }
       case 'storeroom': {
-        const box = (bx, by, s) => { ctx.fillStyle = '#a0703c'; ctx.fillRect(bx, by, s, s); ctx.strokeStyle = '#5c3f27'; ctx.lineWidth = 1.2; ctx.strokeRect(bx, by, s, s); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + s, by + s); ctx.stroke(); };
+        const box = (bx, by, s0) => { rect(bx, by, s0, s0, '#a0703c'); rect(bx, by, s0, 2, '#c08a4c'); rect(bx + s0 / 2 - 1, by, 2, s0, '#5c3f27'); };
         box(cx - 18, cy - 2, 14); box(cx - 3, cy - 2, 14); box(cx - 11, cy - 16, 14);
-        ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(cx + 15, cy + 8, 4, 0, Math.PI * 2); ctx.fill();
+        rect(cx + 13, cy + 5, 7, 7, '#ffd34d'); rect(cx + 14, cy + 4, 5, 1, '#fff3b0');
         break;
       }
-      case 'halls': {
-        ctx.fillStyle = '#6b4a2b'; ctx.fillRect(cx - 18, cy + 2, 16, 8); ctx.fillRect(cx + 2, cy + 2, 16, 8);
-        ctx.fillStyle = '#c0392b'; ctx.fillRect(cx - 17, cy - 1, 14, 4); ctx.fillStyle = '#2e86de'; ctx.fillRect(cx + 3, cy - 1, 14, 4);
-        const g = ctx.createRadialGradient(cx, cy - 12, 1, cx, cy - 12, 10);
-        g.addColorStop(0, `rgba(255,200,90,${flick})`); g.addColorStop(1, 'rgba(255,120,30,0)');
-        ctx.fillStyle = g; ctx.fillRect(cx - 12, cy - 24, 24, 22);
+      case 'halls':
+        rect(cx - 18, cy + 2, 16, 8, '#6b4a2b'); rect(cx + 2, cy + 2, 16, 8, '#6b4a2b');
+        rect(cx - 17, cy - 1, 14, 4, '#c0392b'); rect(cx + 3, cy - 1, 14, 4, '#2e86de');
+        rect(cx - 5, cy - 18, 10, 8, '#3b3f4a'); torchFlame(cx, cy - 18);
+        break;
+      case 'guard':
+        rect(cx - 10, cy - 14, 20, 22, '#b8c4d6'); rect(cx - 8, cy + 8, 16, 3, '#b8c4d6'); rect(cx - 5, cy + 11, 10, 3, '#b8c4d6');
+        rect(cx - 2, cy - 12, 4, 22, '#c0392b'); rect(cx - 8, cy - 4, 16, 4, '#c0392b');
+        break;
+      case 'jail': {
+        rect(cx - 20, cy - 14, 40, 26, '#1c1614');
+        const pr = D.prisonerCount(meta);
+        for (let k = 0; k < Math.min(4, pr); k++) { const px = cx - 14 + k * 9; rect(px, cy - 2, 6, 8, '#6abf4b'); rect(px + 1, cy - 7, 4, 5, '#7fd35a'); rect(px + 1, cy - 6, 1, 1, '#ff3b3b'); rect(px + 3, cy - 6, 1, 1, '#ff3b3b'); }
+        for (let k = -18; k <= 18; k += 6) rect(cx + k, cy - 14, 2, 26, '#8a8f9c');
+        rect(cx - 20, cy - 14, 40, 2, '#8a8f9c'); rect(cx - 20, cy + 10, 40, 2, '#8a8f9c');
         break;
       }
-      case 'guard': {
-        ctx.fillStyle = '#b8c4d6'; ctx.beginPath(); ctx.moveTo(cx, cy - 16); ctx.lineTo(cx + 12, cy - 10); ctx.lineTo(cx + 10, cy + 6); ctx.lineTo(cx, cy + 14); ctx.lineTo(cx - 10, cy + 6); ctx.lineTo(cx - 12, cy - 10); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#c0392b'; ctx.fillRect(cx - 2, cy - 12, 4, 22); ctx.fillRect(cx - 9, cy - 4, 18, 4);
+      case 'workshop': {
+        rect(cx - 18, cy + 2, 36, 5, '#8b6b4a'); rect(cx - 16, cy + 7, 3, 6, '#5c3f27'); rect(cx + 13, cy + 7, 3, 6, '#5c3f27');
+        const id0 = D.slotGood(meta, 0, D.rates(meta));
+        const col = id0 ? D.LAYERS[D.GOOD[id0].metal].color : '#c9d1db';
+        rect(cx - 6, cy - 3, 12, 5, col); rect(cx - 4, cy - 5, 8, 2, shade(col, 0.3));
+        const art = meta.dwarves.find((d) => d.role === 'artisan');
+        if (art) drawDwarf(cx + 14, cy - 6, 1.3, art.hood, art.beard, clock * 6, true, true);
+        if (Math.sin(clock * 6) > 0.6) { rect(cx - 2, cy - 10, 2, 2, '#fff6c4'); rect(cx + 3, cy - 12, 2, 2, '#ffd34d'); }
+        break;
+      }
+      case 'depot': {
+        rect(cx - 20, cy + 4, 12, 10, '#a0703c'); rect(cx - 6, cy + 6, 10, 8, '#a0703c'); rect(cx - 18, cy - 6, 9, 10, '#8b5a2b');
+        D.PEOPLES.forEach((P, k) => { if (D.peopleUnlocked(meta, P.id)) { rect(cx + 8 + k * 5, cy - 16, 1, 22, '#5c3f27'); rect(cx + 9 + k * 5, cy - 16, 4, 3, P.color); } });
+        break;
+      }
+      case 'library':
+        for (let r2 = 0; r2 < 3; r2++) {
+          rect(cx - 20, cy - 14 + r2 * 9, 40, 2, '#5c3f27');
+          for (let k = 0; k < 9; k++) rect(cx - 19 + k * 4.2, cy - 21 + r2 * 9, 3, 7, ['#c0392b', '#2e86de', '#27ae60', '#f39c12', '#8e44ad'][(k + r2 * 2) % 5]);
+        }
+        break;
+      case 'museum': {
+        const shown = D.displayed(meta);
+        const n = Math.max(3, Math.min(5, shown.length));
+        for (let k = 0; k < n; k++) {
+          const px = cx - (n - 1) * 8 + k * 16;
+          rect(px - 4, cy + 2, 8, 10, '#b8bccb'); rect(px - 5, cy + 1, 10, 2, '#d5d8e2');
+          if (k < shown.length) { const c0 = ['#ffd34d', '#8fe3ff', '#ff6a2b', '#c69bff', '#7dffc4'][k % 5]; rect(px - 2, cy - 5, 4, 6, c0); glow(px, cy - 2, 10, 0.5, '255,230,150'); }
+        }
         break;
       }
       case 'runehall': {
-        ctx.fillStyle = '#5a6270'; ctx.fillRect(cx - 10, cy - 14, 20, 28);
-        ctx.strokeStyle = `rgba(125,255,196,${0.6 + 0.4 * Math.sin(clock * 2)})`; ctx.lineWidth = 2; ctx.shadowColor = '#7dffc4'; ctx.shadowBlur = 8;
-        ctx.beginPath(); ctx.moveTo(cx - 5, cy - 8); ctx.lineTo(cx + 5, cy - 8); ctx.moveTo(cx, cy - 8); ctx.lineTo(cx, cy + 8); ctx.moveTo(cx - 5, cy + 2); ctx.lineTo(cx + 5, cy + 8); ctx.stroke();
-        ctx.shadowBlur = 0;
+        rect(cx - 10, cy - 14, 20, 28, '#5a6270');
+        const on = 0.6 + 0.4 * Math.sin(clock * 2);
+        const c0 = `rgba(125,255,196,${on})`;
+        rect(cx - 5, cy - 9, 10, 2, c0); rect(cx - 1, cy - 9, 2, 16, c0); rect(cx - 5, cy + 1, 10, 2, c0);
+        glow(cx, cy - 2, 16, 0.3 * on, '125,255,196');
         break;
       }
     }
@@ -169,233 +338,189 @@ export function mount(view, params, ui) {
   function draw() {
     const nowp = performance.now();
     const dt = Math.min(0.1, (nowp - last) / 1000); last = nowp; clock += dt;
-    const top = scroller.scrollTop;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, VH);
-    const sx = shake ? (Math.random() - 0.5) * shake : 0;
+    const top = Math.round(scroller.scrollTop / PX) * PX;
+    labels = [];
+    ctx.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
+    ctx.clearRect(0, 0, W, VH + PX * 2);
+    const sx = shake ? Math.round((Math.random() - 0.5) * shake / PX) * PX : 0;
     shake = Math.max(0, shake - dt * 20);
     ctx.translate(sx, -top);
+    const R = D.rates(meta);
     // ----- surface: the hold is carved into the mountain; sky follows the time of day -----
     const hr = new Date().getHours() + new Date().getMinutes() / 60;
     const day = hr >= 6 && hr < 19;
-    const sky = ctx.createLinearGradient(0, 0, 0, SURFACE_H);
-    if (day) { sky.addColorStop(0, '#5aa8ff'); sky.addColorStop(1, '#ffd9a8'); } else { sky.addColorStop(0, '#0b1030'); sky.addColorStop(1, '#3a2a5c'); }
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, SURFACE_H);
-    if (!day) for (let k = 0; k < 30; k++) { ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.4 * Math.sin(clock + k)})`; ctx.fillRect((k * 97) % W, (k * 37) % (SURFACE_H * 0.5), 1.5, 1.5); }
-    ctx.fillStyle = day ? '#fff6c4' : '#e9eefc';
-    ctx.beginPath(); ctx.arc(W * 0.12, 26, day ? 12 : 9, 0, Math.PI * 2); ctx.fill();
-    // far range
-    const far = [[0, 74], [0.12, 46], [0.24, 66], [0.36, 38], [0.5, 60], [0.7, 30], [0.84, 54], [1, 40]];
-    ctx.fillStyle = day ? 'rgba(120,140,175,.55)' : 'rgba(40,44,70,.8)';
-    ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of far) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); ctx.fill();
-    // the hold's mountain
-    const M = [[0, 132], [0.1, 110], [0.2, 118], [0.33, 62], [0.45, 38], [0.55, 14], [0.66, 44], [0.74, 38], [0.86, 74], [1, 100]];
-    const mPath = () => { ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of M) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); };
-    const mg = ctx.createLinearGradient(0, 10, 0, SURFACE_H);
-    mg.addColorStop(0, day ? '#a39383' : '#4a4152'); mg.addColorStop(1, day ? '#6b5a4a' : '#3d3330');
-    ctx.fillStyle = mg; mPath(); ctx.fill();
-    ctx.save(); mPath(); ctx.clip();
-    // rock strata and shading
-    ctx.strokeStyle = 'rgba(40,25,15,.22)'; ctx.lineWidth = 2;
-    for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.moveTo(-20, 60 + k * 18); ctx.quadraticCurveTo(W * 0.5, 40 + k * 18 + (k % 2 ? 14 : -6), W + 20, 70 + k * 16); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(0,0,0,.16)';
-    ctx.beginPath(); ctx.moveTo(W * 0.55, 14); ctx.lineTo(W * 0.66, 44); ctx.lineTo(W * 0.74, 38); ctx.lineTo(W * 0.86, 74); ctx.lineTo(W, 100); ctx.lineTo(W, SURFACE_H); ctx.lineTo(W * 0.62, SURFACE_H); ctx.closePath(); ctx.fill();
-    // snow cap
-    ctx.fillStyle = day ? '#ffffff' : '#c9d3f0';
-    ctx.beginPath(); ctx.moveTo(W * 0.45, 38); ctx.lineTo(W * 0.55, 14); ctx.lineTo(W * 0.66, 44); ctx.lineTo(W * 0.62, 40); ctx.lineTo(W * 0.595, 48); ctx.lineTo(W * 0.565, 38); ctx.lineTo(W * 0.53, 46); ctx.lineTo(W * 0.5, 40); ctx.lineTo(W * 0.475, 46); ctx.closePath(); ctx.fill();
-    // the entry tunnel from the gate down into the halls, lit by lanterns
-    ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(W * 0.25, 110); ctx.lineTo(W * 0.56, 110); ctx.lineTo(W * 0.62, SURFACE_H + 4); ctx.stroke();
-    ctx.lineCap = 'butt';
-    for (const lx of [0.4, 0.5]) { const gl = ctx.createRadialGradient(W * lx, 110, 1, W * lx, 110, 14); gl.addColorStop(0, `rgba(255,200,110,${0.75 + 0.2 * Math.sin(clock * 8 + lx * 9)})`); gl.addColorStop(1, 'rgba(255,150,50,0)'); ctx.fillStyle = gl; ctx.fillRect(W * lx - 14, 96, 28, 28); }
-    // forge vents near the summit
-    ctx.fillStyle = '#1a1210'; ctx.fillRect(W * 0.7 - 3, 44, 6, 10);
-    ctx.restore();
-    // smoke from the vents
-    for (let k = 0; k < 5; k++) {
-      const p = ((clock * 0.18 + k / 5) % 1);
-      ctx.fillStyle = `rgba(${day ? '230,230,235' : '150,150,170'},${0.5 * (1 - p)})`;
-      ctx.beginPath(); ctx.arc(W * 0.7 + Math.sin(p * 6 + k) * 6 + p * 18, 44 - p * 40, 3 + p * 8, 0, Math.PI * 2); ctx.fill();
+    if (top < SURFACE_H) {
+      const sky = ctx.createLinearGradient(0, 0, 0, SURFACE_H);
+      if (day) { sky.addColorStop(0, '#4aa0ff'); sky.addColorStop(1, '#ffd9a8'); } else { sky.addColorStop(0, '#0b1030'); sky.addColorStop(1, '#3a2a5c'); }
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, SURFACE_H);
+      if (!day) for (let k = 0; k < 30; k++) if (Math.sin(clock + k) > -0.3) rect((k * 97) % W, (k * 37) % (SURFACE_H * 0.5), 3, 3, '#fff');
+      rect(W * 0.08, 16, 18, 18, day ? '#fff6c4' : '#e9eefc'); rect(W * 0.08 - 3, 19, 24, 12, day ? '#fff6c4' : '#e9eefc');
+      // clouds
+      if (day) for (let k = 0; k < 3; k++) { const cx0 = ((clock * 4 + k * 140) % (W + 80)) - 40; rect(cx0, 30 + k * 12, 30, 6, 'rgba(255,255,255,.85)'); rect(cx0 + 6, 25 + k * 12, 16, 6, 'rgba(255,255,255,.85)'); }
+      const far = [[0, 74], [0.12, 46], [0.24, 66], [0.36, 38], [0.5, 60], [0.7, 30], [0.84, 54], [1, 40]];
+      ctx.fillStyle = day ? '#8a9ac0' : '#2a2d48';
+      ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of far) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); ctx.fill();
+      const M = [[0, 134], [0.08, 118], [0.18, 122], [0.33, 64], [0.45, 40], [0.55, 12], [0.66, 46], [0.74, 38], [0.86, 76], [1, 100]];
+      const mPath = () => { ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of M) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); };
+      ctx.fillStyle = day ? '#9c8a78' : '#4a4152'; mPath(); ctx.fill();
+      ctx.save(); mPath(); ctx.clip();
+      // stylised rock bands
+      for (let k = 0; k < 8; k++) rect(0, 40 + k * 14, W, 6, k % 2 ? (day ? '#8d7b69' : '#433a4a') : (day ? '#a8957f' : '#51475a'));
+      ctx.fillStyle = 'rgba(0,0,0,.18)';
+      ctx.beginPath(); ctx.moveTo(W * 0.55, 12); ctx.lineTo(W * 0.66, 46); ctx.lineTo(W * 0.74, 38); ctx.lineTo(W * 0.86, 76); ctx.lineTo(W, 100); ctx.lineTo(W, SURFACE_H); ctx.lineTo(W * 0.62, SURFACE_H); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = day ? '#ffffff' : '#c9d3f0';
+      ctx.beginPath(); ctx.moveTo(W * 0.45, 40); ctx.lineTo(W * 0.55, 12); ctx.lineTo(W * 0.66, 46); ctx.lineTo(W * 0.62, 40); ctx.lineTo(W * 0.595, 50); ctx.lineTo(W * 0.565, 38); ctx.lineTo(W * 0.53, 48); ctx.lineTo(W * 0.5, 40); ctx.lineTo(W * 0.475, 48); ctx.closePath(); ctx.fill();
+      // entry passage into the halls
+      rect(GATE_X(), GATE_B - 14, W * 0.26, 12, '#1a1210');
+      rect(W * 0.76, GATE_B - 14, 12, SURFACE_H - GATE_B + 16, '#1a1210');
+      for (const lx of [0.64, 0.72]) torchFlame(W * lx, GATE_B - 6);
+      rect(W * 0.7 - 3, 46, 6, 10, '#1a1210');
+      ctx.restore();
+      for (let k = 0; k < 5; k++) { const p = ((clock * 0.18 + k / 5) % 1); const s0 = 3 + p * 8; rect(W * 0.7 + Math.sin(p * 6 + k) * 6 + p * 18 - s0 / 2, 46 - p * 40 - s0 / 2, s0, s0, `rgba(${day ? '230,230,235' : '150,150,170'},${0.55 * (1 - p)})`); }
+      // ledge, path and pines
+      ctx.fillStyle = day ? '#8c7a66' : '#3f3634'; ctx.beginPath(); ctx.moveTo(W * 0.06, GATE_B); ctx.lineTo(W * 0.74, GATE_B); ctx.lineTo(W * 0.74, GATE_B + 6); ctx.lineTo(W * 0.08, GATE_B + 6); ctx.closePath(); ctx.fill();
+      for (let k = 0; k < 6; k++) rect(W * (0.0 + k * 0.012), GATE_B + 18 - k * 3, 6, 2, day ? '#c9a77a' : '#6e5a44');
+      const pine = (x, y, s0) => { const c = day ? '#2f6b45' : '#1d3b2b'; for (let k = 0; k < 4; k++) rect(x - (k + 1) * 2 * s0, y - 16 * s0 + k * 4 * s0, (k + 1) * 4 * s0, 4 * s0, c); rect(x - 1, y, 2, 3 * s0, '#5c3f27'); };
+      pine(W * 0.9, 116, 0.9); pine(W * 0.95, 120, 1.1); pine(W * 0.84, 106, 0.7);
+      drawGate(meta.rooms.gatehouse);
+      // caravans at the foot of the mountain
+      const here = D.PEOPLES.filter((P) => { const c = meta.caravans && meta.caravans[P.id]; return c && c.last && D.now() - c.last.at < 6 * 3600000; });
+      here.forEach((P, k) => {
+        let x = 8 + k * 34;
+        if (arriving && arriving.pid === P.id) x = Math.min(x, -40 + arriving.t * 40);
+        wagon(x + 10, SURFACE_H - 4, P.color, P.color);
+      });
+      if (meta.rooms.gatehouse) drawDwarf(GATE_X() - (meta.rooms.gatehouse >= 3 ? 84 : 64), GATE_B - 8, 1.6, '#c0392b', '#8e5a2b', clock * 2, false);
     }
-    // path up the slope to a ledge, with pines at the foot
-    ctx.strokeStyle = day ? '#c9a77a' : '#6e5a44'; ctx.lineWidth = 3; ctx.setLineDash([5, 3]);
-    ctx.beginPath(); ctx.moveTo(0, 136); ctx.lineTo(W * 0.07, 126); ctx.lineTo(W * 0.03, 120); ctx.lineTo(W * 0.12, 118); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = day ? '#8c7a66' : '#3f3634';
-    ctx.beginPath(); ctx.moveTo(W * 0.1, 118); ctx.lineTo(W * 0.31, 118); ctx.lineTo(W * 0.31, 124); ctx.lineTo(W * 0.12, 124); ctx.closePath(); ctx.fill();
-    const pine = (x, y, s) => { ctx.fillStyle = day ? '#2f6b45' : '#1d3b2b'; ctx.beginPath(); ctx.moveTo(x, y - 16 * s); ctx.lineTo(x + 7 * s, y); ctx.lineTo(x - 7 * s, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#5c3f27'; ctx.fillRect(x - 1, y, 2, 3 * s); };
-    pine(W * 0.05, 140, 1); pine(W * 0.11, 142, 0.8); pine(W * 0.9, 112, 0.9); pine(W * 0.95, 116, 1.1); pine(W * 0.84, 104, 0.7);
-    // the great gate, carved into the mountain face
-    const gx = W * 0.25, gb = 118;
-    ctx.fillStyle = '#7b7f8f'; ctx.fillRect(gx - 22, gb - 40, 44, 40);
-    ctx.fillStyle = '#6a6e7d'; for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 4; c2++) if ((r2 + c2) % 2) ctx.fillRect(gx - 22 + c2 * 11, gb - 40 + r2 * 10, 11, 10);
-    ctx.fillStyle = '#8f93a3'; ctx.beginPath(); ctx.moveTo(gx - 26, gb - 40); ctx.lineTo(gx, gb - 52); ctx.lineTo(gx + 26, gb - 40); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.moveTo(gx - 12, gb); ctx.lineTo(gx - 12, gb - 18); ctx.arc(gx, gb - 18, 12, Math.PI, 0); ctx.lineTo(gx + 12, gb); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(gx, gb - 18, 14, Math.PI, 0); ctx.stroke();
-    const tg = (tx) => { const g2 = ctx.createRadialGradient(tx, gb - 22, 1, tx, gb - 22, 11); g2.addColorStop(0, `rgba(255,210,100,${0.8 + 0.2 * Math.sin(clock * 11 + tx)})`); g2.addColorStop(1, 'rgba(255,120,30,0)'); ctx.fillStyle = g2; ctx.fillRect(tx - 11, gb - 33, 22, 22); };
-    tg(gx - 17); tg(gx + 17);
-    ctx.fillStyle = '#5c3f27'; ctx.fillRect(gx - 1, gb - 72, 2, 22);
-    ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(gx + 1, gb - 72); ctx.lineTo(gx + 15 + Math.sin(clock * 4) * 2, gb - 67); ctx.lineTo(gx + 1, gb - 62); ctx.fill();
-    // a guard on the ledge
-    drawDwarf(gx - 34, gb - 8, 1.1, '#c0392b', '#8e5a2b', clock * 2, false);
-    // ----- upper hold (rooms) -----
-    const rock = ctx.createLinearGradient(0, SURFACE_H, 0, SURFACE_H + ROOMS_H);
-    rock.addColorStop(0, day ? '#6b5a4a' : '#3d3330'); rock.addColorStop(1, '#55463a');
-    ctx.fillStyle = rock; ctx.fillRect(0, SURFACE_H, W, ROOMS_H);
-    ROOM_ORDER.forEach((id, k) => {
-      const r = roomRect(k);
-      const locked = !D.roomUnlocked(meta, id);
-      ctx.fillStyle = locked ? '#3a3029' : '#2a1f19';
-      roundRect(r.x, r.y, r.w, r.h, 10); ctx.fill();
-      if (!locked) {
-        const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-        g.addColorStop(0, 'rgba(255,190,110,.18)'); g.addColorStop(1, 'rgba(255,190,110,0)');
-        ctx.fillStyle = g; roundRect(r.x, r.y, r.w, r.h, 10); ctx.fill();
+    // ----- Great Hall -----
+    if (top < SURFACE_H + GREAT_H && top + VH > SURFACE_H) drawGreatHall(SURFACE_H);
+    // ----- rooms -----
+    if (top < ROOMS_TOP + ROOMS_H && top + VH > ROOMS_TOP) {
+      const rock = ctx.createLinearGradient(0, ROOMS_TOP, 0, ROOMS_TOP + ROOMS_H);
+      rock.addColorStop(0, '#6b5a4a'); rock.addColorStop(1, '#55463a');
+      ctx.fillStyle = rock; ctx.fillRect(0, ROOMS_TOP, W, ROOMS_H);
+      for (let k = 0; k < 40; k++) rect((k * 73) % W, ROOMS_TOP + (k * 41) % ROOMS_H, 6, 3, 'rgba(0,0,0,.12)');
+      for (const r of roomRects()) {
+        const locked = !D.roomUnlocked(meta, r.id);
+        rect(r.x, r.y, r.w, r.h, locked ? '#3a3029' : '#2a1f19');
+        rect(r.x, r.y, r.w, 3, locked ? '#4a3d33' : '#5a4636');
+        if (!locked) { rect(r.x + 2, r.y + 3, r.w - 4, r.h * 0.4, 'rgba(255,190,110,.08)'); }
+        drawRoomArt(r.id, r.x, r.y, r.w, r.h - 16, meta.rooms[r.id], locked);
+        label(D.ROOM[r.id].name, r.x + r.w / 2, r.y + r.h - 17, '700 10.5px system-ui, sans-serif', locked ? 'rgba(255,255,255,.4)' : '#f5e6c8', 'center');
+        if (!locked) label(meta.rooms[r.id] ? `Lv ${meta.rooms[r.id]}` : 'Build', r.x + r.w / 2, r.y + r.h - 5, '800 10px system-ui, sans-serif', '#ffd34d', 'center');
       }
-      drawRoomArt(id, r.x, r.y, r.w, r.h - 16, meta.rooms[id], locked);
-      ctx.fillStyle = locked ? 'rgba(255,255,255,.35)' : '#f5e6c8'; ctx.font = '700 10.5px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(D.ROOM[id].name, r.x + r.w / 2, r.y + r.h - 16);
-      if (!locked) { ctx.fillStyle = '#ffd34d'; ctx.font = '800 10px system-ui, sans-serif'; ctx.fillText(meta.rooms[id] ? `Lv ${meta.rooms[id]}` : 'Build', r.x + r.w / 2, r.y + r.h - 5); }
-    });
+    }
     // ----- layers -----
-    const R = D.rates(meta);
     const miners = meta.dwarves.filter((d) => d.role === 'miner');
     for (let i = 0; i <= meta.depth + 1; i++) {
       const y = yLayer(i);
       if (y > top + VH + 10 || y + LAYER_H < top - 10) continue;
       const L = D.layer(i);
       const open = i < meta.depth;
-      const g = ctx.createLinearGradient(0, y, 0, y + LAYER_H);
-      g.addColorStop(0, L.rock[0]); g.addColorStop(1, L.rock[1]);
-      ctx.fillStyle = g; ctx.fillRect(0, y, W, LAYER_H);
-      // rock texture
       const vs = veins(i);
-      for (const v of vs) { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(v.x * W, y + v.y * LAYER_H, v.s * 2, v.s); }
+      rect(0, y, W, LAYER_H, L.rock[0]);
+      rect(0, y + LAYER_H * 0.55, W, LAYER_H * 0.45, L.rock[1]);
+      for (const v of vs) rect(v.x * W, y + v.y * LAYER_H, v.s * 3, v.s * 1.5, 'rgba(0,0,0,.18)');
       if (!open) {
-        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, y, W, LAYER_H);
-        ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '700 13px system-ui, sans-serif';
+        rect(0, y, W, LAYER_H, 'rgba(0,0,0,.55)');
         if (i === meta.depth) {
           if (meta.dig) {
             const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
-            ctx.fillText(`Digging toward ${L.name}`, W / 2, y + 34);
-            ctx.fillStyle = 'rgba(255,255,255,.15)'; roundRect(W * 0.2, y + 48, W * 0.6, 10, 5); ctx.fill();
-            ctx.fillStyle = L.color; roundRect(W * 0.2, y + 48, W * 0.6 * p, 10, 5); ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '600 11.5px system-ui, sans-serif';
-            ctx.fillText(D.fmtDur((meta.dig.endAt - D.now()) / 1000) + ' left', W / 2, y + 76);
-            // the tunnel nose and a digging dwarf
+            label(`Digging toward ${L.name}`, W / 2, y + 34, '700 13px system-ui, sans-serif', 'rgba(255,255,255,.85)', 'center');
+            rect(W * 0.2, y + 48, W * 0.6, 9, 'rgba(255,255,255,.15)');
+            rect(W * 0.2, y + 48, W * 0.6 * p, 9, L.color);
+            label(D.fmtDur((meta.dig.endAt - D.now()) / 1000) + ' left', W / 2, y + 76, '600 11.5px system-ui, sans-serif', 'rgba(255,255,255,.75)', 'center');
             const tx = 30 + p * (W - 60);
-            ctx.fillStyle = '#1b1412'; ctx.fillRect(0, y - 2, tx, 6);
-            drawDwarf(tx, y + 14, 1.3, '#d35400', '#8e5a2b', clock * 8, true);
+            rect(0, y - 3, tx, 7, '#1b1412');
+            drawDwarf(tx, y + 16, 1.8, '#d35400', '#8e5a2b', clock * 8, true);
           } else {
-            ctx.fillText(`${L.name} lies below`, W / 2, y + 40);
-            ctx.font = '600 11.5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.6)';
-            ctx.fillText('Start a dig in the Hold tab', W / 2, y + 60);
+            label(`${L.name} lies below`, W / 2, y + 40, '700 13px system-ui, sans-serif', 'rgba(255,255,255,.8)', 'center');
+            label('Start a dig in the Hold tab', W / 2, y + 60, '600 11.5px system-ui, sans-serif', 'rgba(255,255,255,.6)', 'center');
           }
-        } else { ctx.fillText('?', W / 2, y + 56); }
+        } else label('?', W / 2, y + 56, '700 16px system-ui, sans-serif', 'rgba(255,255,255,.5)', 'center');
         continue;
       }
-      // tunnel
       const ty = y + 30, th = 50;
-      ctx.fillStyle = 'rgba(15,10,8,.75)'; roundRect(10, ty, W - 20, th, 16); ctx.fill();
-      // glittering ore in the walls
-      for (const v of vs) {
-        const tw = 0.55 + 0.45 * Math.sin(clock * 2.2 + v.ph);
-        ctx.fillStyle = L.color; ctx.globalAlpha = tw;
-        ctx.beginPath(); ctx.arc(v.x * W, y + 6 + v.y * 20 + (v.y > 0.5 ? th + 18 : 0), v.s * 0.7, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      // hanging lanterns
-      for (let k = 1; k <= 3; k++) {
-        const lx = (W * k) / 4, ly = ty + 10;
-        const gl = ctx.createRadialGradient(lx, ly, 1, lx, ly, 34);
-        gl.addColorStop(0, `rgba(255,200,110,${0.32 + 0.06 * Math.sin(clock * 7 + k * 2 + i)})`); gl.addColorStop(1, 'rgba(255,160,60,0)');
-        ctx.fillStyle = gl; ctx.fillRect(lx - 34, ty, 68, th);
-        ctx.strokeStyle = '#3b2a1e'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(lx, ty); ctx.lineTo(lx, ly - 3); ctx.stroke();
-        ctx.fillStyle = '#ffd27a'; ctx.fillRect(lx - 2.5, ly - 3, 5, 6);
-      }
-      // rails + cart
-      ctx.strokeStyle = '#8b6b4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(16, ty + th - 6); ctx.lineTo(W - 16, ty + th - 6); ctx.stroke();
+      rect(10, ty, W - 20, th, 'rgba(15,10,8,.8)');
+      rect(10, ty, W - 20, 3, 'rgba(0,0,0,.4)');
+      for (const v of vs) if (Math.sin(clock * 2.2 + v.ph) > -0.2) rect(v.x * W, y + 4 + v.y * 20 + (v.y > 0.5 ? th + 20 : 0), 3 + v.s * 0.6, 3 + v.s * 0.6, L.color);
+      for (let k = 1; k <= 3; k++) { const lx = (W * k) / 4; rect(lx, ty, 1, 7, '#3b2a1e'); rect(lx - 2, ty + 7, 5, 5, '#ffd27a'); glow(lx, ty + 10, 30, 0.28); }
+      rect(16, ty + th - 6, W - 32, 2, '#8b6b4a');
       const cartX = 24 + ((clock * (18 + i * 2) + i * 70) % (W - 60));
-      ctx.fillStyle = '#5a6270'; ctx.fillRect(cartX, ty + th - 18, 22, 10);
-      ctx.fillStyle = L.color; ctx.beginPath(); ctx.arc(cartX + 7, ty + th - 18, 4, Math.PI, 0); ctx.arc(cartX + 15, ty + th - 18, 4, Math.PI, 0); ctx.fill();
-      ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(cartX + 5, ty + th - 6, 2.5, 0, Math.PI * 2); ctx.arc(cartX + 17, ty + th - 6, 2.5, 0, Math.PI * 2); ctx.fill();
-      // miners: spread the clan's miners over the open shafts (at least one each)
+      rect(cartX, ty + th - 18, 22, 10, '#5a6270'); rect(cartX + 3, ty + th - 22, 16, 4, L.color);
+      rect(cartX + 3, ty + th - 8, 4, 4, '#222'); rect(cartX + 15, ty + th - 8, 4, 4, '#222');
       const here = miners.filter((_, k) => k % meta.depth === i);
       const crew = here.length ? here : [{ hood: '#7f8c8d', beard: '#5d4037', id: i }];
-      crew.slice(0, 5).forEach((d, k) => {
-        const x = W - 40 - k * 34;
-        drawDwarf(x, ty + th - 18, 1.35, d.hood, d.beard, clock * 6 + k + d.id, true, false);
-      });
-      // labels
-      ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = '800 12px system-ui, sans-serif';
-      ctx.fillText(L.name, 12, y + 18);
-      ctx.fillStyle = L.color; ctx.font = '700 11px system-ui, sans-serif';
-      ctx.fillText(`${L.metal} · Lv ${meta.shafts[i]} · ${f(R.ore[i] * D.layerValue(i) * R.goldMult)}/s`, 12 + ctx.measureText(L.name).width * 1.1 + 8, y + 18);
-      // glittering vein bonus
+      crew.slice(0, 4).forEach((d, k) => drawDwarf(W - 40 - k * 36, ty + th - 22, 2, d.hood, d.beard, clock * 6 + k + d.id, true));
+      label(L.name, 12, y + 18, '800 12px system-ui, sans-serif', '#fff');
+      label(`${L.metal} · Lv ${meta.shafts[i]} · ${f(R.ore[i] * D.layerValue(i) * R.goldMult)}/s`, 12, y + 18, '700 11px system-ui, sans-serif', L.color, 'after');
       if (vein && vein.layer === i) {
         const vx = vein.x * W, vy = ty + th / 2;
-        const p = 0.6 + 0.4 * Math.sin(clock * 8);
-        const gg = ctx.createRadialGradient(vx, vy, 1, vx, vy, 22 * p);
-        gg.addColorStop(0, '#ffffff'); gg.addColorStop(0.3, L.color); gg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = gg; ctx.fillRect(vx - 24, vy - 24, 48, 48);
-        star(vx, vy, 9 * p, '#fff');
+        const big = Math.sin(clock * 8) > 0;
+        glow(vx, vy, 26, 0.8, '255,255,255');
+        rect(vx - (big ? 9 : 6), vy - 1, big ? 18 : 12, 3, '#fff'); rect(vx - 1, vy - (big ? 9 : 6), 3, big ? 18 : 12, '#fff');
       }
-      // raiders
       for (const fo of foes) if (fo.layer === i) drawFoe(fo, ty + th - 14);
     }
-    // left lift shaft
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(2, SURFACE_H + ROOMS_H, 6, meta.depth * LAYER_H);
-    const lift = SURFACE_H + ROOMS_H + ((Math.sin(clock * 0.6) + 1) / 2) * Math.max(0, meta.depth * LAYER_H - 14);
-    ctx.fillStyle = '#c9a227'; ctx.fillRect(1, lift, 8, 12);
-    // floating numbers
-    ctx.textAlign = 'center';
+    // the lift shaft down the left side
+    const liftTop = ROOMS_TOP + ROOMS_H;
+    rect(2, liftTop, 6, meta.depth * LAYER_H, 'rgba(0,0,0,.35)');
+    const lift = liftTop + ((Math.sin(clock * 0.6) + 1) / 2) * Math.max(0, meta.depth * LAYER_H - 14);
+    rect(1, lift, 8, 12, '#c9a227');
+
+    // ----- blit the pixel layer, then crisp text on top -----
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.imageSmoothingEnabled = false;
+    octx.clearRect(0, 0, W, VH);
+    octx.drawImage(pix, 0, 0, pix.width, pix.height, 0, 0, pix.width * PX, pix.height * PX);
+    octx.translate(sx, -top);
+    octx.textBaseline = 'alphabetic';
+    let lastEnd = 0;
+    for (const l of labels) {
+      octx.font = l.font;
+      let x = l.x;
+      if (l.align === 'after') { x = lastEnd + 8; octx.textAlign = 'left'; } else octx.textAlign = l.align;
+      if (l.stroke) { octx.lineWidth = 3; octx.strokeStyle = 'rgba(15,8,4,.8)'; octx.strokeText(l.text, x, l.y); }
+      octx.fillStyle = l.color; octx.fillText(l.text, x, l.y);
+      if (octx.textAlign === 'left') lastEnd = x + octx.measureText(l.text).width;
+    }
+    octx.textAlign = 'center';
     for (let k = floats.length - 1; k >= 0; k--) {
       const fl = floats[k]; fl.t += dt;
       if (fl.t > 1.8) { floats.splice(k, 1); continue; }
-      ctx.globalAlpha = fl.t < 1.2 ? 1 : 1 - (fl.t - 1.2) / 0.6;
-      ctx.font = '800 16px system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20,10,5,.85)';
-      ctx.strokeText(fl.text, fl.x, fl.y - fl.t * 26); ctx.fillStyle = fl.col; ctx.fillText(fl.text, fl.x, fl.y - fl.t * 26);
+      octx.globalAlpha = fl.t < 1.2 ? 1 : 1 - (fl.t - 1.2) / 0.6;
+      octx.font = '800 16px system-ui, sans-serif'; octx.lineWidth = 4; octx.strokeStyle = 'rgba(20,10,5,.85)';
+      octx.strokeText(fl.text, fl.x, fl.y - fl.t * 26); octx.fillStyle = fl.col; octx.fillText(fl.text, fl.x, fl.y - fl.t * 26);
     }
-    ctx.globalAlpha = 1;
-    // raid animation timing
+    octx.globalAlpha = 1;
     for (let k = foes.length - 1; k >= 0; k--) { foes[k].t += dt; if (foes[k].t > 4.5) foes.splice(k, 1); }
-    // vein timing
     if (vein && (vein.t += dt) > 25) vein = null;
+    if (arriving && (arriving.t += dt) > 6) arriving = null;
     raf = requestAnimationFrame(draw);
   }
-  function roundRect(x, y, w, hh, r) {
-    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + hh, r); ctx.arcTo(x + w, y + hh, x, y + hh, r); ctx.arcTo(x, y + hh, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-  }
-  function star(x, y, r, col) {
-    ctx.fillStyle = col; ctx.beginPath();
-    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, rr = k % 2 ? r * 0.35 : r; ctx[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-    ctx.closePath(); ctx.fill();
-  }
   function drawFoe(fo, y) {
-    // raiders march in from the right; guards meet them; then they flee or loot
     const p = fo.t / 4.5;
     const x = fo.win ? W - 20 - Math.min(p, 0.5) * (W * 0.5) + Math.max(0, p - 0.55) * W * 1.2 : W - 20 - p * W * 0.7;
     for (let k = 0; k < 3; k++) {
-      const fx = x + k * 16, fy = y + Math.sin(clock * 10 + k) * 1.5;
+      const fx = Math.round(x + k * 18), fy = Math.round(y + (Math.sin(clock * 10 + k) > 0 ? 1 : 0));
       if (fo.kind === 'spider' || fo.kind === 'crawler') {
-        ctx.fillStyle = fo.col; ctx.beginPath(); ctx.ellipse(fx, fy, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = fo.col; ctx.lineWidth = 1.2;
-        for (let l = -1; l <= 1; l += 2) for (let m = 0; m < 3; m++) { ctx.beginPath(); ctx.moveTo(fx + (m - 1) * 3, fy); ctx.lineTo(fx + (m - 1) * 4, fy + l * 6); ctx.stroke(); }
+        rect(fx - 6, fy - 3, 12, 6, fo.col);
+        for (let m = -1; m <= 1; m++) { rect(fx + m * 4 - 1, fy + 3, 2, 4, fo.col); rect(fx + m * 4 - 1, fy - 7, 2, 4, fo.col); }
+        rect(fx - 5, fy - 2, 1, 1, '#ff3b3b');
       } else {
-        ctx.fillStyle = fo.col; ctx.beginPath(); ctx.ellipse(fx, fy, 4.5, 6, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(fx, fy - 8, 3.4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ff3b3b'; ctx.fillRect(fx - 2, fy - 9, 1.2, 1.2); ctx.fillRect(fx + 1, fy - 9, 1.2, 1.2);
+        rect(fx - 4, fy - 5, 8, 10, fo.col); rect(fx - 3, fy - 11, 6, 6, fo.col);
+        rect(fx - 2, fy - 9, 1, 1, '#ff3b3b'); rect(fx + 1, fy - 9, 1, 1, '#ff3b3b');
+        rect(fx + 4, fy - 8, 1, 10, '#8b8f9c');
       }
     }
-    if (fo.t > 1.6 && fo.t < 2.8) { // clash
-      for (let k = 0; k < 4; k++) { ctx.fillStyle = '#fff6c4'; ctx.fillRect(x - 6 + Math.random() * 10, y - 10 + Math.random() * 10, 2, 2); }
-    }
+    if (fo.t > 1.6 && fo.t < 2.8) for (let k = 0; k < 4; k++) rect(x - 6 + Math.random() * 10, y - 10 + Math.random() * 10, 2, 2, '#fff6c4');
   }
   raf = requestAnimationFrame(draw);
 
   // ----- taps on the scene -----
   canvas.addEventListener('click', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left, y = e.clientY - rect.top + scroller.scrollTop;
+    const rect0 = canvas.getBoundingClientRect();
+    const x = e.clientX - rect0.left, y = e.clientY - rect0.top + scroller.scrollTop;
     if (vein) {
       const ty = yLayer(vein.layer) + 55;
       if (Math.hypot(x - vein.x * W, y - ty) < 34) {
@@ -405,13 +530,19 @@ export function mount(view, params, ui) {
         haptic(20); vein = null; save(); refresh(); return;
       }
     }
-    if (y >= SURFACE_H && y < SURFACE_H + ROOMS_H) {
-      ROOM_ORDER.forEach((id, k) => { const r = roomRect(k); if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) showRoom(id); });
+    if (y < SURFACE_H) {
+      if (Math.abs(x - GATE_X()) < 70 && y > 20) return showRoom('gatehouse');
+      if (x < W * 0.4 && y > SURFACE_H - 30) { setTab('trade'); return; }
       return;
     }
-    const i = Math.floor((y - SURFACE_H - ROOMS_H) / LAYER_H);
+    if (y < ROOMS_TOP) return showRoom('greathall');
+    if (y < ROOMS_TOP + ROOMS_H) {
+      for (const r of roomRects()) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) showRoom(r.id);
+      return;
+    }
+    const i = Math.floor((y - ROOMS_TOP - ROOMS_H) / LAYER_H);
     if (i >= 0 && i < meta.depth) showShaft(i);
-    else if (i === meta.depth) { tab = 'hold'; drawTabs(); renderBody(); }
+    else if (i === meta.depth) setTab('hold');
   });
 
   // ----- resource bar -----
@@ -434,9 +565,10 @@ export function mount(view, params, ui) {
   collectBtn.hidden = !meta.pending;
 
   // ----- panel -----
-  let tab = store.get('dv:tab', 'hold');
+  let tab = { dwarves: 'clan', runes: 'lore', relics: 'treasures' }[store.get('dv:tab', 'hold')] || store.get('dv:tab', 'hold');
   let qty = 1;
-  const TABS = [['hold', 'Hold'], ['dwarves', 'Dwarves'], ['runes', 'Runes'], ['relics', 'Relics'], ['ledger', 'Ledger']];
+  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
+  function setTab(id) { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); }
   function drawTabs() {
     tabsEl.replaceChildren(...TABS.map(([id, l]) => h('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); } }, l)));
   }
@@ -446,9 +578,11 @@ export function mount(view, params, ui) {
   function renderBody() {
     const scrollY = body.scrollTop;
     if (tab === 'hold') body.replaceChildren(holdTab());
-    else if (tab === 'dwarves') body.replaceChildren(dwarvesTab());
-    else if (tab === 'runes') body.replaceChildren(runesTab());
-    else if (tab === 'relics') body.replaceChildren(relicsTab());
+    else if (tab === 'clan') body.replaceChildren(dwarvesTab());
+    else if (tab === 'craft') body.replaceChildren(craftTab());
+    else if (tab === 'trade') body.replaceChildren(tradeTab());
+    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab()));
+    else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
     else body.replaceChildren(ledgerTab());
     body.scrollTop = scrollY;
   }
@@ -458,6 +592,7 @@ export function mount(view, params, ui) {
     const out = [h('div', { class: 'dv-stats' },
       stat('Gold', `${f(r.gold)}/s`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1.2 ? 'warn' : ''),
       stat('Defense', safe, safe === 'At risk' ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
+    if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
     // dig
     if (meta.dig) {
       const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
@@ -489,9 +624,10 @@ export function mount(view, params, ui) {
     for (const room of D.ROOMS) {
       const c = D.canUpgradeRoom(meta, room.id);
       const unlocked = D.roomUnlocked(meta, room.id);
-      out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') },
-        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, `Lv ${meta.rooms[room.id]}`), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why)),
-        unlocked ? (c.why && !c.ok && c.bc && c.bc.metal >= meta.depth ? h('small', { class: 'dv-need' }, c.why)
+      const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
+      out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
+        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why)),
+        unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok && c.bc && c.bc.metal >= meta.depth ? h('small', { class: 'dv-need' }, c.why)
           : btnBuy(f(c.gold), c.ok, () => { if (D.upgradeRoom(meta, room.id)) { haptic(10); save(); refresh(); } }, c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : null)) : null));
     }
     // new hold
@@ -506,13 +642,21 @@ export function mount(view, params, ui) {
   function roomEffect(id, r) {
     const L = meta.rooms[id];
     switch (id) {
-      case 'smelter': return L ? `Smelts ${f(r.smeltCap)} ore/s into bars (${Math.round(r.share * 100)}% of ore)` : 'Build it to start making bars';
+      case 'smelter': return L ? `Smelts ${Math.round(r.share * 100)}% of all ore into bars (${f(r.smeltCap)} ore/s), without reducing gold` : 'Build it to start making bars';
       case 'brewery': return `Ale ${f(r.aleSupply)} for ${r.aleNeed} dwarves · spirits ${Math.round(r.morale * 100)}%`;
       case 'storeroom': return `The hold keeps working ${+D.capHours(meta).toFixed(1)} h while you’re away`;
       case 'halls': return `${meta.dwarves.length} of ${D.maxDwarves(meta)} beds filled`;
       case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore`;
       case 'guard': return `Defense ${f(r.defense)} against raids of about ${f(r.threat)}`;
       case 'runehall': return L ? `Rune carving ${10 * L}% faster` : 'Build it to carve runes';
+      case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% (more with ale, musicians and poets)` : 'Build it for music, poetry and higher spirits';
+      case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works ${Math.round(D.craftSpeed(meta, r) * 100)}% of its metal’s bars` : 'Build it to craft goods for caravans';
+      case 'depot': return L ? `Each caravan buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
+      case 'jail': return L ? `${D.prisonerCount(meta)} of ${D.jailCapacity(meta)} cells full` : 'Build it to keep captured raiders';
+      case 'library': return L ? `${D.shelves(meta)} shelves · knowledge ${D.knowledge(meta)}` : 'Build it to keep the scribes’ books';
+      case 'museum': return L ? `${D.displayed(meta).length} of ${D.museumSlots(meta)} plinths filled` : 'Build it to display legendary artifacts';
+      case 'gatehouse': return `${L ? D.GRAND_STAGES.gatehouse[L - 1] : 'A rough-cut tunnel'} · defense +${30 * L}%, caravans pay +${6 * L}%${L < D.grandMax('gatehouse') ? ` · next: ${D.GRAND_STAGES.gatehouse[L]}` : ''}`;
+      case 'greathall': return `${L ? D.GRAND_STAGES.greathall[L - 1] : 'A plain hall'} · spirits and caravan prices rise${L < D.grandMax('greathall') ? ` · next: ${D.GRAND_STAGES.greathall[L]}` : ''}`;
     }
     return '';
   }
@@ -524,7 +668,8 @@ export function mount(view, params, ui) {
     const roleSel = h('select', { class: 'dv-select', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === role }, x.name)));
     const out = [h('div', { class: 'dv-card' },
       h('b', {}, `The clan · ${meta.dwarves.length}/${D.maxDwarves(meta)} beds`),
-      h('small', {}, `Miners ${r.miners.toFixed(1)} · Smiths ${r.smiths.toFixed(1)} · Guards ${r.guards.toFixed(1)} · Prospectors ${r.prospectors.toFixed(1)} (strength, counting levels)`),
+      h('small', {}, `Strength by role (counting levels): miners ${r.miners.toFixed(1)} · smiths ${r.smiths.toFixed(1)} · guards ${r.guards.toFixed(1)} · prospectors ${r.prospectors.toFixed(1)} · artisans ${r.artisans.toFixed(1)} · entertainers ${r.entertainers.toFixed(1)} · scribes ${r.scribes.toFixed(1)}`),
+      D.libraryStartLevel(meta) ? h('small', {}, `Thanks to the library, new dwarves arrive at level ${D.libraryStartLevel(meta)}.`) : null,
       h('div', { class: 'dv-row' }, roleSel, btnBuy(can ? `Hire · ${f(cost)}` : 'No beds', can && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } })),
       !can ? h('small', {}, 'Upgrade the Halls for more beds.') : null)];
     for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp)) {
@@ -588,6 +733,86 @@ export function mount(view, params, ui) {
     return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]),
       h('p', { class: 'hint' }, `Hold #${meta.holdNo} beneath ${D.MOUNTAIN[meta.mountain].name} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
   }
+  function craftTab() {
+    if (!meta.rooms.workshop) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'workshop') ? 'Build the Craft Hall (Hold tab) and assign artisans to start crafting goods for trade.' : `The Craft Hall can be built once you reach ${D.layer(1).name}.`));
+    const r = D.rates(meta);
+    const odds = D.qualityOdds(meta);
+    const keep = D.keepBars(meta);
+    const out = [h('div', { class: 'dv-card' },
+      h('b', {}, `Craft Hall · ${D.craftSlots(meta)} bench${D.craftSlots(meta) > 1 ? 'es' : ''}`),
+      h('small', {}, `Each bench works through ${Math.round(D.craftSpeed(meta, r) * 100)}% of the bars smelted from its metal (more with hall levels, artisans and high spirits). Quality: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}`),
+      h('small', {}, 'Benches on Auto craft the most valuable goods your bars can keep up with. The crafters never touch bars set aside for your next dig and room upgrades.'))];
+    const goods = D.slotGoods(meta, r);
+    for (let k = 0; k < D.craftSlots(meta); k++) {
+      const cur = meta.slots[k] || 'auto';
+      const making = goods[k];
+      const g = making ? D.GOOD[making] : null;
+      const sharing = goods.filter((x) => x && g && D.GOOD[x].metal === g.metal).length || 1;
+      const perHour = g ? D.benchRate(meta, r, g, D.craftSpeed(meta, r), sharing) * 3600 : 0;
+      const sel = h('select', { class: 'dv-select', onchange: (e) => { meta.slots[k] = e.target.value; save(); renderBody(); } },
+        h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto (best seller)'),
+        ...D.GOODS.filter((x) => D.goodUnlocked(meta, x)).map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
+      const short = g && meta.bars[g.metal] - keep[g.metal] < g.bars;
+      out.push(h('div', { class: 'dv-item', style: { '--m': g ? D.LAYERS[g.metal].color : 'transparent' } },
+        h('div', { class: 'lbl' }, h('b', {}, `Bench ${k + 1}`), h('small', {}, g ? `${g.name}: ${perHour >= 10 ? f(perHour) : perHour.toFixed(1)}/h · ${g.bars} ${D.LAYERS[g.metal].metal} bars${g.gems ? ` + ${g.gems} gems` : ''} each · worth ${f(D.goodValue(g, r.goldMult))}${short ? ' · waiting for bars' : ''}` : 'Nothing to craft yet: smelt more bars')), sel));
+    }
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Stockpile')));
+    const stock = Object.entries(meta.stock).filter(([, s0]) => s0.n > 0);
+    if (!stock.length) out.push(h('p', { class: 'hint' }, 'Nothing in store. Finished goods wait here for the next caravan.'));
+    for (const [id, s0] of stock) {
+      const g = D.GOOD[id];
+      out.push(h('div', { class: 'dv-item', style: { '--m': D.LAYERS[g.metal].color } }, h('div', { class: 'lbl' }, h('b', {}, g.name), h('small', {}, `${f(s0.n)} in store${s0.mw ? ` (${f(s0.mw)} masterwork)` : ''} · worth ${f(s0.value)} · ${g.kind}`))));
+    }
+    out.push(h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Sell masterworks to caravans', h('small', {}, 'Off keeps them in the stockpile (they still count toward your treasures).')), toggleEl(meta.sellMasterworks, (v) => { meta.sellMasterworks = v; save(); })));
+    return h('div', {}, ...out);
+  }
+  function toggleEl(value, onChange) {
+    const input = h('input', { type: 'checkbox' }); input.checked = value;
+    input.addEventListener('change', () => onChange(input.checked));
+    return h('label', { class: 'switch' }, input, h('span'));
+  }
+  function tradeTab() {
+    if (!meta.rooms.depot) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'depot') ? 'Build the Trade Depot (Hold tab) and caravans will start to visit.' : `The Trade Depot can be built once you reach ${D.layer(1).name}.`));
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, 'Trade Depot'),
+      h('small', {}, `Caravans arrive on their own, buy what they like from your stockpile and pay on the spot. Each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of every good it wants. Your gate, Great Hall and museum impress them: +${Math.round(D.impression(meta) * 100)}% on every price.`))];
+    for (const P of D.PEOPLES) {
+      const on = D.peopleUnlocked(meta, P.id);
+      const fl = D.favorLevel(meta, P.id), pts = meta.favor[P.id] || 0;
+      const nextPts = (fl + 1) ** 2, prevPts = fl ** 2;
+      const want = D.seasonWant(P.id);
+      const likes = Object.entries(P.likes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v ? '×' + v : '✗'}`).join(' · ');
+      const c = meta.caravans[P.id];
+      const next = D.nextCaravan(meta, P.id);
+      const last = c && c.last;
+      out.push(h('div', { class: 'dv-card people', style: { '--p': P.color } },
+        h('b', {}, P.name, on ? h('span', { class: 'dv-lv' }, `Favor ${fl}`) : null),
+        !on ? h('small', {}, `They will come once you reach ${D.layer(P.unlock - 1).name}.`) : h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (((pts - prevPts) / (nextPts - prevPts)) * 100).toFixed(0) + '%' } })),
+        on ? h('small', {}, `This week they crave ${want} (×1.5). Prices: ${likes}.`) : null,
+        on ? h('small', {}, P.perk) : null,
+        on ? h('small', {}, `${next ? (next <= D.now() ? 'A caravan is arriving now' : `Next caravan in about ${D.fmtDur((next - D.now()) / 1000)}`) : 'The first caravan is on its way'}${last ? ` · last time: ${last.sold ? `bought ${f(last.sold)} goods for ${f(last.gold)}` : 'bought nothing'}` : ''}`) : null));
+    }
+    return h('div', {}, ...out);
+  }
+  function libraryPart() {
+    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Hold tab) and assign scribes to write books that train your dwarves.' : `The Library can be built once you reach ${D.layer(2).name}.`));
+    const b = meta.books;
+    const total = b.reduce((a, x) => a + x, 0);
+    return h('div', { class: 'dv-card' }, h('b', {}, `Library · ${f(Math.min(total, D.shelves(meta)))} of ${D.shelves(meta)} shelves`),
+      h('small', {}, `Knowledge ${f(D.knowledge(meta))}: dwarves learn ${Math.round((D.libraryXp(meta) - 1) * 100)}% faster${D.libraryStartLevel(meta) ? `, and new dwarves arrive at level ${D.libraryStartLevel(meta)}` : ''}. The best books are kept on the shelves; masterwork and legendary books count for much more.`),
+      h('small', {}, D.BOOK_Q.map((q, k) => `${q} ${f(b[k] || 0)}`).join(' · ')),
+      h('div', { class: 'dv-bar thin' }, h('i', { style: { width: ((meta.bookProgress || 0) * 100).toFixed(0) + '%' } })),
+      h('small', {}, D.rates(meta).scribes ? 'The scribes are writing the next book.' : 'Assign scribes in the Clan tab to write books.'));
+  }
+  function museumPart() {
+    const shown = D.displayed(meta), vault = meta.artifacts.slice(D.museumSlots(meta));
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, `Museum · ${shown.length} of ${D.museumSlots(meta)} plinths`),
+      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Hold tab) to display legendary artifacts.' : `The Museum can be built once you reach ${D.layer(3).name}.`),
+      !meta.artifacts.length ? h('small', {}, 'No legendary artifacts yet. A master artisan (level 5+) at the Craft Hall may one day forge one.') : null)];
+    const art = (a, on) => h('div', { class: 'dv-item' + (on ? '' : ' locked') }, h('div', { class: 'lbl' }, h('b', {}, `${a.name} · ${a.item}`), h('small', {}, `By ${a.maker}. ${D.ART_TEXT[a.stat](a.v)}${on ? '' : ' when displayed'}.`)));
+    shown.forEach((a) => out.push(art(a, true)));
+    if (vault.length) { out.push(h('div', { class: 'dv-head' }, h('span', {}, 'In the vault'))); vault.forEach((a) => out.push(art(a, false))); }
+    return h('div', {}, ...out);
+  }
   const ago = (t) => { const s = (D.now() - t) / 1000; return s < 60 ? 'just now' : `${D.fmtDur(s)} ago`; };
 
   // ----- sheets -----
@@ -603,9 +828,9 @@ export function mount(view, params, ui) {
     const unlocked = D.roomUnlocked(meta, id);
     const close = sheet(room.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, room.desc + '.'),
-      h('div', { class: 'big-result' }, unlocked ? roomEffect(id, r) : c.why, h('b', {}, `Lv ${meta.rooms[id]}`)),
+      h('div', { class: 'big-result' }, unlocked ? roomEffect(id, r) : c.why, h('b', {}, room.grand ? `Stage ${meta.rooms[id]} of ${D.grandMax(id)}` : `Lv ${meta.rooms[id]}`)),
       unlocked ? h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { if (D.upgradeRoom(meta, id)) { haptic(10); save(); refresh(); close(); showRoom(id); } } },
-        c.why && c.bc && c.bc.metal >= meta.depth ? c.why : `Upgrade · ${costText(c.gold, c.bc)}`)) : null));
+        c.max ? 'Complete' : c.why && c.bc && c.bc.metal >= meta.depth ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc)}`)) : null));
   }
   function showAway() {
     const p = meta.pending;
@@ -621,6 +846,12 @@ export function mount(view, params, ui) {
     if (won.length) list.push(line(`Raids driven off (${[...new Set(won.map((x) => x.foe))].join(', ')})`, `${won.length}`));
     if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
     for (const id of p.relics) { const rel = D.RELICS.find((x) => x.id === id); list.push(line(`Relic found: ${rel.name}`, D.RELIC_TEXT[rel.stat](rel.v))); }
+    const crafted = Object.entries(p.crafted || {}).filter(([, n]) => n > 0);
+    if (crafted.length) list.push(line(`Crafted: ${crafted.map(([id, n]) => `${f(n)} ${D.GOOD[id].name.toLowerCase()}`).join(', ')}`, p.masterworks ? `${f(p.masterworks)} masterwork${p.masterworks > 1 ? 's' : ''}` : ''));
+    for (const a of (p.artifacts || [])) { const art = meta.artifacts.find((x) => x.id === a); if (art) list.push(line(`LEGENDARY: ${art.name}, a ${art.item.toLowerCase()} by ${art.maker}`, D.ART_TEXT[art.stat](art.v))); }
+    for (const c of (p.caravans || [])) list.push(line(`${D.PEOPLE[c.pid].short} caravan${c.sold ? ` bought ${f(c.sold)} goods` : ' bought nothing'}${c.joined ? ` · ${c.joined} joined the clan` : ''}`, c.sold ? `+${f(c.gold)}${c.gems ? ` · ${c.gems} gems` : ''}` : '—'));
+    const books = (p.books || []).reduce((a, b) => a + b, 0);
+    if (books > 0) list.push(line('Books written by the scribes', f(books)));
     for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
     if (p.levels.length > 6) list.push(line(`and ${p.levels.length - 6} more dwarves`, 'levelled up'));
     for (const n of digNews) list.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : line(`Broke through into ${D.layer(n.layer).name}`, n.relic ? `+ ${n.relic.name}` : '🎉'));
@@ -665,6 +896,12 @@ export function mount(view, params, ui) {
       h('p', {}, h('b', {}, 'Dwarves '), 'have roles: miners dig more ore, smiths smelt and craft, brewers keep spirits up, guards fight off raids and prospectors find gems and relics. They level up over time, even while you’re away.'),
       h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. A strong Guardhouse and guards drive them off and win loot; if they break through, they carry off some gold.'),
       h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours for an instant double shift (${Math.round(D.hornHaulSecs(meta) / 60)} minutes of output). Glittering veins sometimes appear while you watch: tap them for a bonus.`),
+      h('p', {}, h('b', {}, 'Crafting and trade. '), 'Artisans in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'),
+      h('p', {}, h('b', {}, 'Tavern. '), 'Ale plus musicians and poets lift spirits, which speeds up everything. Poets’ songs also win favor with traders.'),
+      h('p', {}, h('b', {}, 'Library. '), 'Scribes write books. A well-stocked library makes every dwarf learn faster and lets new dwarves arrive already skilled.'),
+      h('p', {}, h('b', {}, 'Museum. '), 'Master artisans sometimes forge legendary artifacts. Put them on display for permanent bonuses.'),
+      h('p', {}, h('b', {}, 'Jail. '), 'Raiders captured in battle give away their kin’s plans: each prisoner makes raids weaker.'),
+      h('p', {}, h('b', {}, 'Gatehouse and Great Hall. '), 'Build them up stage by stage into colossal columns, statues and gates of starsilver. They strengthen defenses, lift spirits and awe visiting traders.'),
       h('p', {}, h('b', {}, 'Runes and relics '), 'are permanent bonuses that you keep forever.'),
       h('p', {}, h('b', {}, 'New holds. '), `Once you reach ${D.layer(D.PRESTIGE_DEPTH - 1).name}, you can found a new hold on another mountain for renown, which makes every hold after stronger.`)));
   }
@@ -704,6 +941,10 @@ export function mount(view, params, ui) {
       const col = /goblin/i.test(res.foe) ? '#6abf4b' : /kobold/i.test(res.foe) ? '#c0703c' : /troll/i.test(res.foe) ? '#7f8c6d' : /drake|ember|ash/i.test(res.foe) ? '#ff5a2b' : '#9b8bd6';
       foes.push({ layer: li, t: 0, win: res.win, kind, col });
       setTimeout(() => toast(res.win ? `${res.foe} attacked and were driven off! +${f(res.gold)} gold` : `${res.foe} broke through and stole ${f(res.lost)} gold!`, 3000), 2200);
+    }
+    for (const cv of D.caravansDue(meta)) {
+      arriving = { pid: cv.pid, t: 0 };
+      toast(cv.sold ? `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} bought ${f(cv.sold)} goods for ${f(cv.gold)} gold${cv.gems ? ` and ${cv.gems} gems` : ''}!` : `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} found nothing it wanted.`, 3200);
     }
     if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * meta.depth), x: 0.2 + Math.random() * 0.6, t: 0 }; nextVeinAt = performance.now() + (120 + Math.random() * 180) * 1000; }
     renderRes(); renderHorn();

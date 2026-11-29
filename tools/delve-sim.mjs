@@ -43,6 +43,13 @@ function buyLoop(horizon) {
       if (room.id === 'halls') roi = meta.dwarves.length >= D.maxDwarves(meta) && cu.gold < meta.gold * 0.4 ? 1 : 0;
       if (room.id === 'guard') roi = r.defense < r.threat * 1.4 ? 1 : 0;
       if (room.id === 'runehall') roi = meta.rooms.runehall < 1 ? 1 : 0;
+      if (!process.env.OLD) {
+        if (room.id === 'tavern') roi = r.tavernBonus < 0.45 ? r.gold * 0.05 / cu.gold : 0;
+        if (room.id === 'workshop' || room.id === 'depot') roi = r.gold * 0.06 / cu.gold;
+        if (room.id === 'jail') roi = meta.rooms.jail < 4 ? 1 : 0;
+        if (room.id === 'library' || room.id === 'museum') roi = r.gold * 0.03 / cu.gold;
+        if (room.id === 'gatehouse' || room.id === 'greathall') roi = r.gold * 0.05 / cu.gold;
+      } else if (['tavern', 'workshop', 'depot', 'jail', 'library', 'museum', 'gatehouse', 'greathall'].includes(room.id)) roi = 0;
       if (roi > 0) opts.push({ k: 'room', id: room.id, c: cu.gold, roi: roi === 1 ? 1e9 : roi });
     }
     if (meta.dwarves.length < D.maxDwarves(meta)) {
@@ -56,7 +63,11 @@ function buyLoop(horizon) {
     else if (o.k === 'room') D.upgradeRoom(meta, o.id);
     else if (o.k === 'hire') {
       const counts = {}; for (const d of meta.dwarves) counts[d.role] = (counts[d.role] || 0) + 1;
-      const want = r.morale < 1.2 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : r.defense < r.threat ? 'guard' : meta.depth >= 3 && !(counts.prospector) ? 'prospector' : (counts.smith || 0) < (counts.miner || 0) / 2 ? 'smith' : 'miner';
+      const n = meta.dwarves.length;
+      const want = r.aleFrac < 1 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : r.defense < r.threat ? 'guard' : meta.depth >= 3 && !(counts.prospector) ? 'prospector'
+        : !process.env.OLD && meta.rooms.workshop && (counts.artisan || 0) < n / 6 ? 'artisan' : !process.env.OLD && meta.rooms.tavern && (counts.musician || 0) < 2 ? 'musician'
+        : !process.env.OLD && meta.rooms.library && (counts.scribe || 0) < 2 ? 'scribe' : !process.env.OLD && meta.rooms.depot && !(counts.poet) ? 'poet'
+        : (counts.smith || 0) < (counts.miner || 0) / 2 ? 'smith' : 'miner';
       D.hire(meta, want, rand);
     }
     n++;
@@ -74,6 +85,7 @@ function session(horizon) {
   D.collect(meta);
   for (;;) { const r = D.checkDig(meta, rand); if (!r) break; marks.push(`layer ${r.layer + 1} ${D.layer(r.layer).name} at ${fmt(t - start)}`); }
   D.checkRune(meta);
+  D.caravansDue(meta, rand);
   if (D.hornReady(meta)) D.soundHorn(meta);
   const n = buyLoop(horizon);
   actions += n;
@@ -107,4 +119,5 @@ for (let day = 2; day <= DAYS; day++) {
 }
 console.log(marks.join('\n'));
 console.log(log.join('\n'));
+console.log('artifacts', meta.artifacts.length, 'books', meta.books.join('/'), 'favor', JSON.stringify(meta.favor), 'trades', meta.stats.trades, 'masterworks', meta.stats.masterworks, 'prisoners', D.prisonerCount(meta), 'morale', D.rates(meta).morale.toFixed(2));
 console.log('relics', meta.relics.length, 'runes', JSON.stringify(meta.runes), 'gems', Math.floor(meta.gems), 'raids won/lost', meta.stats.raidsWon, meta.stats.raidsLost, 'dwarf lv', meta.dwarves.map(D.dwarfLevel).join(','));
