@@ -80,6 +80,15 @@ function buyLoop(horizon) {
   }
   return n;
 }
+const firsts = {};
+function track() {
+  const el = t - start;
+  const chk = (k, ok) => { if (ok && firsts[k] == null) firsts[k] = el; };
+  chk('Granite Halls (iron) opened', meta.depth >= 2); chk('Gem Caverns opened', meta.depth >= 3); chk('Silver Deep opened', meta.depth >= 4);
+  chk('Gatehouse stage 3', meta.rooms.gatehouse >= 3); chk('Great Hall stage 3', meta.rooms.greathall >= 3);
+  chk('1 million gold earned', meta.stats.goldEarned >= 1e6); chk('1 billion gold earned', meta.stats.goldEarned >= 1e9);
+  chk('1 million gold on hand', meta.gold >= 1e6); chk('1 billion gold on hand', meta.gold >= 1e9);
+}
 function session(horizon) {
   const away = (t - meta.lastSeen) / 1000;
   D.away(meta, away, rand);
@@ -88,15 +97,17 @@ function session(horizon) {
   D.checkRune(meta);
   D.caravansDue(meta, rand);
   if (D.hornReady(meta)) D.soundHorn(meta);
+  track();
   const n = buyLoop(horizon);
   actions += n;
+  track();
   meta.lastSeen = t;
   return n;
 }
 // phase 1: active 20 minutes, act every 10 s
 const log = [];
 const snap = (label) => { const r = D.rates(meta); log.push(`${label}: depth ${meta.depth} shafts ${meta.shafts.join(',')} rooms ${Object.values(meta.rooms).join(',')} dwarves ${meta.dwarves.length} gold/s ${D.fmtShort(r.gold)} gold ${D.fmtShort(meta.gold)} morale ${r.morale.toFixed(2)} def/threat ${D.fmtShort(r.defense)}/${D.fmtShort(r.threat)} dig ${meta.dig ? fmt(meta.dig.endAt - t) + ' left' : '-'} renown ${meta.renown}`); };
-for (let k = 0; k < 120; k++) { D.tick(meta, 10); t += 10000; meta.lastSeen = t; for (;;) { const r = D.checkDig(meta, rand); if (!r) break; marks.push(`layer ${r.layer + 1} ${D.layer(r.layer).name} at ${fmt(t - start)}`); } if (D.hornReady(meta) && k > 3) D.soundHorn(meta); actions += buyLoop(10); }
+for (let k = 0; k < 120; k++) { D.tick(meta, 10); t += 10000; meta.lastSeen = t; track(); for (;;) { const r = D.checkDig(meta, rand); if (!r) break; marks.push(`layer ${r.layer + 1} ${D.layer(r.layer).name} at ${fmt(t - start)}`); } if (D.hornReady(meta) && k > 3) D.soundHorn(meta); actions += buyLoop(10); }
 snap('20 min');
 for (let k = 0; k < 12; k++) { t += 300000; session(300); }
 snap('80 min');
@@ -119,6 +130,7 @@ for (let day = 2; day <= DAYS; day++) {
   if ([2, 3, 7, 14, 30, 60, 90, 180, 365, 730].includes(day) || day === DAYS) snap(`day ${day}`);
 }
 console.log(marks.join('\n'));
+if (process.env.FIRSTS) console.log(Object.entries(firsts).map(([k, v]) => `${k}: ${fmt(v)}`).join('\n'));
 console.log(log.join('\n'));
 console.log('artifacts', meta.artifacts.length, 'books', meta.books.join('/'), 'favor', JSON.stringify(meta.favor), 'trades', meta.stats.trades, 'masterworks', meta.stats.masterworks, 'prisoners', D.prisonerCount(meta), 'morale', D.rates(meta).morale.toFixed(2));
 console.log('relics', meta.relics.length, 'runes', JSON.stringify(meta.runes), 'gems', Math.floor(meta.gems), 'raids won/lost', meta.stats.raidsWon, meta.stats.raidsLost, 'dwarf lv', meta.dwarves.map(D.dwarfLevel).join(','));
