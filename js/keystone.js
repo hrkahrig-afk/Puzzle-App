@@ -208,14 +208,25 @@ function mountLobby(view, ui) {
   }
 
   function drawWorkshop() {
-    return h('div', { class: 'set-group' }, ...K.PERM_UPGRADES.map((u) => {
+    let cat = store.get('ks:wtab', 'offense');
+    const box = h('div', {});
+    const seg = h('div', { class: 'seg ks-wtabs' });
+    const draw = () => {
+      seg.replaceChildren(...K.PERM_CATS.map(([id, label]) => h('button', { 'aria-pressed': String(id === cat), onclick: () => { cat = id; store.set('ks:wtab', id); draw(); } }, label)));
+      box.replaceChildren(h('div', { class: 'set-group' }, ...K.PERM_UPGRADES.filter((u) => u.cat === cat).map(workshopRow)));
+    };
+    draw();
+    return h('div', {}, h('div', { class: 'ks-wtabs-wrap' }, seg), box);
+  }
+  function workshopRow(u) {
+    {
       const L = meta.perm[u.id] || 0;
       const cost = K.permCost(meta, u.id);
       return h('div', { class: 'set-item' },
         h('div', { class: 'lbl' }, u.name, h('span', { class: 'ks-lvl' }, `Lv ${L}${u.max ? '/' + u.max : ''}`), h('small', {}, `${u.desc} per level · now ${permNow(u, meta)}`)),
         !K.permUnlocked(meta, u.id) ? h('span', { class: 'ks-owned muted' }, `Tier ${u.tier}`)
         : cost === Infinity ? h('span', { class: 'ks-owned' }, 'Max') : costBtn(cost, () => { meta.shards -= cost; meta.perm[u.id] = L + 1; K.track(meta, 'workshop', 1); haptic(10); save(); }));
-    }));
+    }
   }
 
   function drawResearch() {
@@ -591,6 +602,16 @@ function mountLobby(view, ui) {
 
 function permNow(u, meta) {
   const v = K.permVal(meta, u.id);
+  if (u.show) {
+    switch (u.show) {
+      case 'int': return `+${Math.round(v)}`;
+      case 'pct': return `+${Math.round(v * 100)}%`;
+      case 'pct1': return `+${(v * 100).toFixed(1)}%`;
+      case 'pct2': return `+${(v * 100).toFixed(2)}%`;
+      case 'x': return `+${v.toFixed(2)}×`;
+      case 'wave': return `+${fmtNum(v)}×wave`;
+    }
+  }
   switch (u.id) {
     case 'pstart': return `${fmtNum(Math.floor(v))} coins`;
     case 'pdisc': return `−${Math.round((1 - v) * 100)}%`;
@@ -725,7 +746,7 @@ function mountRun(view, ui, asEvent = false) {
       const maxed = u.max != null && L >= u.max;
       lv.textContent = `Lv ${L}${u.max ? '/' + u.max : ''}`;
       if (maxed) {
-        val.textContent = fmtStat(u, u.val(L), K.stats(run, meta));
+        val.textContent = fmtStat(u, K.runStat(meta, id, L), K.stats(run, meta));
         btn.replaceChildren('Max'); btn.disabled = true; btn.classList.add('off');
         continue;
       }
@@ -733,7 +754,7 @@ function mountRun(view, ui, asEvent = false) {
       const n = qty === 'max' ? Math.max(1, c.n) : c.n;
       const cost = qty === 'max' && c.n === 0 ? K.runCost(run, meta, id, 1).cost : c.cost;
       const cx = u.id === 'thresh' ? K.stats(run, meta) : null;
-      val.textContent = `${fmtStat(u, u.val(L), cx)} → ${fmtStat(u, u.val(L + n), cx)}`;
+      val.textContent = `${fmtStat(u, K.runStat(meta, id, L), cx)} → ${fmtStat(u, K.runStat(meta, id, L + n), cx)}`;
       const can = cost <= run.coins && n > 0;
       btn.disabled = !can; btn.classList.toggle('off', !can);
       btn.replaceChildren(h('span', { class: 'ks-coin' }), fmtNum(cost), n > 1 ? h('small', {}, ` ×${n}`) : '');

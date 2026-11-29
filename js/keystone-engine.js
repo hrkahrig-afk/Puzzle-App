@@ -120,18 +120,58 @@ export const runUpgradesFor = (tier, meta = null) => RUN_UPGRADES.filter((u) => 
 // ---------- Workshop: permanent upgrades (shards) ----------
 // Multiplicative so they keep mattering; costs grow a little faster than the benefit.
 export const PERM_UPGRADES = [
-  { id: 'pdmg',   name: 'Sharpened core',   desc: '×1.08 damage',             c0: 8,  g: 1.15, val: (L) => Math.pow(1.08, L) },
-  { id: 'php',    name: 'Reinforced walls', desc: '×1.08 health and regen',   c0: 8,  g: 1.15, val: (L) => Math.pow(1.08, L) },
-  { id: 'prate',  name: 'Quick loader',     desc: '+2% attack speed',         c0: 12, g: 1.22, val: (L) => 1 + 0.02 * L },
-  { id: 'pcoin',  name: 'Prospector',       desc: '×1.06 coins',              c0: 10, g: 1.16, val: (L) => Math.pow(1.06, L) },
-  { id: 'pstart', name: 'War chest',        desc: 'More starting coins',      c0: 6,  g: 1.2,  val: (L) => 20 * L * Math.pow(1.12, L) },
-  { id: 'pdisc',  name: 'Bargaining',       desc: '−1% upgrade costs',        c0: 20, g: 1.25, max: 30, val: (L) => 1 - 0.01 * L },
-  { id: 'pcrit',  name: 'Keen eye',         desc: '+0.5% crit chance',          c0: 15, g: 1.2,  max: 40, val: (L) => 0.005 * L },
-  { id: 'pshard', name: 'Shard lens',       desc: '×1.05 shards',             c0: 25, g: 1.2,  val: (L) => Math.pow(1.05, L) },
-  { id: 'poffl',  name: 'Night watch',      desc: '+25% offline shards',      c0: 15, g: 1.3,  val: (L) => 1 + 0.25 * L },
-  { id: 'phead',  name: 'Head start',       desc: '+1 starting level in each of your chosen stats', c0: 150, g: 1.45, max: 25, tier: 3, val: (L) => L },
-  { id: 'plast',  name: 'Last stand',       desc: 'Once per run, survive a fatal blow (+10% health per level)', c0: 250, g: 3, max: 5, val: (L) => (L ? 0.2 + 0.1 * L : 0) },
+  // ----- offense -----
+  { id: 'pdmg',   cat: 'offense', name: 'Sharpened core',   desc: '×1.08 damage',             c0: 8,  g: 1.15, val: (L) => Math.pow(1.08, L) },
+  { id: 'prate',  cat: 'offense', name: 'Quick loader',     desc: '+2% attack speed',         c0: 12, g: 1.22, val: (L) => 1 + 0.02 * L },
+  { id: 'pcrit',  cat: 'offense', name: 'Keen eye',         desc: '+0.5% crit chance',        c0: 15, g: 1.2,  max: 40, val: (L) => 0.005 * L },
+  { id: 'pcritx', cat: 'offense', name: 'Honed edge',       desc: '+0.05× crit damage',       c0: 15, g: 1.2,  stat: 'critx', add: 0.05, show: 'x' },
+  { id: 'prange', cat: 'offense', name: 'Long barrel',      desc: '+2 range',                 c0: 12, g: 1.2,  max: 50, stat: 'range', add: 2, show: 'int' },
+  { id: 'pmulti', cat: 'offense', name: 'Twin chamber',     desc: '+0.5% multishot chance',   c0: 20, g: 1.2,  max: 30, stat: 'multi', add: 0.005, show: 'pct1' },
+  { id: 'pmshots', cat: 'offense', name: 'Extra barrel',    desc: '+1 multishot shot',        c0: 600, g: 5,   max: 2,  stat: 'mshots', add: 1, show: 'int' },
+  { id: 'pknock', cat: 'offense', name: 'Heavy rounds',     desc: '+0.5% knockback chance',   c0: 15, g: 1.18, max: 30, stat: 'knock', add: 0.005, show: 'pct1' },
+  { id: 'pdist',  cat: 'offense', name: 'Rifling',          desc: '+0.5% damage per 100 range', c0: 30, g: 1.22, max: 40, stat: 'distm', add: 0.005, show: 'pct1' },
+  { id: 'pbounce', cat: 'offense', name: 'Deflector vanes', desc: '+1 ricochet',              c0: 500, g: 5,   max: 2,  tier: 2, stat: 'bounce', add: 1, show: 'int' },
+  { id: 'psplash', cat: 'offense', name: 'Shrapnel',        desc: '+1% splash damage',        c0: 40, g: 1.22, max: 30, tier: 2, stat: 'splash', add: 0.01, show: 'pct' },
+  { id: 'psuper', cat: 'offense', name: 'Perfect aim',      desc: '+0.5% super crit chance',  c0: 40, g: 1.2,  max: 30, tier: 3, stat: 'super', add: 0.005, show: 'pct1' },
+  { id: 'ppierce', cat: 'offense', name: 'Piercing tips',   desc: '+1 pierce',                c0: 1500, g: 6,  max: 1,  tier: 3, stat: 'pierce', add: 1, show: 'int' },
+  { id: 'pexec',  cat: 'offense', name: 'Executioner',      desc: '+0.25% execute threshold', c0: 60, g: 1.25, max: 20, tier: 4, stat: 'exec', add: 0.0025, show: 'pct1' },
+  { id: 'pchill', cat: 'offense', name: 'Frost rounds',     desc: '+0.5% chill on hit',       c0: 50, g: 1.2,  max: 30, tier: 4, stat: 'chill', add: 0.005, show: 'pct1' },
+  { id: 'pburn',  cat: 'offense', name: 'Incendiary',       desc: '+1% burn',                 c0: 60, g: 1.22, max: 30, tier: 5, stat: 'burn', add: 0.01, show: 'pct' },
+  { id: 'pelite', cat: 'offense', name: 'Giant slayer',     desc: '+3% elite & Warden damage', c0: 80, g: 1.22, tier: 6, stat: 'eliteb', add: 0.03, show: 'pct' },
+  // ----- defense -----
+  { id: 'php',    cat: 'defense', name: 'Reinforced walls', desc: '×1.08 health and regen',   c0: 8,  g: 1.15, val: (L) => Math.pow(1.08, L) },
+  { id: 'pregen', cat: 'defense', name: 'Mending stones',   desc: '×1.06 regeneration',       c0: 12, g: 1.18, val: (L) => Math.pow(1.06, L) },
+  { id: 'parmor', cat: 'defense', name: 'Plating',          desc: '+0.5% armor',              c0: 20, g: 1.2,  max: 30, stat: 'armor', add: 0.005, show: 'pct1' },
+  { id: 'pthorns', cat: 'defense', name: 'Spiked walls',    desc: '+1% thorns',               c0: 15, g: 1.2,  max: 50, stat: 'thorns', add: 0.01, show: 'pct' },
+  { id: 'pwall',  cat: 'defense', name: 'Bulwark',          desc: '+2% wall (of health)',     c0: 20, g: 1.2,  max: 50, stat: 'wall', add: 0.02, show: 'pct' },
+  { id: 'pwaveheal', cat: 'defense', name: 'Field medics',  desc: '+0.5% heal on wave clear', c0: 25, g: 1.22, max: 30, stat: 'waveheal', add: 0.005, show: 'pct1' },
+  { id: 'pthresh', cat: 'defense', name: 'Hardened core',   desc: '+0.05% damage threshold',  c0: 30, g: 1.22, max: 40, stat: 'thresh', add: 0.0005, show: 'pct2' },
+  { id: 'pleech', cat: 'defense', name: 'Vampiric core',    desc: '+0.1% lifesteal',          c0: 50, g: 1.25, max: 30, tier: 2, stat: 'leech', add: 0.001, show: 'pct1' },
+  { id: 'pdodge', cat: 'defense', name: 'Phase shift',      desc: '+0.25% dodge',             c0: 50, g: 1.2,  max: 30, tier: 2, stat: 'dodge', add: 0.0025, show: 'pct1' },
+  { id: 'preflect', cat: 'defense', name: 'Mirror shell',   desc: '+1% ranged reflection',    c0: 50, g: 1.22, max: 30, tier: 3, stat: 'reflect', add: 0.01, show: 'pct' },
+  { id: 'paura',  cat: 'defense', name: 'Chill field',      desc: '+0.5% slowing aura',       c0: 70, g: 1.22, max: 20, tier: 4, stat: 'aura', add: 0.005, show: 'pct1' },
+  { id: 'pdrones', cat: 'defense', name: 'Drone bay',       desc: '+1 shield drone',          c0: 1500, g: 5,  max: 2,  tier: 6, stat: 'drones', add: 1, show: 'int' },
+  { id: 'psalvage', cat: 'defense', name: 'Scrap recycler', desc: '+0.1% salvage',            c0: 80, g: 1.25, max: 30, tier: 6, stat: 'salvage', add: 0.001, show: 'pct1' },
+  { id: 'plast',  cat: 'defense', name: 'Last stand',       desc: 'Once per run, survive a fatal blow (+10% health per level)', c0: 250, g: 3, max: 5, val: (L) => (L ? 0.2 + 0.1 * L : 0) },
+  // ----- economy -----
+  { id: 'pcoin',  cat: 'economy', name: 'Prospector',       desc: '×1.06 coins',              c0: 10, g: 1.16, val: (L) => Math.pow(1.06, L) },
+  { id: 'pstart', cat: 'economy', name: 'War chest',        desc: 'More starting coins',      c0: 6,  g: 1.2,  val: (L) => 20 * L * Math.pow(1.12, L) },
+  { id: 'pwavec', cat: 'economy', name: 'Paymaster',        desc: '+2 wave bonus',            c0: 12, g: 1.2,  stat: 'wavec', add: 2, show: 'wave' },
+  { id: 'pinterest', cat: 'economy', name: 'Savings vault', desc: '+0.25% interest per wave', c0: 30, g: 1.25, max: 20, stat: 'interest', add: 0.0025, show: 'pct2' },
+  { id: 'pfree',  cat: 'economy', name: 'Lucky breaks',     desc: '+0.25% free upgrade chance in every tab', c0: 40, g: 1.22, max: 30, stat: ['freea', 'freed', 'freee'], add: 0.0025, show: 'pct2' },
+  { id: 'pdisc',  cat: 'economy', name: 'Bargaining',       desc: '−1% upgrade costs',        c0: 20, g: 1.25, max: 30, val: (L) => 1 - 0.01 * L },
+  { id: 'pbounty', cat: 'economy', name: 'Bounty board',    desc: '+5% bounty',               c0: 40, g: 1.22, max: 30, tier: 2, stat: 'bounty', add: 0.05, show: 'pct' },
+  { id: 'poverkill', cat: 'economy', name: 'Scrap collector', desc: '+2.5% overkill coins',   c0: 50, g: 1.22, max: 30, tier: 3, stat: 'overkill', add: 0.025, show: 'pct1' },
+  { id: 'pstreak', cat: 'economy', name: 'Momentum',        desc: '+0.1% kill streak bonus',  c0: 55, g: 1.22, max: 30, tier: 4, stat: 'streak', add: 0.001, show: 'pct1' },
+  { id: 'pshard', cat: 'economy', name: 'Shard lens',       desc: '×1.05 shards',             c0: 25, g: 1.2,  val: (L) => Math.pow(1.05, L) },
+  { id: 'poffl',  cat: 'economy', name: 'Night watch',      desc: '+25% offline shards',      c0: 15, g: 1.3,  val: (L) => 1 + 0.25 * L },
+  { id: 'phead',  cat: 'economy', name: 'Head start',       desc: '+1 starting level in each of your chosen stats', c0: 150, g: 1.45, max: 25, tier: 3, val: (L) => L },
 ];
+for (const u of PERM_UPGRADES) if (u.add != null && !u.val) { const a = u.add; u.val = (L) => a * L; }
+export const PERM_CATS = [['offense', 'Offense'], ['defense', 'Defense'], ['economy', 'Economy']];
+// run stat -> permanent upgrades that add to it
+export const PERM_ADD = {};
+for (const u of PERM_UPGRADES) for (const st of [].concat(u.stat || [])) (PERM_ADD[st] || (PERM_ADD[st] = [])).push(u.id);
 export const PERM_BY_ID = Object.fromEntries(PERM_UPGRADES.map((u) => [u.id, u]));
 
 // ---------- Research (shards + real time) ----------
@@ -907,9 +947,20 @@ function startFromQueue(meta, at) {
 }
 
 // ---------- Stats ----------
+// an in-run stat at level L, plus permanent workshop bonuses (never past the stat's own cap)
+export function runStat(meta, id, L) {
+  const u = RUN_BY_ID[id];
+  let x = u.val(L);
+  const pa = PERM_ADD[id];
+  if (pa && meta) {
+    for (const pid of pa) x += permVal(meta, pid);
+    if (u.max != null) x = Math.min(x, u.val(u.max));
+  }
+  return x;
+}
 export function stats(run, meta) {
   const L = (id) => lvl(run.levels, id);
-  const v = (id) => RUN_BY_ID[id].val(L(id));
+  const v = (id) => runStat(meta, id, L(id));
   const p = (id) => pk(run, id);
   const dmgPerk = Math.pow(1.15, p('k_dmg')) * Math.pow(1.4, p('k_glass'));
   const hpPerk = Math.pow(1.2, p('k_hp')) * Math.pow(0.8, p('k_glass'));
@@ -927,7 +978,7 @@ export function stats(run, meta) {
     knock: v('knock'),
     superc: v('super'),
     maxHp,
-    regen: v('regen') * mult(meta, 'hp') * gearVal(meta, 'regen') * Math.pow(1.35, p('k_regen')),
+    regen: v('regen') * mult(meta, 'hp') * permVal(meta, 'pregen') * gearVal(meta, 'regen') * Math.pow(1.35, p('k_regen')),
     armor: Math.max(0, Math.min(0.75, v('armor') + mult(meta, 'armor') + 0.05 * p('k_armor') - 0.05 * p('k_greed'))),
     thorns: v('thorns') + 0.1 * p('k_thorns'),
     salvage: v('salvage'),

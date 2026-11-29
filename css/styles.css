@@ -624,3 +624,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sb-standings > div.me { font-weight: 700; }
 .sb-standings b { flex: 1; }
 .sb-help p { margin: 0 0 10px; line-height: 1.45; font-size: 14.5px; }
+
+.ks-wtabs-wrap { display: flex; justify-content: center; margin: 4px 0 12px; }
+.ks-wtabs { width: 100%; }
+.ks-wtabs button { flex: 1; }
