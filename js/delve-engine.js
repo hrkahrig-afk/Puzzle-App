@@ -481,6 +481,30 @@ export function upgradeRoom(meta, id) {
   meta.rooms[id]++;
   return true;
 }
+// cost of buying up to n levels of a room at once (n = 'max': as many as you can afford)
+// grand rooms (Gatehouse, Great Hall) are built one stage at a time
+export function roomBulk(meta, id, n) {
+  const room = ROOM[id];
+  const lim = room.grand ? 1 : n === 'max' ? 500 : n;
+  let L = meta.rooms[id], gold = 0, k = 0;
+  const bars = Array(NAMED_LAYERS).fill(0);
+  while (k < lim) {
+    if (room.grand && L >= grandMax(id)) break;
+    const g = roomCost(id, L);
+    const bc = room.grand ? grandBars(id, L) : roomBarCost(L);
+    if (bc && bc.metal >= meta.depth) break; // needs a metal you haven't reached
+    if (n === 'max' && (gold + g > meta.gold || (bc && bars[bc.metal] + bc.bars > meta.bars[bc.metal]))) break;
+    gold += g; if (bc) bars[bc.metal] += bc.bars;
+    L++; k++;
+  }
+  return { n: k, gold, bars };
+}
+export function upgradeRoomN(meta, id, n) {
+  let k = 0;
+  const lim = ROOM[id].grand ? 1 : n === 'max' ? 500 : n;
+  while (k < lim && upgradeRoom(meta, id)) k++;
+  return k;
+}
 export function hire(meta, role, rand = Math.random) {
   if (meta.dwarves.length >= maxDwarves(meta)) return null;
   const c = recruitCost(meta);

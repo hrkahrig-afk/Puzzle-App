@@ -679,7 +679,7 @@ export function mount(view, params, ui) {
 
   // ----- panel -----
   let tab = { dwarves: 'clan', runes: 'lore', relics: 'treasures' }[store.get('dv:tab', 'hold')] || store.get('dv:tab', 'hold');
-  let qty = 1;
+  let qty = store.get('dv:qty', 1);
   const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['farms', 'Farms'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
   function setTab(id) { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); }
   function drawTabs() {
@@ -746,7 +746,7 @@ export function mount(view, params, ui) {
     }
     // shafts
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'),
-      h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; renderBody(); } }, l)))));
+      h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; store.set('dv:qty', v); renderBody(); } }, l))))));
     for (let i = meta.depth - 1; i >= 0; i--) {
       const L = D.layer(i);
       const b = D.shaftBulk(meta, i, qty);
@@ -758,7 +758,7 @@ export function mount(view, params, ui) {
         btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
     }
     // rooms
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Rooms')));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Rooms'), h('small', { class: 'dv-qty-note' }, qty === 1 ? '' : qty === 'max' ? 'buying max' : `buying ×${qty}`)));
     for (const room of D.ROOMS) {
       const c = D.canUpgradeRoom(meta, room.id);
       const unlocked = D.roomUnlocked(meta, room.id);
@@ -766,7 +766,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
         h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why)),
         unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok && c.bc && c.bc.metal >= meta.depth ? h('small', { class: 'dv-need' }, c.why)
-          : btnBuy(f(c.gold), c.ok, () => { if (D.upgradeRoom(meta, room.id)) { haptic(10); save(); refresh(); } }, c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : null, 'room-' + room.id)) : null));
+          : roomBuyBtn(room, c)) : null));
     }
     // new hold
     if (meta.depth >= D.PRESTIGE_DEPTH) {
@@ -775,6 +775,17 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
     } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
     return h('div', {}, ...out);
+  }
+  // a room's buy button, following the ×1 / ×10 / Max picker
+  function roomBuyBtn(room, c) {
+    const b = D.roomBulk(meta, room.id, qty);
+    const one = b.n <= 1;
+    const gold = one ? c.gold : b.gold;
+    const barsTxt = (bars) => bars.map((v, i) => [v, i]).filter(([v]) => v > 0).map(([v, i]) => `+${f(v)} ${D.layer(i).metal}`).join(' ');
+    const metals = b.bars.filter((v) => v > 0).length;
+    const sub0 = one ? (c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : null) : `×${b.n}${metals === 1 ? ' ' + barsTxt(b.bars) : metals > 1 ? ' + bars' : ''}`;
+    const can = one ? c.ok : b.n > 0 && meta.gold >= b.gold && b.bars.every((v, i) => meta.bars[i] >= v);
+    return btnBuy(f(gold), can, () => { const k = D.upgradeRoomN(meta, room.id, one ? 1 : b.n); if (k) { haptic(10); save(); refresh(); if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
   }
   const stat = (l, v, cls = '') => h('div', { class: 'dv-stat ' + cls }, h('small', {}, l), h('b', {}, v));
   function roomEffect(id, r) {
