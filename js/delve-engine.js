@@ -416,7 +416,7 @@ export function rates(meta) {
 }
 export function raidStrength(meta) {
   const d = meta.depth;
-  return 4 * Math.pow(2.2, d - 1) * Math.pow(1 + 0.02 * population(meta), 0.5) * mod(meta, 'threat') * jailMult(meta) * (1 - Math.min(0.6, buffSum(meta, 'calm')));
+  return 4 * Math.pow(2.2, d - 1) * Math.pow(1 + 0.02 * population(meta), 0.5) * mod(meta, 'threat') * jailMult(meta) * (1 - Math.min(0.4, buffSum(meta, 'calm')));
 }
 
 // ---------- Time passing ----------
@@ -537,7 +537,7 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   }
   // the fighting hurts: guards most of all, and everyone when the raiders break through
   for (const d of meta.dwarves.slice()) {
-    const base = d.role === 'guard' ? (win ? 0.04 : 0.2) : (win ? 0 : 0.02);
+    const base = d.role === 'guard' ? (win ? 0.03 : 0.2) : (win ? 0 : 0.02);
     if (base && rand() < base * Math.min(2, size) * injuryResist(meta, d)) {
       const h = hurtHero(meta, d, `${win ? 'fighting off' : 'a raid by'} ${foe.toLowerCase()}`, rand, 0.25);
       if (h) (h.dead ? res.dead : res.hurt).push(d.name);
@@ -1462,7 +1462,7 @@ export function tombMorale(meta) {
   return honor - Math.min(0.1, 0.02 * unburied(meta));
 }
 // ---------- Day-to-day danger ----------
-const WORK_RISK = { miner: 0.006, mason: 0.004, prospector: 0.004, smith: 0.003, guard: 0.002, farmer: 0.002, brewer: 0.002, jailer: 0.002, artisan: 0.0015, scribe: 0.0005, poet: 0.001, musician: 0.001 };
+const WORK_RISK = { miner: 0.004, mason: 0.003, prospector: 0.003, smith: 0.002, guard: 0.0015, farmer: 0.0015, brewer: 0.0015, jailer: 0.0015, artisan: 0.001, scribe: 0.0004, poet: 0.0007, musician: 0.0007 };
 export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.001) * (d.role === 'miner' || d.role === 'prospector' ? 1 + 0.12 * (meta.depth - 1) : 1);
 export function brawlChance(meta, r) {
   if (!meta.rooms.tavern) return 0;
