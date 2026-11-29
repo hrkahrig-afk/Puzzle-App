@@ -344,12 +344,19 @@ export function collect(meta) {
 }
 
 // ---------- Raids ----------
+// raiders from this layer down are the great threats of the deep (cave trolls and worse)
+export const DEEP_FOES = 2;
+export const SAYING_GOOD = 'The Deep provides.';
+export const SAYING_LOSS = 'The Deep demands its due.';
+export const SAYING_STIR = 'Something stirs below.';
+export const SAYING_CRY = 'By pick and hammer!';
 export function resolveRaid(meta, r, rand = Math.random, pending = null) {
-  const L = layer(Math.max(0, meta.depth - 1 - Math.floor(rand() * Math.min(2, meta.depth))));
+  const li = Math.max(0, meta.depth - 1 - Math.floor(rand() * Math.min(2, meta.depth)));
+  const L = layer(li);
   const foe = L.foes[Math.floor(rand() * L.foes.length)];
   const strength = r.threat * (0.6 + rand() * 0.8);
   const win = r.defense >= strength;
-  const res = { foe, win, strength: Math.round(strength), defense: Math.round(r.defense), at: now() };
+  const res = { foe, win, layer: li, deep: li >= DEEP_FOES, strength: Math.round(strength), defense: Math.round(r.defense), at: now() };
   if (win) {
     if (meta.rooms.jail && rand() < Math.min(0.8, 0.3 + 0.05 * meta.rooms.jail)) { capture(meta, foe); res.captured = true; }
     const loot = r.gold * 300 * (0.5 + rand());
@@ -364,7 +371,7 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
     if (pending) pending.gold -= loss; else meta.gold -= loss;
     meta.stats.raidsLost++;
   }
-  addLedger(meta, res.win ? `${foe} attacked and were driven off. Loot: ${fmtShort(res.gold)} gold${res.gems ? ` and ${res.gems} gems` : ''}${res.captured ? '. One was thrown in the jail' : ''}.` : `${foe} broke through and carried off ${fmtShort(res.lost)} gold.`);
+  addLedger(meta, res.win ? `${foe} attacked and were driven off. Loot: ${fmtShort(res.gold)} gold${res.gems ? ` and ${res.gems} gems` : ''}${res.captured ? '. One was thrown in the jail' : ''}.` : `${foe} broke through and carried off ${fmtShort(res.lost)} gold. The Deep demands its due.`);
   return res;
 }
 // live raids come every 25-50 minutes while the app is open

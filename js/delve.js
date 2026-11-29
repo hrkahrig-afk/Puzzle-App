@@ -643,6 +643,8 @@ export function mount(view, params, ui) {
     const out = [h('div', { class: 'dv-stats' },
       stat('Gold', `${f(r.gold)}/s`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1.2 ? 'warn' : ''),
       stat('Defense', safe, safe === 'At risk' ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
+    if (r.defense < r.threat) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
+      h('small', {}, `Raids now hit as hard as ${f(r.threat)} and your defense is ${f(r.defense)}. Strengthen the Guardhouse, hire guards or carve the Rune of Warding, or raiders will carry off gold.`)));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
     // dig
     if (meta.dig) {
@@ -929,6 +931,8 @@ export function mount(view, params, ui) {
     for (const [b, i] of bars) list.push(line(`${D.LAYERS[i].metal} bars`, f(b)));
     if (p.gems >= 1) list.push(line('Gems', f(p.gems)));
     const won = p.raids.filter((x) => x.win), lost = p.raids.filter((x) => !x.win);
+    if (p.raids.some((x) => x.deep)) kids.splice(1, 0, h('p', { class: 'dv-motto dark' }, D.SAYING_STIR));
+    if (lost.length) kids.push(h('p', { class: 'dv-motto loss' }, D.SAYING_LOSS));
     if (won.length) list.push(line(`Raids driven off (${[...new Set(won.map((x) => x.foe))].join(', ')})`, `${won.length}`));
     if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
     for (const id of p.relics) { const rel = D.RELICS.find((x) => x.id === id); list.push(line(`Relic found: ${rel.name}`, D.RELIC_TEXT[rel.stat](rel.v))); }
@@ -960,6 +964,8 @@ export function mount(view, params, ui) {
     else sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${D.layer(n.layer).metal} veins glitter in the dark. A new shaft is open.`),
+      n.layer >= D.DEEP_FOES ? h('p', { class: 'dv-motto dark' }, D.SAYING_STIR) : null,
+      n.layer >= D.DEEP_FOES ? h('p', { class: 'hint' }, `${D.layer(n.layer).foes.join(', ')} prowl these depths. Look to your Guardhouse.`) : null,
       n.relic ? h('div', { class: 'big-result' }, 'Relic found', h('b', {}, n.relic.name), D.RELIC_TEXT[n.relic.stat](n.relic.v)) : null));
     refresh();
   }
@@ -1023,11 +1029,12 @@ export function mount(view, params, ui) {
     if (rune) { digNews.push({ rune }); showNews(); }
     if (D.raidDue(meta)) {
       const res = D.liveRaid(meta);
-      const li = Math.max(0, meta.depth - 1 - Math.floor(Math.random() * Math.min(2, meta.depth)));
+      const li = res.layer;
+      if (res.deep) toast(`${D.SAYING_STIR} ${res.foe} are coming up from ${D.layer(li).name}…`, 2100);
       const kind = /spider/i.test(res.foe) ? 'spider' : /crawler|worm/i.test(res.foe) ? 'crawler' : 'humanoid';
       const col = /goblin/i.test(res.foe) ? '#6abf4b' : /kobold/i.test(res.foe) ? '#c0703c' : /troll/i.test(res.foe) ? '#7f8c6d' : /drake|ember|ash/i.test(res.foe) ? '#ff5a2b' : '#9b8bd6';
       foes.push({ layer: li, t: 0, win: res.win, kind, col });
-      setTimeout(() => toast(res.win ? `${res.foe} attacked and were driven off! +${f(res.gold)} gold` : `${res.foe} broke through and stole ${f(res.lost)} gold!`, 3000), 2200);
+      setTimeout(() => toast(res.win ? `${res.foe} attacked and were driven off! +${f(res.gold)} gold` : `${D.SAYING_LOSS} ${res.foe} broke through and stole ${f(res.lost)} gold.`, 3400), 2200);
     }
     for (const cv of D.caravansDue(meta)) {
       arriving = { pid: cv.pid, t: 0 };
