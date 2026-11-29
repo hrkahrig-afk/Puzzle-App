@@ -44,6 +44,7 @@ const GAMES = {
   sudoku: { name: 'Sudoku', color: 'var(--sudoku)', load: () => import('./sudoku.js') },
   crossword: { name: 'Crossword', color: 'var(--cross)', load: () => import('./crossword.js') },
   keystone: { name: 'Keystone', color: 'var(--idle)', load: () => import('./keystone.js') },
+  delve: { name: 'Deepdelve', color: 'var(--dwarf)', load: () => import('./delve.js') },
   barons: { name: 'Starlane Barons', color: 'var(--space)', load: () => import('./barons.js') },
 };
 
@@ -75,6 +76,7 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 // ---------- Home ----------
+const DELVE_ART = '<svg viewBox="0 0 40 40"><path d="M3 30 L13 12 L19 21 L25 9 L37 30 Z" fill="#fff" opacity=".9"/><path d="M22 14 L25 9 L28 14 Z" fill="#fff"/><rect x="15" y="24" width="10" height="6" rx="1" fill="#c0702c"/><path d="M8 36 L30 18" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M26 15 Q33 16 34 23 Q30 19 26 21 Z" fill="#fff"/></svg>';
 const BARONS_ART = '<svg viewBox="0 0 40 40"><circle cx="17" cy="21" r="10" fill="#fff" opacity=".95"/><ellipse cx="17" cy="21" rx="16" ry="4.5" fill="none" stroke="#fff" stroke-width="2" opacity=".7" transform="rotate(-18 17 21)"/><path d="M38 6 L28 9.5 L30.5 11 L28 12.5 Z" fill="#fff"/><circle cx="7" cy="7" r="1.2" fill="#fff"/><circle cx="33" cy="33" r="1" fill="#fff" opacity=".8"/><circle cx="35" cy="22" r=".9" fill="#fff" opacity=".7"/></svg>';
 const ART = {
   keystone: '<svg viewBox="0 0 40 40"><polygon points="20,11 28,15.5 28,24.5 20,29 12,24.5 12,15.5" fill="#fff"/><polygon points="20,16 24,23 16,23" fill="#1f9e93"/><rect x="4" y="5" width="6" height="6" rx="1" fill="#fff" opacity=".7" transform="rotate(20 7 8)"/><polygon points="33,4 37,11 29,11" fill="#fff" opacity=".7"/><polygon points="33,30 37,33 35.5,37.5 30.5,37.5 29,33" fill="#fff" opacity=".7"/></svg>',
@@ -146,6 +148,17 @@ function renderHome() {
       h('div', { class: 'card-actions' },
         h('button', { class: 'btn btn-primary', style: { '--c': 'var(--idle)' }, onclick: () => ui.go('#/keystone/run') }, icon('play'), r ? `Resume · W${r.wave}` : 'Start run'),
         h('button', { class: 'btn btn-soft', onclick: () => ui.go('#/keystone') }, 'Workshop'))));
+  }
+  // dwarf hold
+  {
+    const dm = store.get('dv:meta');
+    const hrs = dm ? (Date.now() - (dm.lastSeen || Date.now())) / 3600000 : 0;
+    wrap.append(h('section', { class: 'game-card', style: { '--c': 'var(--dwarf)' } },
+      h('div', { class: 'game-icon', style: { background: 'linear-gradient(135deg, #8b5a2b, #c0702c 60%, #ffb347)' }, html: DELVE_ART }),
+      h('h2', {}, 'Deepdelve'),
+      h('div', { class: 'sub' }, !dm ? 'Lead a dwarf clan into the deep' : `${dm.dwarves.length} dwarves · ${dm.depth} layer${dm.depth > 1 ? 's' : ''} deep${hrs >= 1 ? ' · a haul is waiting' : ''}`),
+      h('div', { class: 'card-actions' },
+        h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => ui.go('#/delve') }, icon('play'), dm ? 'Enter the hold' : 'Found your hold'))));
   }
   // board game
   {
@@ -296,7 +309,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.11.29-1';
+const APP_VERSION = '2026.11.29-2';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
