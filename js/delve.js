@@ -8,15 +8,73 @@ const SURFACE_H = 150, LAYER_H = 100;
 
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
+// ---------- founder creation (first hold, and every new hold) ----------
+export function founderForm({ intro, confirm, onDone }) {
+  const pick = store.get('dv:lastFounder', null) || {};
+  const st = { gender: pick.gender || 'm', look: pick.look || 'iron', skill: pick.skill || 'miner' };
+  st.name = D.randomName(Math.random, st.gender);
+  const box = h('div', { class: 'dv-found' });
+  const draw = () => {
+    const nameIn = h('input', { class: 'dv-input', value: st.name, maxlength: 32, oninput: (e) => { st.name = e.target.value; } });
+    box.replaceChildren(
+      intro ? h('p', { class: 'hint', style: { textAlign: 'left' } }, intro) : null,
+      h('div', { class: 'dv-found-hero' }, bigPortrait({ ...D.LOOK[st.look], gender: st.gender, founder: true }, 84),
+        h('div', { class: 'dv-found-name' }, h('small', {}, 'Founder'), h('div', { class: 'row' }, nameIn,
+          h('button', { class: 'btn btn-soft dv-dice', 'aria-label': 'Random name', onclick: () => { st.name = D.randomName(Math.random, st.gender); draw(); } }, '🎲')))),
+      h('div', { class: 'dv-head' }, h('span', {}, 'Gender')),
+      h('div', { class: 'seg dv-seg2' }, ...[['m', 'Male'], ['f', 'Female']].map(([v, l]) => h('button', { 'aria-pressed': String(st.gender === v), onclick: () => { const fresh0 = st.gender !== v; st.gender = v; if (fresh0) st.name = D.randomName(Math.random, v); draw(); } }, l))),
+      h('div', { class: 'dv-head' }, h('span', {}, 'Look')),
+      h('div', { class: 'dv-looks' }, ...D.LOOKS.map((L) => h('button', { class: 'dv-look' + (st.look === L.id ? ' on' : ''), onclick: () => { st.look = L.id; draw(); } }, bigPortrait({ ...L, gender: st.gender }, 44), h('small', {}, L.name)))),
+      h('div', { class: 'dv-head' }, h('span', {}, 'Specialty (boosts the whole hold)')),
+      h('div', { class: 'dv-skills' }, ...D.FOUNDER_SKILLS.map((k) => h('button', { class: 'dv-skill' + (st.skill === k.id ? ' on' : ''), onclick: () => { st.skill = k.id; draw(); } }, h('b', {}, k.name), h('small', {}, k.desc)))),
+      h('div', { class: 'row', style: { marginTop: '14px' } }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
+        const f0 = { name: (st.name || '').trim() || D.randomName(Math.random, st.gender), gender: st.gender, look: st.look, skill: st.skill };
+        store.set('dv:lastFounder', { gender: f0.gender, look: f0.look, skill: f0.skill });
+        onDone(f0);
+      } }, confirm || 'By pick and hammer!')));
+  };
+  draw();
+  return box;
+}
+// a portrait for a dwarf or a look preset (gender and helmet aware)
+export function bigPortrait(d, size = 40) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 80; c.style.width = c.style.height = size + 'px'; c.className = 'dv-face';
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  const u = 6, px = (cx, cy, w, hh, col) => { x.fillStyle = col; x.fillRect(40 + cx * u - u / 2, 44 + cy * u, w * u, hh * u); };
+  px(-3, 1, 7, 5, d.hood); px(-3, 4, 7, 1, '#00000040');
+  px(-2, -4, 5, 3, '#f2c79b'); px(-1, -3, 1, 1, '#2b201b'); px(1, -3, 1, 1, '#2b201b');
+  if (d.gender === 'f') { px(-3, -4, 1, 6, d.beard); px(3, -4, 1, 6, d.beard); px(-3, 2, 1, 1, '#c9a227'); px(3, 2, 1, 1, '#c9a227'); px(-1, -1, 3, 1, '#d9a47a'); }
+  else { px(-2, -1, 5, 2, d.beard); px(-1, 1, 3, 2, d.beard); px(0, 3, 1, 1, d.beard); }
+  px(-3, -6, 7, 2, d.helm || '#9aa3ad'); px(-2, -7, 5, 1, d.helm || '#9aa3ad'); px(-2, -7, 2, 1, '#ffffff55');
+  if (d.founder) { px(0, -9, 1, 2, '#ffd34d'); px(-1, -8, 3, 1, '#ffd34d'); }
+  return c;
+}
+
 export function mount(view, params, ui) {
   let meta = loadDelve();
-  const fresh = !meta;
-  if (!meta) meta = D.newMeta();
+  if (!meta) {
+    // a brand new hold: choose the founder first
+    ui.setTitle(h('span', {}, 'Deepdelve', h('span', { class: 'mode-pill' }, 'Idle')));
+    ui.setActions([]);
+    view.replaceChildren(h('div', { class: 'dv-founding' },
+      h('h2', {}, 'Found your hold'),
+      h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
+      founderForm({ intro: 'Every hold begins with a founder. Choose who leads your clan into Greyhorn mountain. Their specialty shapes the whole hold.', confirm: 'Strike the first vein', onDone: (f0) => {
+        const m = D.newMeta(Math.random, f0);
+        store.set(KEY, m);
+        ui.go('#/delve', { replace: true });
+      } })));
+    return () => {};
+  }
+  const fresh = !meta.welcomed;
   let destroyed = false;
-  const save = () => { meta.lastSeen = D.now(); store.set(KEY, meta); };
+  let erased = false;
+  const save = () => { if (erased) return; meta.lastSeen = D.now(); store.set(KEY, meta); };
 
   ui.setTitle(h('span', {}, 'Deepdelve', h('span', { class: 'mode-pill' }, 'Idle')));
-  const hornBtn = h('button', { class: 'chip dv-horn', onclick: doHorn });
+  const hornBtn = h('button', { class: 'chip dv-horn', onclick: doHorn, 'data-tut': 'horn' });
   ui.setActions([hornBtn, iconBtn('help', 'How to play', showHelp)]);
 
   // ----- layout -----
@@ -140,15 +198,18 @@ export function mount(view, params, ui) {
   function arch(x, bottom, hw, height, c) { rect(x - hw, bottom - height + hw, hw * 2, height - hw, c); disc(x, bottom - height + hw, hw, c, true); }
   function bands(y0, y1, cols) { const n = cols.length, hh = (y1 - y0) / n; cols.forEach((c, k) => rect(0, y0 + k * hh, W, hh + PX, c)); }
   // a little pixel dwarf, 7 art pixels wide and 11 tall, standing on (x, y)
-  function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false) {
+  const drawD = (d, x, y, phase, swing = false, flip = false) => drawDwarf(x, y, 1, d.hood, d.beard, phase, swing, flip, d.helm, d.gender === 'f', !!d.founder);
+  function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false, helm = '#9aa3ad', fem = false, crest = false) {
     const u = PX, ox = snap(x), oy = snap(y + 6);
     const px = (cx, cy, w, hh, c) => { const xx = flip ? -cx - w + 1 : cx; ctx.fillStyle = c; ctx.fillRect(ox + xx * u, oy + cy * u, w * u, hh * u); };
     const walk = Math.sin(phase) > 0;
     px(-2, 3, 2, walk ? 2 : 1, '#3b2a1e'); px(1, 3, 2, walk ? 1 : 2, '#3b2a1e');      // legs
     px(-3, -2, 7, 5, hood); px(-3, 2, 7, 1, shade(hood, -0.35));                      // body and belt
-    px(-2, -6, 5, 1, '#c9d1db'); px(-3, -5, 7, 1, '#9aa3ad');                          // helmet
+    px(-2, -6, 5, 1, shade(helm || '#9aa3ad', 0.25)); px(-3, -5, 7, 1, helm || '#9aa3ad');  // helmet
+    if (crest) px(0, -8, 1, 2, '#ffd34d');
     px(-2, -4, 5, 2, '#f2c79b'); px(-1, -4, 1, 1, '#2b201b'); px(1, -4, 1, 1, '#2b201b'); // face
-    px(-2, -2, 5, 2, beard); px(-1, 0, 3, 1, beard); px(0, 1, 1, 1, beard);            // beard
+    if (fem) { px(-3, -4, 1, 5, beard); px(3, -4, 1, 5, beard); px(-1, -2, 3, 1, '#e0b08a'); } // braids
+    else { px(-2, -2, 5, 2, beard); px(-1, 0, 3, 1, beard); px(0, 1, 1, 1, beard); }      // beard
     if (swing) {
       if (Math.sin(phase * 2) > 0) { px(3, -4, 1, 4, '#7a5536'); px(2, -5, 3, 1, '#c9d1db'); }
       else { px(3, -1, 4, 1, '#7a5536'); px(6, -2, 1, 3, '#c9d1db'); }
@@ -264,12 +325,12 @@ export function mount(view, params, ui) {
     if (L >= 3) for (let k = 0; k < n; k++) { const x = ((k + 0.5) / n) * W; const by = fy - 2; rect(x - 4, by - 6, 8, 6, '#3b3f4a'); torchFlame(x, by - 6); }
     if (L >= 5) { glow(W / 2, y + 40, 60, 0.25, '255,210,120'); statue(W / 2, fy, 2.2, '#d9c07a'); }
     // a few dwarves going about their day
-    const walkers = meta.dwarves.slice(0, Math.min(6, meta.dwarves.length));
+    const walkers = meta.dwarves.filter((d) => !meta.founder || d.id !== meta.founder.dwarfId).slice(0, 6);
     walkers.forEach((d, k) => {
       const sp = 10 + (d.id % 5) * 3, span = W - 40;
       const t = (clock * sp + d.id * 53) % (span * 2);
       const x = 20 + (t < span ? t : span * 2 - t);
-      drawDwarf(x, fy - 10, 1.6, d.hood, d.beard, clock * 7 + k, false, t >= span);
+      drawD(d, x, fy - 10, clock * 7 + k, false, t >= span);
     });
     label(L ? `Great Hall · ${D.GRAND_STAGES.greathall[L - 1]}` : 'Great Hall · a plain hall', 8, y + 16, '800 11px system-ui, sans-serif', '#f5e6c8');
   }
@@ -298,7 +359,7 @@ export function mount(view, params, ui) {
         for (const dx of [-14, -4, 8]) { rect(cx + dx, cy - 3, 4, 5, '#ffd34d'); rect(cx + dx, cy - 4, 4, 2, '#fff6dc'); }
         glow(cx, cy - 10, 20, 0.35);
         const ent = meta.dwarves.filter((d) => d.role === 'musician' || d.role === 'poet');
-        if (ent.length) { const d = ent[0]; drawDwarf(cx + 16, cy - 8, 1.3, d.hood, d.beard, clock * 3); rect(cx + 19, cy - 9, 5, 4, '#c9a227'); if (Math.sin(clock * 4) > 0) rect(cx + 22, cy - 18, 2, 3, '#fff'); }
+        if (ent.length) { const d = ent[0]; drawD(d, cx + 16, cy - 8, clock * 3); rect(cx + 19, cy - 9, 5, 4, '#c9a227'); if (Math.sin(clock * 4) > 0) rect(cx + 22, cy - 18, 2, 3, '#fff'); }
         break;
       }
       case 'storeroom': {
@@ -330,7 +391,7 @@ export function mount(view, params, ui) {
         const col = id0 ? D.LAYERS[D.GOOD[id0].metal].color : '#c9d1db';
         rect(cx - 6, cy - 3, 12, 5, col); rect(cx - 4, cy - 5, 8, 2, shade(col, 0.3));
         const art = meta.dwarves.find((d) => d.role === 'artisan');
-        if (art) drawDwarf(cx + 14, cy - 6, 1.3, art.hood, art.beard, clock * 6, true, true);
+        if (art) drawD(art, cx + 14, cy - 6, clock * 6, true, true);
         if (Math.sin(clock * 6) > 0.6) { rect(cx - 2, cy - 10, 2, 2, '#fff6c4'); rect(cx + 3, cy - 12, 2, 2, '#ffd34d'); }
         break;
       }
@@ -367,7 +428,7 @@ export function mount(view, params, ui) {
         }
         glow(cx, cy, 20, 0.2, '170,255,200');
         const fm = meta.dwarves.find((d) => d.role === 'farmer');
-        if (fm) drawDwarf(cx + 16, cy - 4, 1.3, fm.hood, fm.beard, clock * 3);
+        if (fm) drawD(fm, cx + 16, cy - 4, clock * 3);
         break;
       }
       case 'runehall': {
@@ -442,6 +503,8 @@ export function mount(view, params, ui) {
         wagon(x + 10, SURFACE_H - 4, P.color, P.color);
       });
       if (meta.rooms.gatehouse) drawDwarf(GATE_X() - (meta.rooms.gatehouse >= 3 ? 84 : 64), GATE_B - 8, 1.6, '#c0392b', '#8e5a2b', clock * 2, false);
+      const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
+      if (fd) drawD(fd, GATE_X() + (meta.rooms.gatehouse >= 3 ? 84 : 64), GATE_B - 8, clock * 1.5, false, true);
     }
     // ----- Great Hall -----
     if (top < SURFACE_H + GREAT_H && top + VH > SURFACE_H) drawGreatHall(SURFACE_H);
@@ -500,7 +563,7 @@ export function mount(view, params, ui) {
       rect(cartX + 3, ty + th - 8, 4, 4, '#222'); rect(cartX + 15, ty + th - 8, 4, 4, '#222');
       const here = miners.filter((_, k) => k % meta.depth === i);
       const crew = here.length ? here : [{ hood: '#7f8c8d', beard: '#5d4037', id: i }];
-      crew.slice(0, 4).forEach((d, k) => drawDwarf(W - 40 - k * 36, ty + th - 22, 2, d.hood, d.beard, clock * 6 + k + d.id, true));
+      crew.slice(0, 4).forEach((d, k) => drawD(d, W - 40 - k * 36, ty + th - 22, clock * 6 + k + d.id, true));
       label(L.name, 12, y + 18, '800 12px system-ui, sans-serif', '#fff');
       label(`${L.metal} · Lv ${meta.shafts[i]} · ${f(R.ore[i] * D.layerValue(i) * R.goldMult)}/s`, 12, y + 18, '700 11px system-ui, sans-serif', L.color, 'after');
       if (vein && vein.layer === i) {
@@ -622,9 +685,29 @@ export function mount(view, params, ui) {
   function drawTabs() {
     tabsEl.replaceChildren(...TABS.map(([id, l]) => h('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); } }, l)));
   }
-  const btnBuy = (label, can, on, sub) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, onclick: on }, label, sub ? h('small', {}, sub) : null);
+  const btnBuy = (label, can, on, sub, tut) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, onclick: on, 'data-tut': tut || null }, label, sub ? h('small', {}, sub) : null);
   const costText = (gold, bc) => `${f(gold)} gold${bc ? ` + ${f(bc.bars)} ${D.layer(bc.metal).metal}` : ''}`;
 
+  function tutorialCard() {
+    const st = D.tutorialStep(meta);
+    if (!st) return null;
+    const waiting = st.needs && !st.needs(meta);
+    return h('div', { class: 'dv-tut' },
+      h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
+      h('b', {}, st.title), h('p', {}, waiting ? `${st.text} (Unlocks when you reach the ${D.layer(1).name}.)` : st.text),
+      h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
+        : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
+  }
+  function showMe(st) {
+    if (st.tab && st.tab !== tab) setTab(st.tab);
+    requestAnimationFrame(() => {
+      const el = st.target && document.querySelector(`[data-tut="${st.target}"]`);
+      if (!el) { toast('Not available just yet: keep mining!'); return; }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('dv-pulse'); void el.offsetWidth; el.classList.add('dv-pulse');
+      setTimeout(() => el.classList.remove('dv-pulse'), 4000);
+    });
+  }
   function renderBody() {
     const scrollY = body.scrollTop;
     if (tab === 'hold') body.replaceChildren(holdTab());
@@ -635,6 +718,8 @@ export function mount(view, params, ui) {
     else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab()));
     else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
     else body.replaceChildren(ledgerTab());
+    const tc = tutorialCard();
+    if (tc) body.prepend(tc);
     body.scrollTop = scrollY;
   }
   function holdTab() {
@@ -657,7 +742,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-card dig' },
         h('b', {}, `Dig to ${L.name}`), h('small', {}, `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}`),
         h('div', { class: 'dv-row' }, h('span', { class: 'dv-cost' }, costText(cd.c.gold, { metal: cd.c.metal, bars: cd.c.bars })),
-          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }))));
+          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig'))));
     }
     // shafts
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'),
@@ -670,7 +755,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-item', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
           h('small', {}, `${f(r.ore[i] * D.layerValue(i) * r.goldMult)} gold/s · ${L.metal}${D.milestone(meta.shafts[i] + n) > D.milestone(meta.shafts[i]) ? ' · ×2 at next milestone!' : ''}`)),
-        btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null)));
+        btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
     }
     // rooms
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Rooms')));
@@ -681,7 +766,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
         h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why)),
         unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok && c.bc && c.bc.metal >= meta.depth ? h('small', { class: 'dv-need' }, c.why)
-          : btnBuy(f(c.gold), c.ok, () => { if (D.upgradeRoom(meta, room.id)) { haptic(10); save(); refresh(); } }, c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : null)) : null));
+          : btnBuy(f(c.gold), c.ok, () => { if (D.upgradeRoom(meta, room.id)) { haptic(10); save(); refresh(); } }, c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : null, 'room-' + room.id)) : null));
     }
     // new hold
     if (meta.depth >= D.PRESTIGE_DEPTH) {
@@ -714,30 +799,41 @@ export function mount(view, params, ui) {
     }
     return '';
   }
+  function chooseFounderForOldHold() {
+    let close = null;
+    const form = founderForm({ confirm: 'Make them founder', onDone: (f0) => { close(); D.adoptFounder(meta, f0); save(); refresh(); toast(`${meta.founder.name} leads the clan. By pick and hammer!`, 2600); } });
+    close = sheet('Choose your founder', form);
+  }
   function dwarvesTab() {
     const r = D.rates(meta);
     let role = store.get('dv:hireRole', 'miner');
     const can = meta.dwarves.length < D.maxDwarves(meta);
     const cost = D.recruitCost(meta);
     const roleSel = h('select', { class: 'dv-select', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === role }, x.name)));
-    const out = [h('div', { class: 'dv-card' },
+    const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
+    const fcard = fd ? h('div', { class: 'dv-card founder' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(fd, 48),
+      h('div', {}, h('b', {}, fd.name), h('small', {}, `Founder of hold #${meta.founder.hold} · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
+      : h('div', { class: 'dv-card founder' }, h('b', {}, 'Your hold has no recorded founder'), h('small', {}, 'Choose one now: they join the clan and their specialty boosts the whole hold.'),
+        h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a founder', true, chooseFounderForOldHold)));
+    const out = [fcard, h('div', { class: 'dv-card' },
       h('b', {}, `The clan · ${meta.dwarves.length}/${D.maxDwarves(meta)} beds`),
       h('small', {}, `Strength by role (counting levels): miners ${r.miners.toFixed(1)} · smiths ${r.smiths.toFixed(1)} · guards ${r.guards.toFixed(1)} · prospectors ${r.prospectors.toFixed(1)} · artisans ${r.artisans.toFixed(1)} · entertainers ${r.entertainers.toFixed(1)} · scribes ${r.scribes.toFixed(1)}`),
       D.libraryStartLevel(meta) ? h('small', {}, `Thanks to the library, new dwarves arrive at level ${D.libraryStartLevel(meta)}.`) : null,
-      h('div', { class: 'dv-row' }, roleSel, btnBuy(can ? `Hire · ${f(cost)}` : 'No beds', can && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } })),
+      h('div', { class: 'dv-row' }, roleSel, btnBuy(can ? `Hire · ${f(cost)}` : 'No beds', can && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } }, null, 'hire')),
       !can ? h('small', {}, 'Upgrade the Halls for more beds.') : null)];
     for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp)) {
       const L = D.dwarfLevel(d);
       const p = (d.xp - D.xpFor(L)) / (D.xpFor(L + 1) - D.xpFor(L));
       const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
       out.push(h('div', { class: 'dv-dwarf' }, portrait(d),
-        h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`),
+        h('div', { class: 'lbl' }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
     }
     out.push(h('p', { class: 'hint' }, 'Dwarves gain experience all the time, even while you’re away. Each level makes them 8% better at their work.'));
     return h('div', {}, ...out);
   }
-  function portrait(d) {
+  function portrait(d) { return bigPortrait(d, 40); }
+  function portraitOld(d) {
     const c = document.createElement('canvas');
     c.width = c.height = 80; c.style.width = c.style.height = '40px'; c.className = 'dv-face';
     const x = c.getContext('2d');
@@ -786,6 +882,9 @@ export function mount(view, params, ui) {
     const out = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
     return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]),
       h('p', { class: 'dv-motto' }, 'The Deep provides.'),
+      h('div', { class: 'row dv-danger' },
+        h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; save(); setTab('hold'); toast('The guide is back at the top of the panel.'); } }, 'Replay the guide'),
+        h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over')),
       h('p', { class: 'hint' }, `Hold #${meta.holdNo} beneath ${D.MOUNTAIN[meta.mountain].name} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
   }
   function craftTab() {
@@ -900,6 +999,17 @@ export function mount(view, params, ui) {
     if (vault.length) { out.push(h('div', { class: 'dv-head' }, h('span', {}, 'In the vault'))); vault.forEach((a) => out.push(art(a, false))); }
     return h('div', {}, ...out);
   }
+  function confirmStartOver() {
+    const close = sheet('Start over completely?', h('div', {},
+      h('p', { class: 'hint' }, 'This erases the whole clan: every hold, dwarf, rune, relic, artifact and book. It can’t be undone. (Your other games are not affected.)'),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => close() }, 'Keep my hold'),
+        h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => {
+          close();
+          const c2 = sheet('Are you sure?', h('div', {}, h('p', { class: 'hint' }, 'Last chance: everything in Deepdelve will be gone.'),
+            h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'No, keep it'),
+              h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => { c2(); erased = true; destroyed = true; store.del(KEY); store.del('dv:tab'); ui.go('#/delve', { replace: true }); } }, 'Erase and start over'))));
+        } }, 'Start over'))));
+  }
   const ago = (t) => { const s = (D.now() - t) / 1000; return s < 60 ? 'just now' : `${D.fmtDur(s)} ago`; };
 
   // ----- sheets -----
@@ -977,7 +1087,12 @@ export function mount(view, params, ui) {
         close();
         const c2 = sheet(`Settle beneath ${m.name}?`, h('div', {}, h('p', { class: 'hint' }, m.desc),
           h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'Not yet'),
-            h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { c2(); D.foundHold(meta, m.id); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! A new hold beneath ${m.name}.`, 2800); } }, 'Set out'))));
+            h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
+              c2();
+              const c3 = sheet(`Who founds the hold beneath ${m.name}?`, founderForm({ intro: 'Each new hold has its own founder. Their specialty shapes this hold; your old founders stay on as veterans of the clan.', confirm: 'Set out', onDone: (f0) => {
+                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! ${meta.founder.name} founds a new hold beneath ${m.name}.`, 3000);
+              } }));
+            } }, 'Choose a founder'))));
       } }, h('b', {}, m.name), h('small', {}, m.desc)))));
   }
   function showHelp() {
@@ -1041,9 +1156,11 @@ export function mount(view, params, ui) {
       toast(cv.sold ? `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} bought ${f(cv.sold)} goods for ${f(cv.gold)} gold${cv.gems ? ` and ${cv.gems} gems` : ''}!` : `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} found nothing it wanted.`, 3200);
     }
     if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * meta.depth), x: 0.2 + Math.random() * 0.6, t: 0 }; nextVeinAt = performance.now() + (120 + Math.random() * 180) * 1000; }
+    const doneSteps = D.advanceTutorial(meta);
+    if (doneSteps.length) { haptic(20); toast(`✓ ${doneSteps[doneSteps.length - 1].title}`, 1800); save(); renderBody(); }
     renderRes(); renderHorn();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
-    if ((saveT += dt) >= 5) { saveT = 0; store.set(KEY, meta); }
+    if ((saveT += dt) >= 5) { saveT = 0; save(); }
   }, 500);
   const onVis = () => {
     if (document.hidden) { save(); return; }
@@ -1057,14 +1174,17 @@ export function mount(view, params, ui) {
 
   // ----- start -----
   drawTabs(); refresh();
-  if (fresh) {
-    save();
+  if (fresh && meta.founder && meta.holdNo === 1 && meta.tut === 0) {
+    meta.welcomed = true; save();
     sheet('Welcome to Deepdelve', h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
-      h('p', { class: 'hint' }, `${meta.dwarves[0].name} has struck the first copper vein beneath Greyhorn. Upgrade the shaft, build a smelter and dig deeper. The hold keeps working while you’re away.`),
+      h('p', { class: 'hint' }, `${meta.founder.name} has struck the first copper vein beneath Greyhorn. The guide at the top of the panel will show you what to build first. The hold keeps working while you’re away.`),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'By pick and hammer!'))));
-  } else if (meta.pending) showAway();
-  else showNews();
+  } else {
+    if (!meta.welcomed) { meta.welcomed = true; save(); }
+    if (meta.pending) showAway();
+    else showNews();
+  }
 
   return () => {
     destroyed = true; save();

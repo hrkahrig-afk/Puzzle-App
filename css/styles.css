@@ -714,3 +714,39 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-motto.loss { color: var(--wrong); }
 .dv-card.warn { border-left: 4px solid var(--wrong); }
 .dv-card.warn .dv-motto { margin: 0; text-align: left; }
+/* Deepdelve founding + guide */
+.dv-founding { overflow-y: auto; padding: 8px 16px 40px; }
+.dv-founding h2 { font-family: var(--serif); text-align: center; margin: 8px 0 0; font-size: 26px; }
+.dv-found-hero { display: flex; align-items: center; gap: 14px; margin: 10px 0 4px; }
+.dv-found-hero .dv-face { border-radius: 16px; background: #3a2a1e; }
+.dv-found-name { flex: 1; min-width: 0; }
+.dv-found-name small { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.dv-found-name .row { display: flex; gap: 8px; margin-top: 4px; }
+.dv-input { flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 650; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); }
+.dv-dice { flex: none; padding: 8px 12px; font-size: 18px; }
+.dv-seg2 { display: flex; }
+.dv-seg2 button { flex: 1; }
+.dv-looks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.dv-look { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border-radius: 12px; border: 2px solid transparent; background: var(--surface-2); color: var(--text); cursor: pointer; }
+.dv-look small { font-size: 10.5px; font-weight: 650; }
+.dv-look.on { border-color: var(--dwarf); background: color-mix(in srgb, var(--dwarf) 14%, var(--surface)); }
+.dv-look .dv-face { border-radius: 10px; }
+.dv-skills { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dv-skill { text-align: left; padding: 8px 10px; border-radius: 12px; border: 2px solid transparent; background: var(--surface-2); color: var(--text); cursor: pointer; }
+.dv-skill b { display: block; font-size: 13.5px; }
+.dv-skill small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.3; margin-top: 2px; }
+.dv-skill.on { border-color: var(--dwarf); background: color-mix(in srgb, var(--dwarf) 14%, var(--surface)); }
+.dv-tut { background: linear-gradient(135deg, color-mix(in srgb, var(--dwarf) 18%, var(--surface)), var(--surface)); border: 1.5px solid color-mix(in srgb, var(--dwarf) 55%, transparent); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.dv-tut-head { display: flex; justify-content: space-between; align-items: center; }
+.dv-tut-head small { color: var(--dwarf); font-weight: 800; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+.dv-tut-skip { border: 0; background: none; color: var(--muted); font-size: 12.5px; cursor: pointer; padding: 2px; }
+.dv-tut b { display: block; font-size: 16px; margin-top: 2px; }
+.dv-tut p { margin: 4px 0 6px; font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.dv-tut .row { display: flex; }
+.dv-tut .btn { flex: none; padding: 8px 16px; }
+@keyframes dvpulse2 { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 196, 60, 0); } 50% { box-shadow: 0 0 0 6px rgba(255, 196, 60, .85); } }
+.dv-pulse { animation: dvpulse2 .8s ease-in-out 5; position: relative; z-index: 1; }
+.dv-danger { display: flex; gap: 10px; margin-top: 16px; }
+.btn.danger { color: var(--wrong); }
+.dv-card.founder { border-left: 4px solid #ffd23f; }
+.dv-card.founder small { display: block; margin-top: 2px; }
