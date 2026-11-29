@@ -50,7 +50,8 @@ export function mount(view, params, ui) {
   const octx = canvas.getContext('2d');
   const pix = document.createElement('canvas');
   let ctx = pix.getContext('2d');
-  const PX = 3;
+  // each art pixel is a whole number of device pixels, so nothing is ever blurred
+  let PX = 2, DEV = 4;
   let W = 300, VH = 200, dpr = 1;
   const totalH = () => yLayer(meta.depth + 2);
   function fit() {
@@ -58,7 +59,9 @@ export function mount(view, params, ui) {
     dpr = Math.min(2.5, window.devicePixelRatio || 1);
     canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(VH * dpr);
     canvas.style.width = W + 'px'; canvas.style.height = VH + 'px';
-    pix.width = Math.ceil(W / PX) + 1; pix.height = Math.ceil(VH / PX) + 2;
+    DEV = Math.max(2, Math.round(2 * dpr));
+    PX = DEV / dpr;
+    pix.width = Math.ceil((W * dpr) / DEV) + 1; pix.height = Math.ceil((VH * dpr) / DEV) + 2;
     ctx = pix.getContext('2d');
     spacer.style.height = Math.max(0, totalH() - VH) + 'px';
   }
@@ -102,24 +105,54 @@ export function mount(view, params, ui) {
   fit();
 
   // ----- sprites -----
-  function rect(x, y, w, hh, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(hh)); }
-  function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false) {
-    ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.scale(flip ? -s : s, s);
-    const step = Math.sin(phase) > 0 ? 1 : 0;
-    ctx.fillStyle = '#3b2a1e'; ctx.fillRect(-3, 6, 2, 4 + step); ctx.fillRect(1, 6, 2, 5 - step);
-    ctx.fillStyle = hood; ctx.fillRect(-4, -1, 8, 8);
-    ctx.fillStyle = shade(hood, -0.3); ctx.fillRect(-4, 5, 8, 2);
-    ctx.fillStyle = '#f2c79b'; ctx.fillRect(-3, -6, 6, 5);
-    ctx.fillStyle = beard; ctx.fillRect(-3, -3, 6, 3); ctx.fillRect(-2, 0, 4, 3); ctx.fillRect(-1, 3, 2, 1);
-    ctx.fillStyle = '#2b201b'; ctx.fillRect(-2, -5, 1, 1); ctx.fillRect(1, -5, 1, 1);
-    ctx.fillStyle = '#9aa3ad'; ctx.fillRect(-4, -8, 8, 3); ctx.fillStyle = '#c9d1db'; ctx.fillRect(-3, -9, 6, 1);
-    if (swing) {
-      ctx.save(); ctx.translate(3, 1); ctx.rotate(-1.1 + (Math.sin(phase * 2) > 0 ? 1.3 : 0));
-      ctx.fillStyle = '#7a5536'; ctx.fillRect(0, -1, 8, 2);
-      ctx.fillStyle = '#c9d1db'; ctx.fillRect(7, -4, 2, 8);
-      ctx.restore();
+  const snap = (v) => Math.round(v / PX) * PX;
+  function rect(x, y, w, hh, c) {
+    ctx.fillStyle = c;
+    const x0 = snap(x), y0 = snap(y);
+    ctx.fillRect(x0, y0, Math.max(PX, snap(x + w) - x0), Math.max(PX, snap(y + hh) - y0));
+  }
+  // filled shapes are drawn row by row on the pixel grid, with no smoothing
+  function poly(points, c, yMin = -Infinity, yMax = Infinity) {
+    let lo = Infinity, hi = -Infinity;
+    for (const [, py] of points) { lo = Math.min(lo, py); hi = Math.max(hi, py); }
+    lo = Math.max(lo, yMin); hi = Math.min(hi, yMax);
+    ctx.fillStyle = c;
+    for (let y = snap(lo); y < hi; y += PX) {
+      const yc = y + PX / 2, xs = [];
+      for (let i = 0; i < points.length; i++) {
+        const [x1, y1] = points[i], [x2, y2] = points[(i + 1) % points.length];
+        if ((y1 <= yc && y2 > yc) || (y2 <= yc && y1 > yc)) xs.push(x1 + ((yc - y1) * (x2 - x1)) / (y2 - y1));
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) { const a = snap(xs[k]), b = snap(xs[k + 1]); if (b > a) ctx.fillRect(a, y, b - a, PX); }
     }
-    ctx.restore();
+  }
+  function disc(x, y, r, c, top = false) {
+    ctx.fillStyle = c;
+    for (let dy = -r; dy <= (top ? 0 : r); dy += PX) {
+      const hw = Math.sqrt(Math.max(0, r * r - dy * dy));
+      if (hw < PX / 2) continue;
+      const a = snap(x - hw), b = snap(x + hw);
+      ctx.fillRect(a, snap(y + dy), Math.max(PX, b - a), PX);
+    }
+  }
+  // a doorway: straight sides with a round top
+  function arch(x, bottom, hw, height, c) { rect(x - hw, bottom - height + hw, hw * 2, height - hw, c); disc(x, bottom - height + hw, hw, c, true); }
+  function bands(y0, y1, cols) { const n = cols.length, hh = (y1 - y0) / n; cols.forEach((c, k) => rect(0, y0 + k * hh, W, hh + PX, c)); }
+  // a little pixel dwarf, 7 art pixels wide and 11 tall, standing on (x, y)
+  function drawDwarf(x, y, s, hood, beard, phase, swing = false, flip = false) {
+    const u = PX, ox = snap(x), oy = snap(y + 6);
+    const px = (cx, cy, w, hh, c) => { const xx = flip ? -cx - w + 1 : cx; ctx.fillStyle = c; ctx.fillRect(ox + xx * u, oy + cy * u, w * u, hh * u); };
+    const walk = Math.sin(phase) > 0;
+    px(-2, 3, 2, walk ? 2 : 1, '#3b2a1e'); px(1, 3, 2, walk ? 1 : 2, '#3b2a1e');      // legs
+    px(-3, -2, 7, 5, hood); px(-3, 2, 7, 1, shade(hood, -0.35));                      // body and belt
+    px(-2, -6, 5, 1, '#c9d1db'); px(-3, -5, 7, 1, '#9aa3ad');                          // helmet
+    px(-2, -4, 5, 2, '#f2c79b'); px(-1, -4, 1, 1, '#2b201b'); px(1, -4, 1, 1, '#2b201b'); // face
+    px(-2, -2, 5, 2, beard); px(-1, 0, 3, 1, beard); px(0, 1, 1, 1, beard);            // beard
+    if (swing) {
+      if (Math.sin(phase * 2) > 0) { px(3, -4, 1, 4, '#7a5536'); px(2, -5, 3, 1, '#c9d1db'); }
+      else { px(3, -1, 4, 1, '#7a5536'); px(6, -2, 1, 3, '#c9d1db'); }
+    }
   }
   function shade(hex, f0) {
     const n = parseInt(hex.slice(1), 16);
@@ -128,9 +161,9 @@ export function mount(view, params, ui) {
     return `rgb(${Math.round((t - r) * p + r)},${Math.round((t - g) * p + g)},${Math.round((t - b) * p + b)})`;
   }
   function glow(x, y, r, a = 0.8, col = '255,190,90') {
-    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
-    g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
-    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    disc(x, y, r, `rgba(${col},${a * 0.18})`);
+    disc(x, y, r * 0.66, `rgba(${col},${a * 0.22})`);
+    disc(x, y, r * 0.36, `rgba(${col},${a * 0.3})`);
   }
   function torch(x, y) { rect(x - 1, y, 2, 6, '#5c3f27'); const fl = Math.sin(clock * 13 + x) > 0; rect(x - 2, y - 4, 4, 4, fl ? '#ffb02e' : '#ff7a1e'); rect(x - 1, y - 6, 2, 2, '#ffe28a'); glow(x, y - 3, 14, 0.55 + 0.15 * Math.sin(clock * 9 + x)); }
   function statue(x, y, s, col = '#8f93a3') {
@@ -152,7 +185,7 @@ export function mount(view, params, ui) {
   }
   function wagon(x, y, col, flag) {
     rect(x, y - 8, 22, 7, '#7a5536');
-    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x + 1, y - 8); ctx.quadraticCurveTo(x + 11, y - 20, x + 21, y - 8); ctx.fill();
+    disc(x + 11, y - 8, 10, col, true);
     rect(x + 3, y - 2, 4, 4, '#2b201b'); rect(x + 15, y - 2, 4, 4, '#2b201b');
     rect(x - 10, y - 9, 9, 5, '#8b6b4a'); rect(x - 12, y - 11, 4, 4, '#8b6b4a'); rect(x - 9, y - 4, 2, 4, '#5c3f27'); rect(x - 4, y - 4, 2, 4, '#5c3f27');
     rect(x + 20, y - 26, 1, 14, '#5c3f27'); rect(x + 21, y - 26, 6, 4, flag);
@@ -164,7 +197,7 @@ export function mount(view, params, ui) {
     if (stage >= 3) { // colossal columns and a pediment, cut into the mountainside
       const top = 52;
       for (const dx of [-44, -26, 26, 44]) column(gx + dx, top + 10, gb, 10, '#a7adbd');
-      ctx.fillStyle = '#b5bbca'; ctx.beginPath(); ctx.moveTo(gx - 54, top + 12); ctx.lineTo(gx, top - 6); ctx.lineTo(gx + 54, top + 12); ctx.closePath(); ctx.fill();
+      poly([[gx - 54, top + 12], [gx, top - 6], [gx + 54, top + 12]], '#b5bbca');
       rect(gx - 54, top + 10, 108, 4, '#8d93a3');
       if (stage >= 5) rect(gx - 50, top + 5, 100, 2, '#ffd34d');
     }
@@ -179,7 +212,7 @@ export function mount(view, params, ui) {
       for (let k = -12; k <= 12; k += 4) rect(gx + k, fy - 2, 1, 18 - Math.abs(k) * 0.6, '#7d8393');
     }
     if (stage === 0) { // a rough-cut tunnel with timber props
-      ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.ellipse(gx, gb - 9, 9, 10, 0, Math.PI, 0); ctx.lineTo(gx + 9, gb); ctx.lineTo(gx - 9, gb); ctx.fill();
+      arch(gx, gb, 9, 19, '#1a1210');
       rect(gx - 11, gb - 14, 3, 14, '#7a5536'); rect(gx + 8, gb - 14, 3, 14, '#7a5536'); rect(gx - 12, gb - 16, 24, 3, '#7a5536');
       torch(gx + 16, gb - 14);
       return;
@@ -188,11 +221,11 @@ export function mount(view, params, ui) {
     const fw = stage >= 2 ? 22 : 18, fh = stage >= 2 ? 42 : 36;
     rect(gx - fw, gb - fh, fw * 2, fh, '#7b7f8f');
     for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 4; c2++) if ((r2 + c2) % 2) rect(gx - fw + c2 * (fw / 2), gb - fh + r2 * (fh / 4), fw / 2, fh / 4, '#6a6e7d');
-    ctx.fillStyle = '#8f93a3'; ctx.beginPath(); ctx.moveTo(gx - fw - 4, gb - fh); ctx.lineTo(gx, gb - fh - 10); ctx.lineTo(gx + fw + 4, gb - fh); ctx.closePath(); ctx.fill();
+    poly([[gx - fw - 4, gb - fh], [gx, gb - fh - 10], [gx + fw + 4, gb - fh]], '#8f93a3');
     // the doors
     const dw = stage >= 2 ? 12 : 10, dh = stage >= 2 ? 30 : 24;
     const door = stage >= 5 ? '#bfe8ff' : stage >= 2 ? '#4a4f5c' : '#1a1210';
-    ctx.fillStyle = door; ctx.beginPath(); ctx.moveTo(gx - dw, gb); ctx.lineTo(gx - dw, gb - dh + dw); ctx.arc(gx, gb - dh + dw, dw, Math.PI, 0); ctx.lineTo(gx + dw, gb); ctx.closePath(); ctx.fill();
+    arch(gx, gb, dw, dh, door);
     if (stage >= 2) {
       rect(gx - 0.5, gb - dh, 1, dh, '#2b2f3a');
       for (const yy of [gb - 6, gb - 14, gb - 22]) rect(gx - dw, yy, dw * 2, 1.5, stage >= 5 ? '#ffd34d' : '#22252e');
@@ -203,7 +236,7 @@ export function mount(view, params, ui) {
     // banners
     if (stage < 3) {
       rect(gx - 1, gb - fh - 30, 2, 22, '#5c3f27');
-      ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(gx + 1, gb - fh - 30); ctx.lineTo(gx + 14 + (Math.sin(clock * 4) > 0 ? 2 : 0), gb - fh - 25); ctx.lineTo(gx + 1, gb - fh - 20); ctx.fill();
+      poly([[gx + 1, gb - fh - 30], [gx + 14 + (Math.sin(clock * 4) > 0 ? 2 : 0), gb - fh - 25], [gx + 1, gb - fh - 20]], '#c0392b');
     } else for (const dx of [-35, 35]) { rect(gx + dx - 4, 66, 8, 22, '#c0392b'); rect(gx + dx - 4, 66, 8, 2, '#ffd34d'); rect(gx + dx - 2, 82, 4, 2, '#ffd34d'); }
     if (stage >= 2) { // guardian statues flank the gate
       const sc = stage >= 4 ? 1.9 : 1.55, dx = stage >= 3 ? 62 : 44;
@@ -215,9 +248,7 @@ export function mount(view, params, ui) {
   // ----- the Great Hall -----
   function drawGreatHall(y) {
     const L = meta.rooms.greathall;
-    const g = ctx.createLinearGradient(0, y, 0, y + GREAT_H);
-    g.addColorStop(0, '#4a3d33'); g.addColorStop(1, '#3a2f28');
-    ctx.fillStyle = g; ctx.fillRect(0, y, W, GREAT_H);
+    bands(y, y + GREAT_H, ['#4a3d33', '#45392f', '#40352c', '#3a2f28']);
     const fy = y + GREAT_H - 14;
     rect(0, fy, W, 14, L >= 5 ? '#6b5a3a' : '#5a4a3c');
     for (let x = 0; x < W; x += 16) rect(x, fy, 1, 14, 'rgba(0,0,0,.25)');
@@ -353,7 +384,7 @@ export function mount(view, params, ui) {
   function draw() {
     const nowp = performance.now();
     const dt = Math.min(0.1, (nowp - last) / 1000); last = nowp; clock += dt;
-    const top = Math.round(scroller.scrollTop / PX) * PX;
+    const top = snap(scroller.scrollTop);
     labels = [];
     ctx.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
     ctx.clearRect(0, 0, W, VH + PX * 2);
@@ -365,35 +396,28 @@ export function mount(view, params, ui) {
     const hr = new Date().getHours() + new Date().getMinutes() / 60;
     const day = hr >= 6 && hr < 19;
     if (top < SURFACE_H) {
-      const sky = ctx.createLinearGradient(0, 0, 0, SURFACE_H);
-      if (day) { sky.addColorStop(0, '#4aa0ff'); sky.addColorStop(1, '#ffd9a8'); } else { sky.addColorStop(0, '#0b1030'); sky.addColorStop(1, '#3a2a5c'); }
-      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, SURFACE_H);
+      bands(0, SURFACE_H, day ? ['#3f97ff', '#5aa8ff', '#7ebcff', '#a8ccf0', '#d6d6d0', '#ffd9a8'] : ['#0b1030', '#141640', '#1d1c4a', '#272250', '#312656', '#3a2a5c']);
       if (!day) for (let k = 0; k < 30; k++) if (Math.sin(clock + k) > -0.3) rect((k * 97) % W, (k * 37) % (SURFACE_H * 0.5), 3, 3, '#fff');
       rect(W * 0.08, 16, 18, 18, day ? '#fff6c4' : '#e9eefc'); rect(W * 0.08 - 3, 19, 24, 12, day ? '#fff6c4' : '#e9eefc');
       // clouds
       if (day) for (let k = 0; k < 3; k++) { const cx0 = ((clock * 4 + k * 140) % (W + 80)) - 40; rect(cx0, 30 + k * 12, 30, 6, 'rgba(255,255,255,.85)'); rect(cx0 + 6, 25 + k * 12, 16, 6, 'rgba(255,255,255,.85)'); }
       const far = [[0, 74], [0.12, 46], [0.24, 66], [0.36, 38], [0.5, 60], [0.7, 30], [0.84, 54], [1, 40]];
-      ctx.fillStyle = day ? '#8a9ac0' : '#2a2d48';
-      ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of far) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); ctx.fill();
+      poly([[0, SURFACE_H], ...far.map(([px, py]) => [px * W, py]), [W, SURFACE_H]], day ? '#8a9ac0' : '#2a2d48');
       const M = [[0, 134], [0.08, 118], [0.18, 122], [0.33, 64], [0.45, 40], [0.55, 12], [0.66, 46], [0.74, 38], [0.86, 76], [1, 100]];
-      const mPath = () => { ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of M) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); };
-      ctx.fillStyle = day ? '#9c8a78' : '#4a4152'; mPath(); ctx.fill();
-      ctx.save(); mPath(); ctx.clip();
+      const mPts = [[0, SURFACE_H], ...M.map(([px, py]) => [px * W, py]), [W, SURFACE_H]];
+      poly(mPts, day ? '#9c8a78' : '#4a4152');
       // stylised rock bands
-      for (let k = 0; k < 8; k++) rect(0, 40 + k * 14, W, 6, k % 2 ? (day ? '#8d7b69' : '#433a4a') : (day ? '#a8957f' : '#51475a'));
-      ctx.fillStyle = 'rgba(0,0,0,.18)';
-      ctx.beginPath(); ctx.moveTo(W * 0.55, 12); ctx.lineTo(W * 0.66, 46); ctx.lineTo(W * 0.74, 38); ctx.lineTo(W * 0.86, 76); ctx.lineTo(W, 100); ctx.lineTo(W, SURFACE_H); ctx.lineTo(W * 0.62, SURFACE_H); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = day ? '#ffffff' : '#c9d3f0';
-      ctx.beginPath(); ctx.moveTo(W * 0.45, 40); ctx.lineTo(W * 0.55, 12); ctx.lineTo(W * 0.66, 46); ctx.lineTo(W * 0.62, 40); ctx.lineTo(W * 0.595, 50); ctx.lineTo(W * 0.565, 38); ctx.lineTo(W * 0.53, 48); ctx.lineTo(W * 0.5, 40); ctx.lineTo(W * 0.475, 48); ctx.closePath(); ctx.fill();
+      for (let k = 0; k < 8; k++) poly(mPts, k % 2 ? (day ? '#8d7b69' : '#433a4a') : (day ? '#a8957f' : '#51475a'), 40 + k * 14, 46 + k * 14);
+      poly([[W * 0.55, 12], [W * 0.66, 46], [W * 0.74, 38], [W * 0.86, 76], [W, 100], [W, SURFACE_H], [W * 0.62, SURFACE_H]], 'rgba(0,0,0,.18)');
+      poly([[W * 0.45, 40], [W * 0.55, 12], [W * 0.66, 46], [W * 0.62, 40], [W * 0.595, 50], [W * 0.565, 38], [W * 0.53, 48], [W * 0.5, 40], [W * 0.475, 48]], day ? '#ffffff' : '#c9d3f0');
       // entry passage into the halls
       rect(GATE_X(), GATE_B - 14, W * 0.26, 12, '#1a1210');
       rect(W * 0.76, GATE_B - 14, 12, SURFACE_H - GATE_B + 16, '#1a1210');
       for (const lx of [0.64, 0.72]) torchFlame(W * lx, GATE_B - 6);
       rect(W * 0.7 - 3, 46, 6, 10, '#1a1210');
-      ctx.restore();
       for (let k = 0; k < 5; k++) { const p = ((clock * 0.18 + k / 5) % 1); const s0 = 3 + p * 8; rect(W * 0.7 + Math.sin(p * 6 + k) * 6 + p * 18 - s0 / 2, 46 - p * 40 - s0 / 2, s0, s0, `rgba(${day ? '230,230,235' : '150,150,170'},${0.55 * (1 - p)})`); }
       // ledge, path and pines
-      ctx.fillStyle = day ? '#8c7a66' : '#3f3634'; ctx.beginPath(); ctx.moveTo(W * 0.06, GATE_B); ctx.lineTo(W * 0.74, GATE_B); ctx.lineTo(W * 0.74, GATE_B + 6); ctx.lineTo(W * 0.08, GATE_B + 6); ctx.closePath(); ctx.fill();
+      poly([[W * 0.06, GATE_B], [W * 0.74, GATE_B], [W * 0.74, GATE_B + 6], [W * 0.08, GATE_B + 6]], day ? '#8c7a66' : '#3f3634');
       for (let k = 0; k < 6; k++) rect(W * (0.0 + k * 0.012), GATE_B + 18 - k * 3, 6, 2, day ? '#c9a77a' : '#6e5a44');
       const pine = (x, y, s0) => { const c = day ? '#2f6b45' : '#1d3b2b'; for (let k = 0; k < 4; k++) rect(x - (k + 1) * 2 * s0, y - 16 * s0 + k * 4 * s0, (k + 1) * 4 * s0, 4 * s0, c); rect(x - 1, y, 2, 3 * s0, '#5c3f27'); };
       pine(W * 0.9, 116, 0.9); pine(W * 0.95, 120, 1.1); pine(W * 0.84, 106, 0.7);
@@ -423,9 +447,7 @@ export function mount(view, params, ui) {
     if (top < SURFACE_H + GREAT_H && top + VH > SURFACE_H) drawGreatHall(SURFACE_H);
     // ----- rooms -----
     if (top < ROOMS_TOP + ROOMS_H && top + VH > ROOMS_TOP) {
-      const rock = ctx.createLinearGradient(0, ROOMS_TOP, 0, ROOMS_TOP + ROOMS_H);
-      rock.addColorStop(0, '#6b5a4a'); rock.addColorStop(1, '#55463a');
-      ctx.fillStyle = rock; ctx.fillRect(0, ROOMS_TOP, W, ROOMS_H);
+      bands(ROOMS_TOP, ROOMS_TOP + ROOMS_H, ['#6b5a4a', '#655446', '#5f4f42', '#5a4a3e', '#55463a']);
       for (let k = 0; k < 40; k++) rect((k * 73) % W, ROOMS_TOP + (k * 41) % ROOMS_H, 6, 3, 'rgba(0,0,0,.12)');
       for (const r of roomRects()) {
         const locked = !D.roomUnlocked(meta, r.id);
@@ -496,10 +518,11 @@ export function mount(view, params, ui) {
     rect(1, lift, 8, 12, '#c9a227');
 
     // ----- blit the pixel layer, then crisp text on top -----
-    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.setTransform(1, 0, 0, 1, 0, 0);
     octx.imageSmoothingEnabled = false;
-    octx.clearRect(0, 0, W, VH);
-    octx.drawImage(pix, 0, 0, pix.width, pix.height, 0, 0, pix.width * PX, pix.height * PX);
+    octx.clearRect(0, 0, canvas.width, canvas.height);
+    octx.drawImage(pix, 0, 0, pix.width, pix.height, 0, 0, pix.width * DEV, pix.height * DEV);
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     octx.translate(sx, -top);
     octx.textBaseline = 'alphabetic';
     let lastEnd = 0;
