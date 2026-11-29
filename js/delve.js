@@ -4,7 +4,7 @@ import * as D from './delve-engine.js';
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;
-const SURFACE_H = 120, ROOMS_H = 190, LAYER_H = 100;
+const SURFACE_H = 150, ROOMS_H = 190, LAYER_H = 100;
 
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
@@ -175,31 +175,71 @@ export function mount(view, params, ui) {
     const sx = shake ? (Math.random() - 0.5) * shake : 0;
     shake = Math.max(0, shake - dt * 20);
     ctx.translate(sx, -top);
-    // ----- surface: sky follows the time of day -----
+    // ----- surface: the hold is carved into the mountain; sky follows the time of day -----
     const hr = new Date().getHours() + new Date().getMinutes() / 60;
     const day = hr >= 6 && hr < 19;
     const sky = ctx.createLinearGradient(0, 0, 0, SURFACE_H);
-    if (day) { sky.addColorStop(0, '#6fb7ff'); sky.addColorStop(1, '#ffd9a8'); } else { sky.addColorStop(0, '#0b1030'); sky.addColorStop(1, '#3a2a5c'); }
+    if (day) { sky.addColorStop(0, '#5aa8ff'); sky.addColorStop(1, '#ffd9a8'); } else { sky.addColorStop(0, '#0b1030'); sky.addColorStop(1, '#3a2a5c'); }
     ctx.fillStyle = sky; ctx.fillRect(0, 0, W, SURFACE_H);
-    if (!day) for (let k = 0; k < 30; k++) { ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.4 * Math.sin(clock + k)})`; ctx.fillRect((k * 97) % W, (k * 37) % (SURFACE_H * 0.6), 1.5, 1.5); }
+    if (!day) for (let k = 0; k < 30; k++) { ctx.fillStyle = `rgba(255,255,255,${0.4 + 0.4 * Math.sin(clock + k)})`; ctx.fillRect((k * 97) % W, (k * 37) % (SURFACE_H * 0.5), 1.5, 1.5); }
     ctx.fillStyle = day ? '#fff6c4' : '#e9eefc';
-    ctx.beginPath(); ctx.arc(W * 0.82, 26, day ? 13 : 10, 0, Math.PI * 2); ctx.fill();
-    // mountains
-    const peaks = [[0, 95], [0.12, 55], [0.25, 80], [0.42, 22], [0.58, 70], [0.72, 40], [0.88, 78], [1, 60]];
-    ctx.fillStyle = day ? '#7d8aa0' : '#2c2f45';
-    ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of peaks) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(W * 0.12, 26, day ? 12 : 9, 0, Math.PI * 2); ctx.fill();
+    // far range
+    const far = [[0, 74], [0.12, 46], [0.24, 66], [0.36, 38], [0.5, 60], [0.7, 30], [0.84, 54], [1, 40]];
+    ctx.fillStyle = day ? 'rgba(120,140,175,.55)' : 'rgba(40,44,70,.8)';
+    ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of far) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); ctx.fill();
+    // the hold's mountain
+    const M = [[0, 132], [0.1, 110], [0.2, 118], [0.33, 62], [0.45, 38], [0.55, 14], [0.66, 44], [0.74, 38], [0.86, 74], [1, 100]];
+    const mPath = () => { ctx.beginPath(); ctx.moveTo(0, SURFACE_H); for (const [px, py] of M) ctx.lineTo(px * W, py); ctx.lineTo(W, SURFACE_H); ctx.closePath(); };
+    const mg = ctx.createLinearGradient(0, 10, 0, SURFACE_H);
+    mg.addColorStop(0, day ? '#a39383' : '#4a4152'); mg.addColorStop(1, day ? '#6b5a4a' : '#3d3330');
+    ctx.fillStyle = mg; mPath(); ctx.fill();
+    ctx.save(); mPath(); ctx.clip();
+    // rock strata and shading
+    ctx.strokeStyle = 'rgba(40,25,15,.22)'; ctx.lineWidth = 2;
+    for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.moveTo(-20, 60 + k * 18); ctx.quadraticCurveTo(W * 0.5, 40 + k * 18 + (k % 2 ? 14 : -6), W + 20, 70 + k * 16); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(0,0,0,.16)';
+    ctx.beginPath(); ctx.moveTo(W * 0.55, 14); ctx.lineTo(W * 0.66, 44); ctx.lineTo(W * 0.74, 38); ctx.lineTo(W * 0.86, 74); ctx.lineTo(W, 100); ctx.lineTo(W, SURFACE_H); ctx.lineTo(W * 0.62, SURFACE_H); ctx.closePath(); ctx.fill();
+    // snow cap
     ctx.fillStyle = day ? '#ffffff' : '#c9d3f0';
-    ctx.beginPath(); ctx.moveTo(0.42 * W - 18, 22 + 22); ctx.lineTo(0.42 * W, 22); ctx.lineTo(0.42 * W + 16, 22 + 20); ctx.lineTo(0.42 * W + 4, 22 + 14); ctx.closePath(); ctx.fill();
-    // gate
-    const gx = W * 0.5;
-    ctx.fillStyle = '#5c5f70'; ctx.fillRect(gx - 34, SURFACE_H - 46, 68, 46);
-    ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.moveTo(gx - 20, SURFACE_H); ctx.lineTo(gx - 20, SURFACE_H - 26); ctx.arc(gx, SURFACE_H - 26, 20, Math.PI, 0); ctx.lineTo(gx + 20, SURFACE_H); ctx.closePath(); ctx.fill();
-    const tg = (tx) => { const g = ctx.createRadialGradient(tx, SURFACE_H - 30, 1, tx, SURFACE_H - 30, 12); g.addColorStop(0, `rgba(255,210,100,${0.8 + 0.2 * Math.sin(clock * 11 + tx)})`); g.addColorStop(1, 'rgba(255,120,30,0)'); ctx.fillStyle = g; ctx.fillRect(tx - 12, SURFACE_H - 42, 24, 24); };
-    tg(gx - 28); tg(gx + 28);
-    ctx.fillStyle = '#c0392b'; ctx.fillRect(gx - 1, SURFACE_H - 70, 2, 24); ctx.beginPath(); ctx.moveTo(gx + 1, SURFACE_H - 70); ctx.lineTo(gx + 16 + Math.sin(clock * 4) * 2, SURFACE_H - 65); ctx.lineTo(gx + 1, SURFACE_H - 60); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(W * 0.45, 38); ctx.lineTo(W * 0.55, 14); ctx.lineTo(W * 0.66, 44); ctx.lineTo(W * 0.62, 40); ctx.lineTo(W * 0.595, 48); ctx.lineTo(W * 0.565, 38); ctx.lineTo(W * 0.53, 46); ctx.lineTo(W * 0.5, 40); ctx.lineTo(W * 0.475, 46); ctx.closePath(); ctx.fill();
+    // the entry tunnel from the gate down into the halls, lit by lanterns
+    ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(W * 0.25, 110); ctx.lineTo(W * 0.56, 110); ctx.lineTo(W * 0.62, SURFACE_H + 4); ctx.stroke();
+    ctx.lineCap = 'butt';
+    for (const lx of [0.4, 0.5]) { const gl = ctx.createRadialGradient(W * lx, 110, 1, W * lx, 110, 14); gl.addColorStop(0, `rgba(255,200,110,${0.75 + 0.2 * Math.sin(clock * 8 + lx * 9)})`); gl.addColorStop(1, 'rgba(255,150,50,0)'); ctx.fillStyle = gl; ctx.fillRect(W * lx - 14, 96, 28, 28); }
+    // forge vents near the summit
+    ctx.fillStyle = '#1a1210'; ctx.fillRect(W * 0.7 - 3, 44, 6, 10);
+    ctx.restore();
+    // smoke from the vents
+    for (let k = 0; k < 5; k++) {
+      const p = ((clock * 0.18 + k / 5) % 1);
+      ctx.fillStyle = `rgba(${day ? '230,230,235' : '150,150,170'},${0.5 * (1 - p)})`;
+      ctx.beginPath(); ctx.arc(W * 0.7 + Math.sin(p * 6 + k) * 6 + p * 18, 44 - p * 40, 3 + p * 8, 0, Math.PI * 2); ctx.fill();
+    }
+    // path up the slope to a ledge, with pines at the foot
+    ctx.strokeStyle = day ? '#c9a77a' : '#6e5a44'; ctx.lineWidth = 3; ctx.setLineDash([5, 3]);
+    ctx.beginPath(); ctx.moveTo(0, 136); ctx.lineTo(W * 0.07, 126); ctx.lineTo(W * 0.03, 120); ctx.lineTo(W * 0.12, 118); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = day ? '#8c7a66' : '#3f3634';
+    ctx.beginPath(); ctx.moveTo(W * 0.1, 118); ctx.lineTo(W * 0.31, 118); ctx.lineTo(W * 0.31, 124); ctx.lineTo(W * 0.12, 124); ctx.closePath(); ctx.fill();
+    const pine = (x, y, s) => { ctx.fillStyle = day ? '#2f6b45' : '#1d3b2b'; ctx.beginPath(); ctx.moveTo(x, y - 16 * s); ctx.lineTo(x + 7 * s, y); ctx.lineTo(x - 7 * s, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#5c3f27'; ctx.fillRect(x - 1, y, 2, 3 * s); };
+    pine(W * 0.05, 140, 1); pine(W * 0.11, 142, 0.8); pine(W * 0.9, 112, 0.9); pine(W * 0.95, 116, 1.1); pine(W * 0.84, 104, 0.7);
+    // the great gate, carved into the mountain face
+    const gx = W * 0.25, gb = 118;
+    ctx.fillStyle = '#7b7f8f'; ctx.fillRect(gx - 22, gb - 40, 44, 40);
+    ctx.fillStyle = '#6a6e7d'; for (let r2 = 0; r2 < 4; r2++) for (let c2 = 0; c2 < 4; c2++) if ((r2 + c2) % 2) ctx.fillRect(gx - 22 + c2 * 11, gb - 40 + r2 * 10, 11, 10);
+    ctx.fillStyle = '#8f93a3'; ctx.beginPath(); ctx.moveTo(gx - 26, gb - 40); ctx.lineTo(gx, gb - 52); ctx.lineTo(gx + 26, gb - 40); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.moveTo(gx - 12, gb); ctx.lineTo(gx - 12, gb - 18); ctx.arc(gx, gb - 18, 12, Math.PI, 0); ctx.lineTo(gx + 12, gb); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(gx, gb - 18, 14, Math.PI, 0); ctx.stroke();
+    const tg = (tx) => { const g2 = ctx.createRadialGradient(tx, gb - 22, 1, tx, gb - 22, 11); g2.addColorStop(0, `rgba(255,210,100,${0.8 + 0.2 * Math.sin(clock * 11 + tx)})`); g2.addColorStop(1, 'rgba(255,120,30,0)'); ctx.fillStyle = g2; ctx.fillRect(tx - 11, gb - 33, 22, 22); };
+    tg(gx - 17); tg(gx + 17);
+    ctx.fillStyle = '#5c3f27'; ctx.fillRect(gx - 1, gb - 72, 2, 22);
+    ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(gx + 1, gb - 72); ctx.lineTo(gx + 15 + Math.sin(clock * 4) * 2, gb - 67); ctx.lineTo(gx + 1, gb - 62); ctx.fill();
+    // a guard on the ledge
+    drawDwarf(gx - 34, gb - 8, 1.1, '#c0392b', '#8e5a2b', clock * 2, false);
     // ----- upper hold (rooms) -----
     const rock = ctx.createLinearGradient(0, SURFACE_H, 0, SURFACE_H + ROOMS_H);
-    rock.addColorStop(0, '#6b5a4a'); rock.addColorStop(1, '#55463a');
+    rock.addColorStop(0, day ? '#6b5a4a' : '#3d3330'); rock.addColorStop(1, '#55463a');
     ctx.fillStyle = rock; ctx.fillRect(0, SURFACE_H, W, ROOMS_H);
     ROOM_ORDER.forEach((id, k) => {
       const r = roomRect(k);
