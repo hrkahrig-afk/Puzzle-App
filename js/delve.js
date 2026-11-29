@@ -783,6 +783,7 @@ export function mount(view, params, ui) {
   function ledgerTab() {
     const out = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
     return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]),
+      h('p', { class: 'dv-motto' }, 'The Deep provides.'),
       h('p', { class: 'hint' }, `Hold #${meta.holdNo} beneath ${D.MOUNTAIN[meta.mountain].name} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
   }
   function craftTab() {
@@ -920,6 +921,7 @@ export function mount(view, params, ui) {
     const p = meta.pending;
     if (!p) return;
     const kids = [h('p', { class: 'hint' }, `You were away ${D.fmtDur(p.away)}.${p.away > p.secs + 60 ? ` The storerooms filled after ${D.fmtDur(p.secs)}: build them up so the clan can keep working longer.` : ''}`),
+      h('p', { class: 'dv-motto' }, 'The Deep provides.'),
       h('div', { class: 'big-result' }, 'Mined and sold', h('b', {}, `${f(p.gold)} gold`))];
     const bars = p.bars.map((b, i) => [b, i]).filter(([b]) => b >= 1);
     const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b));
@@ -956,6 +958,7 @@ export function mount(view, params, ui) {
     const n = digNews.shift();
     if (n.rune) toast(`${D.RUNE[n.rune].name} is finished!`, 2600);
     else sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
+      h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${D.layer(n.layer).metal} veins glitter in the dark. A new shaft is open.`),
       n.relic ? h('div', { class: 'big-result' }, 'Relic found', h('b', {}, n.relic.name), D.RELIC_TEXT[n.relic.stat](n.relic.v)) : null));
     refresh();
@@ -968,7 +971,7 @@ export function mount(view, params, ui) {
         close();
         const c2 = sheet(`Settle beneath ${m.name}?`, h('div', {}, h('p', { class: 'hint' }, m.desc),
           h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'Not yet'),
-            h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { c2(); D.foundHold(meta, m.id); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`A new hold beneath ${m.name}!`, 2600); } }, 'Set out'))));
+            h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { c2(); D.foundHold(meta, m.id); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! A new hold beneath ${m.name}.`, 2800); } }, 'Set out'))));
       } }, h('b', {}, m.name), h('small', {}, m.desc)))));
   }
   function showHelp() {
@@ -997,7 +1000,7 @@ export function mount(view, params, ui) {
     if (!haul) return;
     shake = 8; haptic(40);
     floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.35, text: `+${f(haul.gold)}`, col: '#ffd34d', t: 0 });
-    toast('The war horn sounds! A double shift of work pours in.', 2400);
+    toast('By pick and hammer! The war horn sounds and a double shift of work pours in.', 2600);
     save(); refresh();
   }
 
@@ -1050,8 +1053,9 @@ export function mount(view, params, ui) {
   if (fresh) {
     save();
     sheet('Welcome to Deepdelve', h('div', {},
+      h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${meta.dwarves[0].name} has struck the first copper vein beneath Greyhorn. Upgrade the shaft, build a smelter and dig deeper. The hold keeps working while you’re away.`),
-      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'To work!'))));
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'By pick and hammer!'))));
   } else if (meta.pending) showAway();
   else showNews();
 

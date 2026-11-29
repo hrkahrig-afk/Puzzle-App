@@ -156,7 +156,7 @@ function renderHome() {
     wrap.append(h('section', { class: 'game-card', style: { '--c': 'var(--dwarf)' } },
       h('div', { class: 'game-icon', style: { background: 'linear-gradient(135deg, #8b5a2b, #c0702c 60%, #ffb347)' }, html: DELVE_ART }),
       h('h2', {}, 'Deepdelve'),
-      h('div', { class: 'sub' }, !dm ? 'Lead a dwarf clan into the deep' : `${dm.dwarves.length} dwarves · ${dm.depth} layer${dm.depth > 1 ? 's' : ''} deep${hrs >= 1 ? ' · a haul is waiting' : ''}`),
+      h('div', { class: 'sub' }, !dm ? 'Lead a dwarf clan into the deep. By pick and hammer!' : `${dm.dwarves.length} dwarves · ${dm.depth} layer${dm.depth > 1 ? 's' : ''} deep${hrs >= 1 ? ' · the Deep provides: a haul is waiting' : ''}`),
       h('div', { class: 'card-actions' },
         h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => ui.go('#/delve') }, icon('play'), dm ? 'Enter the hold' : 'Found your hold'))));
   }
@@ -309,7 +309,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.11.29-6';
+const APP_VERSION = '2026.11.29-7';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
