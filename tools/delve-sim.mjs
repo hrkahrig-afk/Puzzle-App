@@ -93,7 +93,7 @@ function buyLoop(horizonH) {
     else if (o.k === 'room') D.upgradeRoom(meta, o.id);
     else if (o.k === 'hire') {
       const counts = {}; for (const d of meta.dwarves) counts[d.role] = (counts[d.role] || 0) + 1;
-      const want = meta.rooms.jail && !counts.jailer && meta.depth >= 3 ? 'jailer' : r.foodFrac < 0.95 ? 'farmer' : r.aleFrac < 0.95 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : !counts.mason ? 'mason' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && !counts.artisan ? 'artisan' : meta.depth >= 3 && !counts.prospector ? 'prospector' : 'miner';
+      const want = meta.rooms.jail && !counts.jailer && meta.depth >= 3 ? 'jailer' : r.foodFrac < 0.95 && !meta.companies.farmer && (counts.farmer || 0) < 3 ? 'farmer' : r.aleFrac < 0.95 && !meta.companies.brewer && (counts.brewer || 0) < 2 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : !counts.mason ? 'mason' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && !counts.artisan ? 'artisan' : meta.depth >= 3 && !counts.prospector ? 'prospector' : 'miner';
       D.hire(meta, want, rand);
     } else if (o.k === 'charter') {
       const role = ROLE_ORDER.find((x) => !meta.companies[x]);
