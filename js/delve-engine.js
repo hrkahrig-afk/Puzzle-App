@@ -1477,6 +1477,7 @@ export function epitaph(rec) {
   if (x.interro) lines.push(`Drew out ${x.interro} secret${x.interro > 1 ? 's' : ''} from captives`);
   if (!rec.company && x.led) lines.push(`Led a company for ${x.led} day${x.led > 1 ? 's' : ''}`);
   if (x.wounds) lines.push(`Bore ${x.wounds} wound${x.wounds > 1 ? 's' : ''} before the last`);
+  { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
   return { title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. Fell to ${rec.cause}.`, lines: lines.slice(0, 3), company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
@@ -1494,12 +1495,12 @@ export function tombMorale(meta) {
 // wounds a day for an unprotected hero at their work, before the depth makes it worse
 const WORK_RISK = { miner: 0.016, prospector: 0.013, mason: 0.011, smith: 0.008, guard: 0.006, jailer: 0.006, farmer: 0.005, brewer: 0.005, artisan: 0.005, poet: 0.003, musician: 0.003, scribe: 0.002 };
 // the deeper the hold, the more dangerous everything is
-export const depthDanger = (meta) => 0.15 * Math.pow(meta.depth, 1.3);
+export const depthDanger = (meta) => 0.15 * Math.pow(Math.min(meta.depth, 6), 1.3) + 0.12 * Math.max(0, meta.depth - 6);
 export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.003) * depthDanger(meta);
 export function brawlChance(meta, r) {
   if (!meta.rooms.tavern) return 0;
   const guards = r ? r.guards : 0;
-  return Math.min(0.4, (0.08 + 0.0015 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards)) * Math.min(1.5, depthDanger(meta));
+  return Math.min(0.25, (0.08 + 0.0005 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards)) * Math.min(1.5, depthDanger(meta));
 }
 // rolls the day's dangers for dt seconds; returns the events
 export function perilTick(meta, r, dt, rand = Math.random) {
