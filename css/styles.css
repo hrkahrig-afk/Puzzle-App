@@ -784,3 +784,5 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-card.horror.banished { opacity: .75; border-left-color: var(--dwarf); }
 .dv-card.horror small { display: block; }
 .dv-link.dark { color: #7a4b8f; }
+.dv-banish { text-align: center; }
+.dv-banish .dv-face { display: block; margin: 0 auto 6px; }

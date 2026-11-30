@@ -13,8 +13,8 @@ export const LAYERS = [
   { id: 'silver',  name: 'Silver Deep',      metal: 'Silver',     color: '#e8f0ff', rock: ['#3d4a63', '#2c364a'], foes: ['Cave trolls', 'Deep crawlers', 'Tunnel worms'] },
   { id: 'star',    name: 'Starsilver Seams', metal: 'Starsilver', color: '#8fe3ff', rock: ['#243a5c', '#192a45'], foes: ['Magma drakes', 'Ember wraiths', 'Ash ghouls'] },
   { id: 'magma',   name: 'Magma Halls',      metal: 'Emberite',   color: '#ff6a2b', rock: ['#5c2020', '#3f1414'], foes: ['Magma drakes', 'Ember wraiths', 'Ash ghouls'] },
-  { id: 'ruins',   name: 'Sunken Ruins',     metal: 'Runestone',  color: '#7dffc4', rock: ['#1f4a45', '#153532'], foes: ['Stone horrors', 'Drowned dead', 'Crystal stalkers'] },
-  { id: 'abyss',   name: 'Crystal Abyss',    metal: 'Voidglass',  color: '#c69bff', rock: ['#2a1a4a', '#1c1033'], foes: ['Stone horrors', 'Drowned dead', 'Crystal stalkers'] },
+  { id: 'ruins',   name: 'Sunken Ruins',     metal: 'Runestone',  color: '#7dffc4', rock: ['#1f4a45', '#153532'], foes: ['Stone wights', 'Drowned dead', 'Crystal stalkers'] },
+  { id: 'abyss',   name: 'Crystal Abyss',    metal: 'Voidglass',  color: '#c69bff', rock: ['#2a1a4a', '#1c1033'], foes: ['Stone wights', 'Drowned dead', 'Crystal stalkers'] },
   { id: 'hollow',  name: 'The Hollow Below', metal: 'Deepheart',  color: '#ffd23f', rock: ['#1a1414', '#0f0b0b'], foes: ['Hollow Ones', 'The Nameless Deep', 'Elder wyrms'] },
 ];
 export const NAMED_LAYERS = LAYERS.length;
@@ -1576,7 +1576,8 @@ export function companyName(meta, role) {
 // ---------- Dangers of the deep ----------
 export const collapseChance = (meta) => (meta.depth >= 5 ? 0.012 * depthDanger(meta) : 0);
 export const feverChance = (meta) => { const p = population(meta); return p >= 40 ? Math.min(0.06, 0.00015 * p) : 0; };
-export const horrorChance = (meta) => (meta.depth >= 7 ? 0.008 * depthDanger(meta) : 0);
+// about once a month when they first appear, every two or three weeks further down
+export const horrorChance = (meta) => (meta.depth >= 7 ? Math.min(0.08, 0.033 * (1 + 0.6 * (meta.depth - 7))) : 0);
 // lose some company hands (from the given companies, or all of them)
 function loseHands(meta, n, roles = null) {
   const cs = Object.entries(meta.companies || {}).filter(([r, c]) => c.workers > 0 && (!roles || roles.includes(r)));
@@ -1684,6 +1685,7 @@ export function horror(meta, rand = Math.random) {
       h.banished = { by: d.name, at: now() };
       deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
       addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
+      meta.banishNews = [...(meta.banishNews || []), { hero: d.name, id: h.id, name: h.name, form: h.form, taken: h.taken.slice(), at: now() }];
       ev.push({ name: d.name, horror: h.name, banished: true });
     } else {
       addLedger(meta, `${d.name} stood against ${h.name} and drove it off. It will remember.`);

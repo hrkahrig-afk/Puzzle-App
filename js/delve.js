@@ -1071,6 +1071,23 @@ export function mount(view, params, ui) {
   function horrorLink(id, name) {
     return D.horrorById(meta, id) ? h('a', { href: '#', class: 'dv-link dark', onclick: (ev) => { ev.preventDefault(); showHorror(id); } }, name) : h('span', {}, name);
   }
+  // a banishing gets its own moment
+  function showBanish() {
+    const b = (meta.banishNews || []).shift();
+    if (!b) return;
+    save();
+    haptic(60); shake = 10;
+    const hero = meta.dwarves.find((d) => d.name === b.hero);
+    const close = sheet('A horror is banished!', h('div', { class: 'dv-banish' },
+      hero ? bigPortrait(hero, 72) : null,
+      h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
+      h('div', { class: 'big-result' }, `${b.hero} has banished`, h('b', {}, D.horrorTitle(b))),
+      h('p', { class: 'hint' }, `Three times it came up from the deep, ${b.form}, and three times it was driven back. It will not come again.`),
+      b.taken.length ? h('p', { class: 'hint' }, `It took ${b.taken.join(', ')}. They are avenged.`) : null,
+      h('p', { class: 'hint' }, 'The clan will sing of this for ages.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'Glory to the hold'),
+        h('button', { class: 'btn btn-soft', onclick: () => { close(); showHorror(b.id); } }, 'Read the record'))));
+  }
   function showHorror(id) {
     setTab('lore');
     requestAnimationFrame(() => {
@@ -1469,6 +1486,7 @@ export function mount(view, params, ui) {
 
   // ----- live loop -----
   function refresh() {
+    if ((meta.banishNews || []).length && !document.querySelector('.sheet')) showBanish();
     renderRes(); renderHorn(); renderBody();
     collectBtn.hidden = !meta.pending;
     spacer.style.height = Math.max(0, totalH() - VH) + 'px';
