@@ -277,6 +277,19 @@ export const FOUNDER_SKILLS = [
 export const FOUNDER_SKILL = Object.fromEntries(FOUNDER_SKILLS.map((x) => [x.id, x]));
 // the current hold's founder bonus
 export const fsk = (meta, id) => !!(meta.founder && meta.founder.skill === id);
+// ---------- Hold names ----------
+const HOLD_A = ['Ember', 'Iron', 'Deep', 'Stone', 'Gold', 'Anvil', 'Copper', 'Granite', 'Lantern', 'Hammer', 'Silver', 'Ash', 'Bright', 'Under', 'Flint', 'Coal', 'Brass', 'Rune', 'Hearth', 'Moss', 'Cinder', 'Gem', 'Oath', 'Thunder'];
+const HOLD_B = ['delve', 'hall', 'deep', 'gate', 'forge', 'hold', 'home', 'fast', 'barrow', 'vault', 'crag', 'helm', 'stead', 'mount', 'reach', 'span', 'keep', 'warren', 'spire', 'hollow'];
+export function randomHoldName(rand = Math.random, not = []) {
+  for (let k = 0; k < 40; k++) {
+    const a = HOLD_A[Math.floor(rand() * HOLD_A.length)], b = HOLD_B[Math.floor(rand() * HOLD_B.length)];
+    if (a.toLowerCase() === b) continue;
+    const n = a + b;
+    if (!not.includes(n)) return n;
+  }
+  return 'Newdelve';
+}
+export const holdName = (meta, no = meta.holdNo) => ((meta.holdNames || {})[no]) || `Hold #${no}`;
 export function randomName(rand = Math.random, gender = 'm') {
   for (let k = 0; k < 20; k++) {
     const n = (gender === 'f' ? NAME_AF : NAME_A)[Math.floor(rand() * (gender === 'f' ? NAME_AF : NAME_A).length)] + (gender === 'f' ? NAME_BF : NAME_B)[Math.floor(rand() * (gender === 'f' ? NAME_BF : NAME_B).length)];
@@ -326,7 +339,9 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
     favor: { dwarf: 0, elf: 0, human: 0 }, caravans: {}, sellMasterworks: true,
   };
   if (carry) { m.runes = { ...(carry.runes || {}) }; m.relics = [...(carry.relics || [])]; m.artifacts = [...(carry.artifacts || [])]; m.books = (carry.books || m.books).slice(); m.tut = null; }
-  if (founder) { makeFounder(m, founder); m.tut = 0; addLedger(m, `${m.founder.name} strikes the first copper vein beneath Greyhorn. By pick and hammer!`); }
+  m.motherHold = (founder && founder.motherHold) || (carry && carry.motherHold) || randomHoldName(rand);
+  m.holdNames = { 1: (founder && founder.holdName) || randomHoldName(rand, [m.motherHold]) };
+  if (founder) { makeFounder(m, founder); m.tut = 0; addLedger(m, `${m.founder.name} leads colonists out from ${m.motherHold} and founds ${m.holdNames[1]} beneath Greyhorn, striking the first copper vein. By pick and hammer!`); }
   else m.dwarves.push(makeDwarf(m, rand, 'miner'));
   return m;
 }
@@ -343,6 +358,9 @@ export function migrate(m) {
   if (!m.companies) m.companies = {};
   if (!m.fallen) m.fallen = [];
   if (!m.horrors) m.horrors = [];
+  if (!m.motherHold) m.motherHold = randomHoldName(Math.random);
+  if (!m.holdNames) m.holdNames = {};
+  for (let k = 1; k <= (m.holdNo || 1); k++) if (!m.holdNames[k]) m.holdNames[k] = randomHoldName(Math.random, [m.motherHold, ...Object.values(m.holdNames)]);
   for (const d of m.dwarves || []) if (!d.span) d.span = lifeSpan(Math.random, d.trait);
   if (!m.buffs) m.buffs = [];
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
@@ -748,6 +766,8 @@ export function foundHold(meta, mountain, founder = null) {
   const t = now();
   meta.renown += gain;
   meta.holdNo++;
+  meta.holdNames = meta.holdNames || {};
+  meta.holdNames[meta.holdNo] = (founder && founder.holdName) || randomHoldName(Math.random, Object.values(meta.holdNames));
   meta.mountain = mountain;
   meta.gold = START_GOLD * (1 + meta.renown); meta.bars = Array(NAMED_LAYERS).fill(0); meta.bars[0] = START_COPPER; meta.stone = [START_STONE, 0, 0, 0, 0];
   meta.companies = {}; // the companies stay behind; the heroes come along
@@ -1262,9 +1282,9 @@ export function advanceTutorial(meta) {
   while (meta.tut != null && meta.tut < TUTORIAL.length) {
     const st = TUTORIAL[meta.tut];
     if (st.final || !st.done(meta)) break;
-    // the founding stores: each step of the guide pays for the next few
+    // supplies from the mother hold, sent as word of each step of the new hold's progress reaches them
     const rw = st.reward;
-    if (rw) { meta.gold += rw.gold || 0; meta.bars[0] += rw.copper || 0; meta.stone[0] += rw.stone || 0; }
+    if (rw) { meta.gold += rw.gold || 0; meta.bars[0] += rw.copper || 0; meta.stone[0] += rw.stone || 0; addLedger(meta, `Word of your progress reaches ${meta.motherHold || 'the mother hold'}. A cart of supplies arrives: ${rewardText(rw)}.`); }
     doneNow.push(st); meta.tut++;
   }
   return doneNow;
@@ -1453,6 +1473,8 @@ function kill(meta, d, cause) {
   const lr = Object.entries((d.deeds || {}).ledRoles || {}).sort((a, b) => b[1] - a[1])[0];
   if (lr && meta.companies[lr[0]]) rec.company = { role: lr[0], hold: meta.holdNo, name: companyName(meta, lr[0]) };
   else if (lr) rec.company = { role: lr[0], hold: meta.holdNo, name: `${ROLES.find((x) => x.id === lr[0]).name}s’ company` };
+  rec.holdName = d.founder ? holdName(meta, d.founder) : null;
+  rec.hallName = holdName(meta);
   rec.renown = renownScore(rec);
   if (meta.founder && meta.founder.dwarfId === d.id) meta.founder.fallen = true;
   meta.fallen = meta.fallen || [];
@@ -1471,7 +1493,7 @@ export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of 
 const ROLE_NAMES = { miner: 'miner', smith: 'smith', brewer: 'brewer', guard: 'guard', prospector: 'prospector', artisan: 'artisan', musician: 'musician', poet: 'poet', scribe: 'scribe', farmer: 'farmer', mason: 'mason', jailer: 'jailer' };
 export function epitaph(rec) {
   const x = rec.deeds || {}, lines = [];
-  if (rec.founder) lines.push(`Founded hold #${rec.founder}`);
+  if (rec.founder) lines.push(`Founded ${rec.holdName || `hold #${rec.founder}`}`);
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
   if (x.banished) lines.push(`Banished ${(x.banishedNames || []).join(' and ')} into the deep forever`);
   if (x.horrors) { const ns = (x.horrorNames || []).filter((n) => !(x.banishedNames || []).includes(n)); if (ns.length || !x.banished) lines.push(`Faced ${ns.length ? ns.join(' and ') : 'the horrors of the deep'}${x.horrors > 1 ? ` ${x.horrors} times` : ''} and lived`); }

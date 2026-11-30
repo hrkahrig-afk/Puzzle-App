@@ -9,15 +9,19 @@ const f = D.fmtShort;
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
 // ---------- founder creation (first hold, and every new hold) ----------
-export function founderForm({ intro, confirm, onDone }) {
+export function founderForm({ intro, confirm, onDone, askHold = false, holdNot = [] }) {
   const pick = store.get('dv:lastFounder', null) || {};
   const st = { gender: pick.gender || 'm', look: pick.look || 'iron', skill: pick.skill || 'miner' };
   st.name = D.randomName(Math.random, st.gender);
+  st.hold = D.randomHoldName(Math.random, holdNot);
   const box = h('div', { class: 'dv-found' });
   const draw = () => {
     const nameIn = h('input', { class: 'dv-input', value: st.name, maxlength: 32, oninput: (e) => { st.name = e.target.value; } });
     box.replaceChildren(
       intro ? h('p', { class: 'hint', style: { textAlign: 'left' } }, intro) : null,
+      askHold ? h('div', { class: 'dv-found-hold' }, h('small', {}, 'Name your hold'), h('div', { class: 'row' },
+        h('input', { class: 'dv-input', value: st.hold, maxlength: 28, 'aria-label': 'Hold name', oninput: (e) => { st.hold = e.target.value; } }),
+        h('button', { class: 'btn btn-soft dv-dice', 'aria-label': 'Random hold name', onclick: () => { st.hold = D.randomHoldName(Math.random, holdNot); draw(); } }, '🎲'))) : null,
       h('div', { class: 'dv-found-hero' }, bigPortrait({ ...D.LOOK[st.look], gender: st.gender, founder: true }, 84),
         h('div', { class: 'dv-found-name' }, h('small', {}, 'Founder'), h('div', { class: 'row' }, nameIn,
           h('button', { class: 'btn btn-soft dv-dice', 'aria-label': 'Random name', onclick: () => { st.name = D.randomName(Math.random, st.gender); draw(); } }, '🎲')))),
@@ -29,6 +33,7 @@ export function founderForm({ intro, confirm, onDone }) {
       h('div', { class: 'dv-skills' }, ...D.FOUNDER_SKILLS.map((k) => h('button', { class: 'dv-skill' + (st.skill === k.id ? ' on' : ''), onclick: () => { st.skill = k.id; draw(); } }, h('b', {}, k.name), h('small', {}, k.desc)))),
       h('div', { class: 'row', style: { marginTop: '14px' } }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
         const f0 = { name: (st.name || '').trim() || D.randomName(Math.random, st.gender), gender: st.gender, look: st.look, skill: st.skill };
+        if (askHold) f0.holdName = (st.hold || '').trim().slice(0, 28) || D.randomHoldName(Math.random, holdNot);
         store.set('dv:lastFounder', { gender: f0.gender, look: f0.look, skill: f0.skill });
         onDone(f0);
       } }, confirm || 'By pick and hammer!')));
@@ -58,6 +63,7 @@ export function mount(view, params, ui) {
   if (!meta) {
     // a brand new hold: choose the founder first (an older hold is refounded, keeping its treasures)
     const carry = D.legacyCarry(store.get(KEY));
+    const mother = D.randomHoldName(Math.random);
     ui.setTitle(h('span', {}, 'Deepdelve', h('span', { class: 'mode-pill' }, 'Idle')));
     ui.setActions([]);
     const kept = carry ? [
@@ -72,8 +78,8 @@ export function mount(view, params, ui) {
         h('b', {}, 'Deepdelve has been rebuilt'),
         h('p', {}, 'The whole economy was reworked to be slower and deeper: building stone, companies of workers, migrants and a much longer road to riches. Your old hold could not carry over, so you found a new one.'),
         h('p', {}, kept.length ? `Your clan keeps ${kept.join(', ')}.` : 'Your old hold had no runes, relics or artifacts to carry over.')) : null,
-      founderForm({ intro: 'Every hold begins with a founder. Choose who leads your clan into Greyhorn mountain. Their specialty shapes the whole hold.', confirm: 'Strike the first vein', onDone: (f0) => {
-        const m = D.newMeta(Math.random, f0, carry);
+      founderForm({ askHold: true, holdNot: [mother], intro: `The great hold of ${mother} is sending out colonists to settle beneath Greyhorn mountain. Name the new hold and choose the founder who leads them; their specialty shapes the whole hold. ${mother} will send supplies as word of your progress reaches them.`, confirm: 'Strike the first vein', onDone: (f0) => {
+        const m = D.newMeta(Math.random, { ...f0, motherHold: mother }, carry);
         store.set(KEY, m);
         ui.go('#/delve', { replace: true });
       } })));
@@ -581,6 +587,7 @@ export function mount(view, params, ui) {
         let wx = 2; if (arriving && arriving.pid === Pp.id) wx = Math.min(2, -30 + arriving.t * 10);
         spr(['....oooooo....', '...oCCCCCCo...', '..oCCCCCCCCo..', '.oWWWWWWWWWWo.', '.oWwwwwwwwwWo.', '.oooooooooooo.', '..oKo....oKo..'], wx, 160, { o: P.ink, C: Pp.color, W: P.wood1, w: P.wood0, K: P.ink2 });
       });
+      label(D.holdName(meta), 6, 12, 13, '#fff3d6');
       label(hs ? `Great Hall · ${D.GRAND_STAGES.greathall[hs - 1]}` : 'Great Hall', HX + 3, HY + 6 - CUT, 10, '#f5e6c8');
       x.restore(); lyOff = 0;
     }
@@ -787,7 +794,7 @@ export function mount(view, params, ui) {
     const waiting = st.needs && !st.needs(meta);
     return h('div', { class: 'dv-tut' },
       h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
-      h('b', {}, st.title, st.reward ? h('span', { class: 'dv-reward' }, `+${D.rewardText(st.reward)}`) : null), h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
+      h('b', {}, st.title, st.reward ? h('span', { class: 'dv-reward', title: `Supplies from ${meta.motherHold}` }, `${meta.motherHold} sends +${D.rewardText(st.reward)}`) : null), h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
       h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
         : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
   }
@@ -824,7 +831,7 @@ export function mount(view, params, ui) {
     const out = [h('div', { class: 'dv-stats' },
       stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1.2 ? 'warn' : ''),
       stat('Raids held', safe, odds < 0.7 ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
-    if (odds < 0.7) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
+    if (odds < 0.7 && D.roomUnlocked(meta, 'guard')) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
       h('small', {}, `You would drive off only ${Math.round(odds * 100)}% of ordinary raids (${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones). Lost raids cost gold and wound your heroes. Strengthen the Guardhouse, add guards or carve the Rune of Warding.`)));
     const aging = meta.dwarves.filter((d) => D.ageStatus(d));
     if (aging.length) out.push(h('div', { class: 'dv-card warn' }, h('b', {}, '⌛ Growing old'), h('small', {}, aging.map((d) => { const a = D.ageStatus(d); return `${d.name} (${a.frail ? 'may pass any day now' : `about ${a.daysLeft} days left`})`; }).join(' · ')),
@@ -931,7 +938,7 @@ export function mount(view, params, ui) {
     const roleSel = h('select', { class: 'dv-select', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === role }, x.name)));
     const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
     const fcard = fd ? h('div', { class: 'dv-card founder' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(fd, 48),
-      h('div', {}, h('b', {}, fd.name), h('small', {}, `Founder of hold #${meta.founder.hold} · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
+      h('div', {}, h('b', {}, fd.name), h('small', {}, `Founder of ${D.holdName(meta, meta.founder.hold)} · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
       : h('div', { class: 'dv-card founder' }, h('b', {}, 'Your hold has no recorded founder'), h('small', {}, 'Choose one now: they join the clan and their specialty boosts the whole hold.'),
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a founder', true, chooseFounderForOldHold)));
     const pct = (v) => `${Math.round(v * 100)}%`;
@@ -1157,7 +1164,7 @@ export function mount(view, params, ui) {
         e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
-        h('small', { class: 'dv-dim' }, `Hold #${rec.hold} · ${ago(rec.died)}`)));
+        h('small', { class: 'dv-dim' }, `${D.holdName(meta, rec.hold)} · ${ago(rec.died)}`)));
     }
     return h('div', {}, ...out);
   }
@@ -1232,7 +1239,7 @@ export function mount(view, params, ui) {
       h('div', { class: 'row dv-danger' },
         h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; save(); setTab('hold'); toast('The guide is back at the top of the panel.'); } }, 'Replay the guide'),
         h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over')),
-      h('p', { class: 'hint' }, `Hold #${meta.holdNo} beneath ${D.MOUNTAIN[meta.mountain].name} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
+      h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
   }
   function craftTab() {
     if (!meta.rooms.workshop) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'workshop') ? 'Build the Craft Hall (Hold tab) and assign artisans to start crafting goods for trade.' : `The Craft Hall can be built once you reach ${D.layer(1).name}.`));
@@ -1444,8 +1451,8 @@ export function mount(view, params, ui) {
           h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'Not yet'),
             h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
               c2();
-              const c3 = sheet(`Who founds the hold beneath ${m.name}?`, founderForm({ intro: 'Each new hold has its own founder. Their specialty shapes this hold; your old founders stay on as veterans of the clan.', confirm: 'Set out', onDone: (f0) => {
-                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! ${meta.founder.name} founds a new hold beneath ${m.name}.`, 3000);
+              const c3 = sheet(`A new hold beneath ${m.name}`, founderForm({ askHold: true, holdNot: Object.values(meta.holdNames || {}), intro: 'Name the new hold and choose its founder. Their specialty shapes this hold; your old founders stay on as veterans of the clan.', confirm: 'Set out', onDone: (f0) => {
+                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! ${meta.founder.name} founds ${D.holdName(meta)} beneath ${m.name}.`, 3000);
               } }));
             } }, 'Choose a founder'))));
       } }, h('b', {}, m.name), h('small', {}, m.desc)))));
@@ -1518,7 +1525,7 @@ export function mount(view, params, ui) {
     }
     if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * meta.depth), x: 0.2 + Math.random() * 0.6, t: 0 }; nextVeinAt = performance.now() + (120 + Math.random() * 180) * 1000; }
     const doneSteps = D.advanceTutorial(meta);
-    if (doneSteps.length) { haptic(20); const last = doneSteps[doneSteps.length - 1]; toast(`✓ ${last.title}${last.reward ? ` · +${D.rewardText(last.reward)}` : ''}`, 2200); save(); renderBody(); renderRes(); }
+    if (doneSteps.length) { haptic(20); const last = doneSteps[doneSteps.length - 1]; toast(`✓ ${last.title}${last.reward ? ` · ${meta.motherHold} sends ${D.rewardText(last.reward)}` : ''}`, 2600); save(); renderBody(); renderRes(); }
     renderRes(); renderHorn();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }
