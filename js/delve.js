@@ -810,7 +810,7 @@ export function mount(view, params, ui) {
     else if (tab === 'watch') body.replaceChildren(watchTab());
     else if (tab === 'farms') body.replaceChildren(farmsTab());
     else if (tab === 'trade') body.replaceChildren(tradeTab());
-    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab(), h('div', { class: 'dv-head' }, h('span', {}, 'The Tombs')), tombPart()));
+    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab(), h('div', { class: 'dv-head' }, h('span', {}, 'The Nameless Things')), bestiaryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'The Tombs')), tombPart()));
     else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
     else body.replaceChildren(ledgerTab());
     const tc = tutorialCard();
@@ -1064,8 +1064,36 @@ export function mount(view, params, ui) {
     const dz = [['Tavern brawl', D.brawlChance(meta, r)], ['Collapse', D.collapseChance(meta)], ['Fever', D.feverChance(meta)], ['Horror from below', D.horrorChance(meta)]].filter(([, v]) => v > 0);
     out.push(h('div', { class: 'dv-card' }, h('b', {}, `Dangers of the deep · ×${D.depthDanger(meta).toFixed(1)}`),
       h('small', {}, 'Work is more dangerous the deeper the hold goes, miners most of all. Daily chances: ' + (dz.length ? dz.map(([n, v]) => `${n} ${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`).join(' · ') : 'none yet') + '.'),
-      h('small', {}, `Collapses bury miners and masons (from the Starsilver Seams down). Fever spreads in a crowded hold: the infirmary contains it, armor can’t. Horrors from below (from the Sunken Ruins down) hunt your most famous hero and pierce armor.`),
+      h('small', {}, `Collapses bury miners and masons (from the Starsilver Seams down). Fever spreads in a crowded hold: the infirmary contains it, armor can’t. Horrors from below (from the Sunken Ruins down) hunt your most famous hero and pierce armor; a seasoned, armored hero with guards at hand may drive one off (see The Nameless Things in the Lore tab).`),
       h('small', {}, `Protection: the infirmary takes ${pct(D.infirmaryCare(meta))} of the death out of grave wounds (up to 60%), armor up to 50% more, but never more than 80% together.`)));
+    return h('div', {}, ...out);
+  }
+  function horrorLink(id, name) {
+    return D.horrorById(meta, id) ? h('a', { href: '#', class: 'dv-link dark', onclick: (ev) => { ev.preventDefault(); showHorror(id); } }, name) : h('span', {}, name);
+  }
+  function showHorror(id) {
+    setTab('lore');
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-horror="${id}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('dv-pulse'); void el.offsetWidth; el.classList.add('dv-pulse');
+      setTimeout(() => el.classList.remove('dv-pulse'), 3000);
+    });
+  }
+  function bestiaryPart() {
+    const H = D.horrorsKnown(meta);
+    if (!H.length) return h('div', {}, h('p', { class: 'hint' }, meta.depth >= 7 ? 'Nothing has come up from below. Yet.' : `Far below, past the ${D.layer(6).name}, things stir that the clan has no names for. Pray they stay there.`));
+    const out = [h('p', { class: 'hint' }, `The clan never speaks their true names. These are what the dwarves call them. Drive one off ${D.HORROR_BANISH} times and it is banished for good, but each time it learns.`)];
+    for (const x of H.slice().reverse()) {
+      const st = x.banished ? `Banished by ${x.banished.by}` : `Driven off ${x.repelled} of ${D.HORROR_BANISH} times`;
+      out.push(h('div', { class: 'dv-card horror' + (x.banished ? ' banished' : ''), 'data-horror': x.id },
+        h('b', {}, D.horrorTitle(x)),
+        h('small', { class: 'dv-epithet' }, `Survivors speak of ${x.form}.`),
+        h('small', {}, `First came up from ${D.layer(x.layer).name}${x.namedBy ? `, hunting ${x.namedBy}` : ''}. Seen ${x.seen} time${x.seen === 1 ? '' : 's'}. ${st}.`),
+        x.taken.length ? h('small', { class: 'dv-warn-txt' }, `Took ${x.taken.join(', ')}.`) : null,
+        x.scarred.length ? h('small', {}, `Scarred ${[...new Set(x.scarred)].join(', ')}.`) : null));
+    }
     return h('div', {}, ...out);
   }
   function showCompany(role) {
@@ -1082,8 +1110,11 @@ export function mount(view, params, ui) {
     if (e.breakout) return `A prison break! ${e.breakout} captive${e.breakout > 1 ? 's' : ''} escaped.`;
     if (e.event === 'collapse') return `A collapse in the ${e.where}!${e.hands ? ` ${e.hands} hands lost.` : ''}`;
     if (e.event === 'fever') return `Fever spreads through the halls.${e.hands ? ` ${e.hands} hands did not recover.` : ''}`;
-    if (e.event === 'horror') return `${D.SAYING_STIR} ${e.foe} came hunting ${e.target || 'the clan'}.`;
+    if (e.event === 'horror') return e.fresh ? `${D.SAYING_STIR} Something came up from the deep: ${e.form}. The clan names it ${e.name}.` : `${D.SAYING_STIR} ${e.name.charAt(0).toUpperCase() + e.name.slice(1)} has returned${e.target ? `, hunting ${e.target}` : ''}.`;
+    if (e.banished) return `${e.name} drove ${e.horror} back into the deep for good. It is banished!`;
+    if (e.repelled) return `${e.name} stood against ${e.horror} and drove it off.`;
     if (e.old) return `${e.name} is growing old: about ${e.daysLeft} days of service left.`;
+    if (e.dead && e.horror) return `${e.name} was taken by ${e.horror}. The Deep demands its due.`;
     if (e.dead) return e.cause === 'old age' ? `${e.name} has died of old age, full of years.` : `${e.name} has fallen to ${e.cause}. The Deep demands its due.`;
     return `${e.name} was ${e.grave ? 'gravely ' : ''}hurt by ${e.cause}.`;
   }
@@ -1106,7 +1137,7 @@ export function mount(view, params, ui) {
       const e = D.epitaph(rec);
       out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
-        h('small', {}, e.summary),
+        e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
         h('small', { class: 'dv-dim' }, `Hold #${rec.hold} · ${ago(rec.died)}`)));
@@ -1420,6 +1451,7 @@ export function mount(view, params, ui) {
       h('p', {}, h('b', {}, 'Museum. '), 'Master artisans sometimes forge legendary artifacts. Put them on display for permanent bonuses.'),
       h('p', {}, h('b', {}, 'Jail. '), 'Raiders captured in battle give away their kin’s plans: each prisoner makes raids weaker.'),
       h('p', {}, h('b', {}, 'Gatehouse and Great Hall. '), 'Build them up stage by stage into colossal columns, statues and gates of starsilver. They strengthen defenses, lift spirits and awe visiting traders.'),
+      h('p', {}, h('b', {}, 'The Nameless Things. '), 'From the Sunken Ruins down, horrors come up from the deep. The dwarves give each one a name, since none dare speak its true one. A horror hunts your most famous hero; a strong hero may drive it off, and one driven off three times is banished forever.'),
       h('p', {}, h('b', {}, 'Runes and relics '), 'are permanent bonuses that you keep forever.'),
       h('p', {}, h('b', {}, 'New holds. '), `Once you reach ${D.layer(D.PRESTIGE_DEPTH - 1).name}, you can found a new hold on another mountain for renown, which makes every hold after stronger.`)));
   }

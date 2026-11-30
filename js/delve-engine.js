@@ -316,7 +316,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
     gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
-    fallen: [], buffs: [], companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
+    fallen: [], horrors: [], buffs: [], companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -342,6 +342,7 @@ export function migrate(m) {
   if (!m.stone) m.stone = [0, 0, 0, 0, 0];
   if (!m.companies) m.companies = {};
   if (!m.fallen) m.fallen = [];
+  if (!m.horrors) m.horrors = [];
   for (const d of m.dwarves || []) if (!d.span) d.span = lifeSpan(Math.random, d.trait);
   if (!m.buffs) m.buffs = [];
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
@@ -1459,7 +1460,7 @@ function kill(meta, d, cause) {
 export function renownScore(rec) {
   const x = rec.deeds || {};
   const days = Math.max(0, (rec.died - (rec.joined || rec.died)) / 86400000);
-  return rec.level + 0.5 * (x.raids || 0) + 3 * (x.great || 0) + 2 * (x.mw || 0) + 30 * (x.arts || 0) + 0.3 * (x.books || 0) + 10 * (x.lbooks || 0) + (x.interro || 0) + 6 * (x.layers || 0) + 4 * (x.led || 0) + days / 10 + (rec.founder ? 25 : 0);
+  return rec.level + 0.5 * (x.raids || 0) + 3 * (x.great || 0) + 2 * (x.mw || 0) + 30 * (x.arts || 0) + 0.3 * (x.books || 0) + 10 * (x.lbooks || 0) + (x.interro || 0) + 6 * (x.layers || 0) + 4 * (x.led || 0) + 8 * (x.horrors || 0) + 60 * (x.banished || 0) + (rec.horror ? 10 : 0) + days / 10 + (rec.founder ? 25 : 0);
 }
 const TITLES = [[0, 'A dwarf of obscurity'], [6, 'A dwarf of little renown'], [15, 'A steady hand of the hold'], [35, 'Honored among the clan'], [70, 'A hero of the hold'], [140, 'Remembered in song'], [300, 'A legend of the Deep']];
 export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of TITLES) if (score >= n) t = s; return t; }
@@ -1468,6 +1469,8 @@ export function epitaph(rec) {
   const x = rec.deeds || {}, lines = [];
   if (rec.founder) lines.push(`Founded hold #${rec.founder}`);
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
+  if (x.banished) lines.push(`Banished ${(x.banishedNames || []).join(' and ')} into the deep forever`);
+  if (x.horrors) { const ns = (x.horrorNames || []).filter((n) => !(x.banishedNames || []).includes(n)); if (ns.length || !x.banished) lines.push(`Faced ${ns.length ? ns.join(' and ') : 'the horrors of the deep'}${x.horrors > 1 ? ` ${x.horrors} times` : ''} and lived`); }
   if (x.great) lines.push(`Stood against ${x.great} great host${x.great > 1 ? 's' : ''}`);
   if (x.raids) lines.push(`Drove off ${x.raids} raid${x.raids > 1 ? 's' : ''}`);
   if (x.layers) lines.push(`Broke into ${x.layers} new layer${x.layers > 1 ? 's' : ''}${x.deepest ? `, the deepest ${x.deepest}` : ''}`);
@@ -1479,7 +1482,8 @@ export function epitaph(rec) {
   if (x.wounds) lines.push(`Bore ${x.wounds} wound${x.wounds > 1 ? 's' : ''} before the last`);
   { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
-  return { title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. Fell to ${rec.cause}.`, lines: lines.slice(0, 3), company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
+  const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}.`;
+  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lines: lines.slice(0, 3), company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -1612,14 +1616,90 @@ export function fever(meta, rand = Math.random) {
   }
   return ev;
 }
+// ---------- The horrors of the deep ----------
+// The clan never speaks their true names. These are what the dwarves call them.
+export const HORROR_NAMES = [
+  'Old Unlight', 'the Hollow-Mouth', 'Grandmother Hunger', 'the Quiet Weight', 'the Lampless', 'Stonegrief',
+  'the Many-Kneed', 'He-Under-the-Seam', 'the Unhewn', 'the Drowned Choir', 'the Long Listening', 'the Wet Hand',
+  'Mother of Echoes', 'the Ninth Shadow', 'Breath-in-the-Rock', 'the Patient Dark', 'the One Who Counts', 'Lantern-Eater',
+  'the Grey Guest', 'the Pale Tally', 'Deep Uncle', 'the Thing Behind the Wall', 'Nobody’s Footsteps', 'the Unswept',
+  'the Sleeper’s Cousin', 'the Seam-Walker', 'Cold Neighbour', 'the Last Miner', 'the Weeping Vein', 'the Unmade Door',
+  'Hush', 'the Hungry Arithmetic', 'the Root of the Mountain', 'the Unkind Hour', 'Gravel-Tongue', 'the Drip',
+  'the Second Silence', 'Kinless', 'the Borrowed Face', 'the Undertow',
+];
+// and when those run out, the clan coins new ones
+const HORROR_ADJ = ['Hollow', 'Lampless', 'Patient', 'Pale', 'Unhewn', 'Wet', 'Quiet', 'Weeping', 'Grey', 'Hungry', 'Unkind', 'Cold', 'Sleepless', 'Breathing', 'Crooked', 'Sunless', 'Grinning', 'Listening'];
+const HORROR_NOUN = ['Guest', 'Weight', 'Choir', 'Hand', 'Tally', 'Neighbour', 'Door', 'Hour', 'Listener', 'Mouth', 'Mother', 'Uncle', 'Shepherd', 'Miner', 'Lantern', 'Bell', 'Smile', 'Debt'];
+// what the survivors could say about what they saw (never quite enough)
+export const HORROR_FORMS = [
+  'a shape the lanterns refused to touch', 'something with too many elbows and no light in it', 'a silence wearing the shape of a dwarf',
+  'a hunger that moved the rock instead of itself', 'a sound that left no echo', 'a wrongness in the angles of the tunnel',
+  'a thing they could describe only by what it was not', 'a weight in the dark that breathed', 'teeth, or the memory of teeth',
+  'a face that was mostly mouth, and the mouth was mostly dark', 'a crowd of hands that belonged to no one', 'the dark itself, standing up',
+  'something that wore the walls like a coat', 'a stillness that was closer each time they looked', 'a smell of cold iron and old prayers',
+  'a light that made everything darker', 'a voice that used the names of the dead', 'an outline the eye kept sliding off',
+  'something folded wrong, unfolding', 'a door where no door should be, opening', 'a long slow pressure, as if the mountain were remembering',
+  'footprints that pointed the wrong way', 'a shadow that cast the lantern', 'a heartbeat inside the stone', 'something wet that wanted to be warm',
+  'a song sung backwards by a throat of gravel', 'a hole in the dark the shape of hunger', 'many eyes, and none of them were open',
+];
+export const HORROR_BANISH = 3; // drive one off this many times and it is banished for good
+export const horrorsKnown = (meta) => meta.horrors || (meta.horrors = []);
+export const horrorById = (meta, id) => horrorsKnown(meta).find((x) => x.id === id);
+function newHorror(meta, rand) {
+  const H = horrorsKnown(meta);
+  const usedN = new Set(H.map((x) => x.name)), usedF = new Set(H.map((x) => x.form));
+  let names = HORROR_NAMES.filter((n) => !usedN.has(n));
+  let name = names.length ? names[Math.floor(rand() * names.length)] : null;
+  for (let k = 0; !name && k < 50; k++) { const n = `the ${HORROR_ADJ[Math.floor(rand() * HORROR_ADJ.length)]} ${HORROR_NOUN[Math.floor(rand() * HORROR_NOUN.length)]}`; if (!usedN.has(n)) name = n; }
+  const forms = HORROR_FORMS.filter((f) => !usedF.has(f));
+  const form = (forms.length ? forms : HORROR_FORMS)[Math.floor(rand() * (forms.length || HORROR_FORMS.length))];
+  const h = { id: 'h' + (H.length + 1), name: name || `the Nameless ${H.length + 1}`, form, layer: meta.depth - 1, first: now(), hold: meta.holdNo, seen: 0, taken: [], scarred: [], repelled: 0, menace: 1, banished: null, namedBy: null };
+  H.push(h);
+  return h;
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+export const horrorTitle = (h) => cap(h.name);
+// the chance a hero drives a horror off: their level and armor, guards at hand and wards, against how much it has learned
+export function repelChance(meta, d, h) {
+  const guards = meta.dwarves.filter((x) => x.role === 'guard' && !isHurt(x) && x !== d).length;
+  return Math.max(0.05, Math.min(0.75, 0.15 + 0.015 * dwarfLevel(d) + 0.05 * (d.armor || 0) + Math.min(0.2, 0.02 * guards) + 0.04 * runeLv(meta, 'ward') - 0.06 * ((h ? h.menace : 1) - 1)));
+}
 // something from far below hunts the hold's most famous hero
 export function horror(meta, rand = Math.random) {
   const ev = [];
-  const foes = layer(meta.depth - 1).foes;
-  const foe = foes[foes.length - 1];
+  const active = horrorsKnown(meta).filter((x) => !x.banished && x.layer <= meta.depth - 1);
+  const h = active.length && rand() < Math.min(0.8, 0.35 + 0.15 * active.length) ? active[Math.floor(rand() * active.length)] : newHorror(meta, rand);
+  h.seen++;
   const d = meta.dwarves.filter((x) => !isHurt(x)).sort((a, b) => renownScore({ ...b, level: dwarfLevel(b), died: now() }) - renownScore({ ...a, level: dwarfLevel(a), died: now() }))[0];
-  addLedger(meta, `Something stirs below… ${foe.toLowerCase()} came up from ${layer(meta.depth - 1).name} hunting ${d ? d.name : 'the clan'}.`);
-  ev.push({ event: 'horror', foe, target: d ? d.name : null });
-  if (d) { const h = hurtHero(meta, d, `${foe.toLowerCase()} from the deep`, rand, 0.8, 0.5); if (h) ev.push({ name: d.name, cause: foe.toLowerCase(), ...h }); }
+  const fresh = h.seen === 1;
+  if (d && !h.namedBy) h.namedBy = d.name;
+  addLedger(meta, fresh ? `Something stirs below… A thing came up from ${layer(h.layer).name}: ${h.form}. The clan names it ${h.name}.` : `Something stirs below… ${horrorTitle(h)} has returned${d ? `, hunting ${d.name}` : ''}.`);
+  ev.push({ event: 'horror', id: h.id, name: h.name, form: h.form, fresh, target: d ? d.name : null });
+  if (!d) return ev;
+  d.deeds = d.deeds || {};
+  if (rand() < repelChance(meta, d, h)) {
+    h.repelled++; h.menace++;
+    deed(d, 'horrors'); d.deeds.horrorNames = [...new Set([...(d.deeds.horrorNames || []), h.name])];
+    if (h.repelled >= HORROR_BANISH) {
+      h.banished = { by: d.name, at: now() };
+      deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
+      addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
+      ev.push({ name: d.name, horror: h.name, banished: true });
+    } else {
+      addLedger(meta, `${d.name} stood against ${h.name} and drove it off. It will remember.`);
+      ev.push({ name: d.name, horror: h.name, repelled: true });
+    }
+    return ev;
+  }
+  const res = hurtHero(meta, d, h.name, rand, 0.8, 0.5);
+  if (res && res.dead) {
+    h.taken.push(d.name); h.menace++;
+    const rec = meta.fallen[meta.fallen.length - 1];
+    if (rec && rec.id === d.id) { rec.horror = { id: h.id, name: h.name, form: h.form }; rec.renown = renownScore(rec); }
+  } else if (res) {
+    h.scarred.push(d.name);
+    deed(d, 'horrors'); d.deeds.horrorNames = [...new Set([...(d.deeds.horrorNames || []), h.name])];
+  }
+  if (res) ev.push({ name: d.name, cause: h.name, horror: h.name, ...res });
   return ev;
 }

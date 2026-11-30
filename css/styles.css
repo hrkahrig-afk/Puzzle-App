@@ -780,3 +780,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-dwarf .lbl { cursor: pointer; }
 .dv-link { color: var(--dwarf, #b7791f); font-weight: 600; text-decoration: underline; }
 .dv-ask .dv-risk { color: #b0472f; }
+.dv-card.horror { border-left: 3px solid #4b2a5a; background: linear-gradient(90deg, color-mix(in srgb, #4b2a5a 10%, var(--surface)), var(--surface)); }
+.dv-card.horror.banished { opacity: .75; border-left-color: var(--dwarf); }
+.dv-card.horror small { display: block; }
+.dv-link.dark { color: #7a4b8f; }
