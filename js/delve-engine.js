@@ -1222,6 +1222,8 @@ function plotYield(meta) {
   return L ? (2 + 0.5 * L + 6 * farmersNow) / Math.max(1, farmPlots(meta)) * (fsk(meta, 'farmer') ? 1.3 : 1) * (1 + perkSum(meta, 'harvest')) : 0;
 }
 // what each plot grows; Auto plots grow whatever the hold is shortest of
+// what Auto plots look after first: the clan's food and ale before luxuries and trade goods
+const CROP_PRIORITY = { food: 3, grain: 2.5, paper: 1, wax: 0.8, vellum: 0.8, honey: 0.7, flax: 0.3 };
 export function plotCrops(meta) {
   const n = farmPlots(meta), out = Array(n).fill(null);
   const y = plotYield(meta), need = farmNeeds(meta), have = Object.fromEntries(Object.keys(need).map((k) => [k, 0]));
@@ -1232,7 +1234,7 @@ export function plotCrops(meta) {
     for (const c of CROPS) {
       // value of a crop: how much it fills what is still missing
       let sc = 0;
-      for (const [res, v] of Object.entries(c.makes)) { const miss = Math.max(0, need[res] - have[res]); sc += Math.min(miss, v * y) / Math.max(1, need[res]) * (res === 'food' ? 1.3 : 1); }
+      for (const [res, v] of Object.entries(c.makes)) { const miss = Math.max(0, need[res] - have[res]); sc += Math.min(miss, v * y) / Math.max(1, need[res]) * (CROP_PRIORITY[res] || 1); }
       if (c.id === 'flax' && need.flax) sc = Math.max(sc, 0.05);
       if (sc > bs) { bs = sc; best = c.id; }
     }
