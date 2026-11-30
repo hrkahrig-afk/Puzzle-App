@@ -786,3 +786,4 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-link.dark { color: #7a4b8f; }
 .dv-banish { text-align: center; }
 .dv-banish .dv-face { display: block; margin: 0 auto 6px; }
+.dv-reward { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--dwarf, #b7791f); background: color-mix(in srgb, var(--dwarf, #b7791f) 14%, transparent); border-radius: 99px; padding: 2px 8px; vertical-align: middle; }

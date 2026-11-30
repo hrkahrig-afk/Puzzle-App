@@ -787,7 +787,7 @@ export function mount(view, params, ui) {
     const waiting = st.needs && !st.needs(meta);
     return h('div', { class: 'dv-tut' },
       h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
-      h('b', {}, st.title), h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
+      h('b', {}, st.title, st.reward ? h('span', { class: 'dv-reward' }, `+${D.rewardText(st.reward)}`) : null), h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
       h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
         : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
   }
@@ -1518,7 +1518,7 @@ export function mount(view, params, ui) {
     }
     if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * meta.depth), x: 0.2 + Math.random() * 0.6, t: 0 }; nextVeinAt = performance.now() + (120 + Math.random() * 180) * 1000; }
     const doneSteps = D.advanceTutorial(meta);
-    if (doneSteps.length) { haptic(20); toast(`✓ ${doneSteps[doneSteps.length - 1].title}`, 1800); save(); renderBody(); }
+    if (doneSteps.length) { haptic(20); const last = doneSteps[doneSteps.length - 1]; toast(`✓ ${last.title}${last.reward ? ` · +${D.rewardText(last.reward)}` : ''}`, 2200); save(); renderBody(); renderRes(); }
     renderRes(); renderHorn();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }

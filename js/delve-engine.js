@@ -310,7 +310,7 @@ export function adoptFounder(meta, f) {
 
 // ---------- New game ----------
 export const VERSION = 2;
-export const START_GOLD = 40, START_COPPER = 60, START_STONE = 150;
+export const START_GOLD = 60, START_COPPER = 60, START_STONE = 150;
 export function newMeta(rand = Math.random, founder = null, carry = null) {
   const t = now();
   const m = {
@@ -388,9 +388,10 @@ export function rates(meta) {
   const global = morale * renownMult(meta);
   const mineMult = (1 + (fsk(meta, 'miner') ? 0.15 : 0) + 0.08 * runeLv(meta, 'delve') + relicSum(meta, 'ore') + artSum(meta, 'ore') + perkSum(meta, 'ore') + buffSum(meta, 'ore')) * mod(meta, 'ore');
   // miners spread over the open shafts, deepest first, up to each shaft's room for workers
-  const crew = meta.shafts.map(() => 1); // every open shaft has a hand at it
+  // every open shaft has a hand at it (the Topsoil shaft a second, once widened a little)
+  const crew = meta.shafts.map((L, i) => 1 + (i === 0 && L >= 3 ? 1 : 0));
   let left = miners;
-  for (let i = meta.shafts.length - 1; i >= 0 && left > 0; i--) { const room = shaftSpots(meta.shafts[i]) - 1; const n = Math.min(room, left); crew[i] += n; left -= n; }
+  for (let i = meta.shafts.length - 1; i >= 0 && left > 0; i--) { const room = Math.max(0, shaftSpots(meta.shafts[i]) - crew[i]); const n = Math.min(room, left); crew[i] += n; left -= n; }
   const idleMiners = Math.max(0, left);
   const oreH = meta.shafts.map((L, i) => crew[i] * ORE_PER_MINER * shaftMult(L) * mineMult * global);
   const ore = oreH.map((o) => o / 3600);
@@ -1238,17 +1239,17 @@ export function farmTick(meta, r, dt) {
 // Tutorial: the first loops, one step at a time
 // =====================================================================
 export const TUTORIAL = [
-  { title: 'Dig more copper', text: 'Upgrade the Topsoil shaft a few times. Every level mines more copper ore, and ore is sold for gold. Building stone comes up with the ore too: rooms need it.', tab: 'hold', target: 'shaft0', done: (m) => m.shafts[0] >= 4 },
-  { title: 'Build a Smelter', text: 'Bars are needed to dig deeper. The Smelter turns a share of your ore into bars without costing any gold.', tab: 'hold', target: 'room-smelter', done: (m) => m.rooms.smelter >= 1 },
-  { title: 'Build a Brewery', text: 'Dwarves work better with ale in their bellies. The Brewery keeps spirits up, and spirits speed up everything.', tab: 'hold', target: 'room-brewery', done: (m) => m.rooms.brewery >= 1 },
-  { title: 'Hire a dwarf', text: 'More hands, more ore. Open the Clan tab, pick a role (a miner is a good start) and hire.', tab: 'clan', target: 'hire', done: (m) => m.dwarves.length >= 2 },
-  { title: 'Dig to the Granite Halls', text: 'Start a dig to the next layer. It costs gold and copper bars and takes real time. Deeper layers hold richer ore.', tab: 'hold', target: 'dig', done: (m) => !!m.dig || m.depth >= 2 },
-  { title: 'Sound the war horn', text: 'Tap the Horn button at the top for an instant double shift. It recharges every few hours.', tab: 'hold', target: 'horn', done: (m) => m.stats.horns >= 1 },
-  { title: 'Plant the Farms', text: 'Farms grow food, barley, honey and more. A well-fed, well-watered clan works harder.', tab: 'hold', target: 'room-farm', done: (m) => m.rooms.farm >= 1 },
-  { title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', tab: 'hold', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
-  { title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', tab: 'hold', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },
-  { title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Artisans turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', tab: 'hold', target: 'room-workshop', done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
-  { title: 'Charter a company', text: 'Build the Guild Hall and charter your first company: a band of workers in one trade, led by a hero. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', tab: (m) => (m.rooms.guildhall ? 'clan' : 'hold'), target: (m) => (m.rooms.guildhall ? 'charter' : 'room-guildhall'), done: (m) => Object.keys(m.companies || {}).length >= 1, needs: (m) => m.depth >= 4, wait: 'Unlocks when you reach the Silver Deep.' },
+  { reward: { gold: 15 }, title: 'Dig more copper', text: 'Upgrade the Topsoil shaft a few times. Every level mines more copper ore, and ore is sold for gold. Building stone comes up with the ore too: rooms need it.', tab: 'hold', target: 'shaft0', done: (m) => m.shafts[0] >= 4 },
+  { reward: { gold: 10 }, title: 'Build a Smelter', text: 'Bars are needed to dig deeper. The Smelter turns a share of your ore into bars without costing any gold.', tab: 'hold', target: 'room-smelter', done: (m) => m.rooms.smelter >= 1 },
+  { reward: { gold: 20 }, title: 'Build a Brewery', text: 'Dwarves work better with ale in their bellies. The Brewery keeps spirits up, and spirits speed up everything.', tab: 'hold', target: 'room-brewery', done: (m) => m.rooms.brewery >= 1 },
+  { reward: { gold: 20, copper: 20 }, title: 'Hire a dwarf', text: 'More hands, more ore. Open the Clan tab, pick a role (a miner is a good start) and hire.', tab: 'clan', target: 'hire', done: (m) => m.dwarves.length >= 2 },
+  { reward: { gold: 25 }, title: 'Dig to the Granite Halls', text: 'Start a dig to the next layer. It costs gold and copper bars and takes real time. Deeper layers hold richer ore.', tab: 'hold', target: 'dig', done: (m) => !!m.dig || m.depth >= 2 },
+  { reward: { gold: 10 }, title: 'Sound the war horn', text: 'Tap the Horn button at the top for an instant double shift. It recharges every few hours.', tab: 'hold', target: 'horn', done: (m) => m.stats.horns >= 1 },
+  { reward: { gold: 20, copper: 10, stone: 40 }, title: 'Plant the Farms', text: 'Farms grow food, barley, honey and more. A well-fed, well-watered clan works harder.', tab: 'hold', target: 'room-farm', done: (m) => m.rooms.farm >= 1 },
+  { reward: { gold: 20 }, title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', tab: 'hold', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
+  { reward: { gold: 15 }, title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', tab: 'hold', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },
+  { reward: { gold: 40 }, title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Artisans turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', tab: 'hold', target: 'room-workshop', done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
+  { reward: { gold: 200 }, title: 'Charter a company', text: 'Build the Guild Hall and charter your first company: a band of workers in one trade, led by a hero. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', tab: (m) => (m.rooms.guildhall ? 'clan' : 'hold'), target: (m) => (m.rooms.guildhall ? 'charter' : 'room-guildhall'), done: (m) => Object.keys(m.companies || {}).length >= 1, needs: (m) => m.depth >= 4, wait: 'Unlocks when you reach the Silver Deep.' },
   { title: 'The daily rhythm', text: 'That’s the loop: come back once or twice a day, collect the haul, spend it, and leave. Dig ever deeper. The Deep provides.', tab: 'hold', target: null, done: () => false, final: true },
 ];
 export function tutorialStep(meta) {
@@ -1261,6 +1262,9 @@ export function advanceTutorial(meta) {
   while (meta.tut != null && meta.tut < TUTORIAL.length) {
     const st = TUTORIAL[meta.tut];
     if (st.final || !st.done(meta)) break;
+    // the founding stores: each step of the guide pays for the next few
+    const rw = st.reward;
+    if (rw) { meta.gold += rw.gold || 0; meta.bars[0] += rw.copper || 0; meta.stone[0] += rw.stone || 0; }
     doneNow.push(st); meta.tut++;
   }
   return doneNow;
@@ -1705,3 +1709,5 @@ export function horror(meta, rand = Math.random) {
   if (res) ev.push({ name: d.name, cause: h.name, horror: h.name, ...res });
   return ev;
 }
+
+export const rewardText = (rw) => [rw.gold ? `${rw.gold} gold` : '', rw.copper ? `${rw.copper} copper bars` : '', rw.stone ? `${rw.stone} grey stone` : ''].filter(Boolean).join(' + ');
