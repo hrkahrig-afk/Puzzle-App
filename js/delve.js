@@ -794,7 +794,7 @@ export function mount(view, params, ui) {
     const waiting = st.needs && !st.needs(meta);
     return h('div', { class: 'dv-tut' },
       h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
-      h('b', {}, st.title, st.reward ? h('span', { class: 'dv-reward', title: `Supplies from ${meta.motherHold}` }, `${meta.motherHold} sends +${D.rewardText(st.reward)}`) : null), h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
+      h('b', {}, st.title), st.reward ? h('div', { class: 'dv-reward' }, `📦 ${meta.motherHold} sends +${D.rewardText(st.reward)}`) : null, h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
       h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
         : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
   }
@@ -829,8 +829,8 @@ export function mount(view, params, ui) {
     const odds = D.raidOdds(r.defense, r.threat);
     const safe = `${Math.round(odds * 100)}%`;
     const out = [h('div', { class: 'dv-stats' },
-      stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1.2 ? 'warn' : ''),
-      stat('Raids held', safe, odds < 0.7 ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
+      stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1 ? 'warn' : ''),
+      stat('Raids held', safe, odds < 0.7 && D.roomUnlocked(meta, 'guard') ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
     if (odds < 0.7 && D.roomUnlocked(meta, 'guard')) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
       h('small', {}, `You would drive off only ${Math.round(odds * 100)}% of ordinary raids (${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones). Lost raids cost gold and wound your heroes. Strengthen the Guardhouse, add guards or carve the Rune of Warding.`)));
     const aging = meta.dwarves.filter((d) => D.ageStatus(d));
@@ -948,7 +948,7 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-stats' },
           stat('Food', `${f(r.foodSupply)}/${f(r.foodNeed)}`, r.foodFrac < 1 ? 'warn' : ''),
           stat('Ale', `${f(r.aleSupply)}/${f(r.aleNeed)}`, r.aleFrac < 1 ? 'warn' : ''),
-          stat('Spirits', pct(r.morale), r.morale < 1.2 ? 'warn' : ''),
+          stat('Spirits', pct(r.morale), r.morale < 1 ? 'warn' : ''),
           stat('Migrants', Object.keys(meta.companies).length ? `${r.migrantsPerDay.toFixed(1)}/day` : '—')),
         h('small', {}, Object.keys(meta.companies).length
           ? (room ? 'Migrants arrive on their own while there are free beds, food and ale; a famous hold (Great Hall, Gatehouse, a merry tavern, displayed artifacts) draws more.' : 'Every bed is taken: upgrade the Halls to house more dwarves.')

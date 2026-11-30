@@ -786,7 +786,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-link.dark { color: #7a4b8f; }
 .dv-banish { text-align: center; }
 .dv-banish .dv-face { display: block; margin: 0 auto 6px; }
-.dv-reward { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--dwarf, #b7791f); background: color-mix(in srgb, var(--dwarf, #b7791f) 14%, transparent); border-radius: 99px; padding: 2px 8px; vertical-align: middle; }
+.dv-tut .dv-reward { display: inline-block; margin: 4px 0 0; font-size: 12.5px; font-weight: 700; color: var(--dwarf, #b7791f); background: color-mix(in srgb, var(--dwarf, #b7791f) 16%, transparent); border-radius: 99px; padding: 3px 10px; }
 .dv-found-hold { text-align: left; margin: 0 0 12px; }
 .dv-found-hold small { color: var(--muted); display: block; margin-bottom: 4px; }
 .dv-found-hold .row { gap: 6px; }
