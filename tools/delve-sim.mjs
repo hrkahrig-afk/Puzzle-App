@@ -46,7 +46,7 @@ function buyLoop(horizonH) {
     const record = () => { spentBars += Math.max(0, barsBefore - meta.bars.reduce((a, b) => a + b, 0)); meta.stone.forEach((v, k) => { spentStone[k] += Math.max(0, stoneBefore[k] - v); }); };
     if (!meta.dig) { const cd = D.canDig(meta); if (cd.ok) { D.startDig(meta); record(); continue; } }
     const dc = !meta.dig ? D.digCost(meta.depth) : null;
-    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, 168) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
+    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, meta.depth >= 5 ? 168 : 72) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
     const budget = saving ? Math.max(0, meta.gold - dc.gold) : meta.gold;
     const opts = [];
     const gph = r.gold * 3600;

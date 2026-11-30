@@ -35,7 +35,7 @@ export function digTimeBase(i) {
   if (i < DIG_TIMES.length) return DIG_TIMES[i];
   return 120 * 86400 * Math.pow(1.4, i - DIG_TIMES.length + 1);
 }
-const DIG_GOLD = [0, 10, 15, 400, 4000, 25000, 1.2e5, 6e5, 3e6];
+const DIG_GOLD = [0, 10, 15, 400, 4000, 25000, 1.2e5, 3e5, 1.5e6];
 const DIG_BARS = [null, [[0, 25]], [[0, 10], [1, 2]], [[1, 100], [2, 150]], [[3, 600]], [[4, 1500]], [[5, 1500]], [[6, 3000]], [[7, 6000]]];
 // cost to open layer i: gold and bars of the metals above
 export function digCost(i) {
@@ -45,7 +45,7 @@ export function digCost(i) {
 }
 
 // ---------- Shafts ----------
-export const ORE_PER_MINER = 6;   // ore per hour for one miner at a level-0 shaft
+export const ORE_PER_MINER = 5;   // ore per hour for one miner at a level-0 shaft
 export const shaftMult = (L) => 1 + 0.05 * Math.sqrt(L);
 export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
 export const shaftCost = (i, L) => Math.ceil(2 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(1.07, L) * Math.pow(3, i));
@@ -124,7 +124,7 @@ export function roomStoneCost(L) {
   return { type: b, n: Math.round(n * (1 - Math.min(0.3, perkSum(curMeta, 'stoneCheap')))) };
 }
 let curMeta = null; // set by rates() so stone discounts from perks apply
-export const capHours = (meta) => 5 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap') + perkSum(meta, 'cap');
+export const capHours = (meta) => 8 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap') + perkSum(meta, 'cap');
 
 // ---------- Dwarves ----------
 export const ROLES = [
@@ -393,7 +393,7 @@ export function rates(meta) {
     ms.forEach((m, k) => { const n = Math.min(byM[m], left / (ms.length - k)); bars[m] += n / 3600; left -= n; }); }
   const share = totalOreH ? barsH * ORE_PER_BAR / totalOreH : 0;
   const smeltCap = barsH * ORE_PER_BAR / 3600;
-  const forgeMult = 1 + 0.04 * Math.sqrt(meta.rooms.forge) + 0.002 * Math.min(smiths, 100);
+  const forgeMult = 1 + 0.03 * Math.sqrt(meta.rooms.forge) + 0.002 * Math.min(smiths, 100);
   const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold')) * mod(meta, 'gold');
   const gold = ore.reduce((a, o, i) => a + o * layerValue(i), 0) * goldMult;
   // building stone comes up with the ore; masons cut more of it, and finer
@@ -1294,7 +1294,7 @@ export const masterOf = (meta, role) => { const c = meta.companies[role]; return
 export function companyMult(meta, role) {
   const m = masterOf(meta, role);
   // bigger companies are better organised: each rank makes every hand work harder
-  const rank = [1, 1.3, 1.8, 2.5][rankOf((meta.companies[role] || { workers: 0 }).workers)];
+  const rank = [1, 1.2, 1.5, 2][rankOf((meta.companies[role] || { workers: 0 }).workers)];
   if (!m) return 0.8 * rank;
   let k = (1 + 0.03 * dwarfLevel(m)) * rank;
   if (m.role === role) k *= 1.15; // a master of their own trade
