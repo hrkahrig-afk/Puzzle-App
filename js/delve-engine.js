@@ -124,7 +124,7 @@ export function roomStoneCost(L) {
   return { type: b, n: Math.round(n * (1 - Math.min(0.3, perkSum(curMeta, 'stoneCheap')))) };
 }
 let curMeta = null; // set by rates() so stone discounts from perks apply
-export const capHours = (meta) => 8 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap') + perkSum(meta, 'cap');
+export const capHours = (meta) => 12 + 0.5 * (meta.rooms.storeroom - 1) + 1 * runeLv(meta, 'endure') + relicSum(meta, 'cap') + perkSum(meta, 'cap');
 
 // ---------- Dwarves ----------
 export const ROLES = [
@@ -1320,7 +1320,7 @@ export function choosePerk(meta, role, rank, k) {
 }
 // gold for each new worker, rising as the clan grows
 // a company hand does less than a named hero, and each one is harder to house and feed
-export const WORKER_POWER = 0.07;
+export const WORKER_POWER = 0.055;
 export const workerCostAt = (pop) => Math.ceil(100 * Math.pow(1 + pop / 40, 2));
 export const workerCost = (meta) => workerCostAt(population(meta));
 export function recruitBulk(meta, role, n) {
