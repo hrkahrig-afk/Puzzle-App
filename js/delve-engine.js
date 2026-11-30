@@ -35,8 +35,8 @@ export function digTimeBase(i) {
   if (i < DIG_TIMES.length) return DIG_TIMES[i];
   return 120 * 86400 * Math.pow(1.4, i - DIG_TIMES.length + 1);
 }
-const DIG_GOLD = [0, 10, 25, 400, 4000, 25000, 1.2e5, 6e5, 3e6];
-const DIG_BARS = [null, [[0, 25]], [[0, 10], [1, 4]], [[1, 100], [2, 150]], [[3, 600]], [[4, 1500]], [[5, 3000]], [[6, 6000]], [[7, 12000]]];
+const DIG_GOLD = [0, 10, 15, 400, 4000, 25000, 1.2e5, 6e5, 3e6];
+const DIG_BARS = [null, [[0, 25]], [[0, 10], [1, 2]], [[1, 100], [2, 150]], [[3, 600]], [[4, 1500]], [[5, 1500]], [[6, 3000]], [[7, 6000]]];
 // cost to open layer i: gold and bars of the metals above
 export function digCost(i) {
   const gold = i < DIG_GOLD.length ? DIG_GOLD[i] : DIG_GOLD[DIG_GOLD.length - 1] * Math.pow(4, i - DIG_GOLD.length + 1);
@@ -106,7 +106,7 @@ const BAND_METAL = [0, 1, 3, 4, 5];
 export function roomCost(id, L) {
   const r = ROOM[id];
   if (r.grand) return GRAND_COST[id][Math.min(L, grandMax(id) - 1)][0];
-  return Math.ceil(r.c0 * Math.pow(1 + L, 1.8) * Math.pow(1.06, L));
+  return Math.ceil(r.c0 * Math.pow(1 + L, 1.8) * Math.pow(1.065, L));
 }
 function grandBars(id, L) { const c = GRAND_COST[id][L]; return { metal: c[1][0], bars: c[1][1] }; }
 function grandStone(id, L) { const c = GRAND_COST[id][L]; return { type: c[2][0], n: c[2][1] }; }
@@ -538,8 +538,8 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   // the fighting hurts: guards most of all, and everyone when the raiders break through
   for (const d of meta.dwarves.slice()) {
     const base = d.role === 'guard' ? (win ? 0.03 : 0.2) : (win ? 0 : 0.02);
-    if (base && rand() < base * Math.min(2, size) * injuryResist(meta, d)) {
-      const h = hurtHero(meta, d, `${win ? 'fighting off' : 'a raid by'} ${foe.toLowerCase()}`, rand, 0.25);
+    if (base && rand() < base * Math.min(2, size) * Math.min(1.5, depthDanger(meta)) * injuryResist(meta, d)) {
+      const h = hurtHero(meta, d, `${win ? 'fighting off' : 'a raid by'} ${foe.toLowerCase()}`, rand, GRAVE.raid);
       if (h) (h.dead ? res.dead : res.hurt).push(d.name);
     }
   }
@@ -806,7 +806,7 @@ function bestLevel(meta, role) { return meta.dwarves.filter((d) => d.role === ro
 // chance of each quality for the clan's artisans
 export function qualityOdds(meta) {
   const s = bestLevel(meta, 'artisan') + (fsk(meta, 'artisan') ? 5 : 0);
-  const mw = Math.min(0.012, 0.0002 + 0.00008 * s + 0.25 * perkSum(meta, 'mw')), ex = 0.02 + 0.003 * s, sup = 0.08 + 0.005 * s, fine = 0.22 + 0.004 * s;
+  const mw = Math.min(0.012, 0.0002 + 0.00008 * s + 0.25 * perkSum(meta, 'mw')) * ((meta.stats && meta.stats.masterworks) ? 1 : 8), ex = 0.02 + 0.003 * s, sup = 0.08 + 0.005 * s, fine = 0.22 + 0.004 * s;
   return [Math.max(0, 1 - mw - ex - sup - fine), fine, sup, ex, mw];
 }
 const avgQ = (odds) => odds.reduce((a, p, k) => a + p * QMULT[k], 0);
@@ -1084,7 +1084,9 @@ export const INTERRO = [
   { id: 'seam',  name: 'A rich seam', text: (m) => `+${Math.round(8 * m)}% ore for 2 days` },
   { id: 'maps',  name: 'Tunnel maps', text: (m) => `the current dig ${Math.round(6 * m)} hours shorter (or gems if none)` },
 ];
-export const INTERRO_TIER = [{ name: 'A little', mult: 1, base: 0.65 }, { name: 'Much', mult: 2.2, base: 0.4 }, { name: 'Everything', mult: 4, base: 0.2 }];
+export const INTERRO_TIER = [{ name: 'A little', mult: 1, base: 0.65, brk: 0.03 }, { name: 'Much', mult: 2.2, base: 0.4, brk: 0.1 }, { name: 'Everything', mult: 4, base: 0.2, brk: 0.25 }];
+// pressing hard stirs the cells: a chance the captives rise up (jailers and their perks calm them)
+export function interroBreakChance(meta, tier) { return INTERRO_TIER[tier].brk * (1 - Math.min(0.6, 0.12 * Math.sqrt(rolePower(meta, 'jailer', 1)))) * (1 - Math.min(0.8, 0.5 * perkSum(meta, 'breakout'))); }
 export const INTERRO_K = Object.fromEntries(INTERRO.map((x) => [x.id, x]));
 function capture(meta, foe, li, rand, n = 1) {
   meta.prisoners = (meta.prisoners || []).filter((p) => p.until > now());
@@ -1126,6 +1128,7 @@ export function interrogate(meta, pid, tier, rand = Math.random) {
     if (res.died) meta.prisoners = meta.prisoners.filter((x) => x !== p);
     addLedger(meta, res.died ? `The captive ${p.foe.toLowerCase().replace(/s$/, '')} died under questioning without a word.` : `The captive ${p.foe.toLowerCase().replace(/s$/, '')} would not talk.`);
   }
+  if (rand() < interroBreakChance(meta, tier)) res.events = prisonBreak(meta, rand, 'stirred up by the questioning');
   return res;
 }
 // a public execution: the clan's spirits rise (up to +12% at once), but the prisoner's plans are lost with them
@@ -1317,7 +1320,7 @@ export function choosePerk(meta, role, rank, k) {
 }
 // gold for each new worker, rising as the clan grows
 // a company hand does less than a named hero, and each one is harder to house and feed
-export const WORKER_POWER = 0.1;
+export const WORKER_POWER = 0.07;
 export const workerCostAt = (pop) => Math.ceil(100 * Math.pow(1 + pop / 40, 2));
 export const workerCost = (meta) => workerCostAt(population(meta));
 export function recruitBulk(meta, role, n) {
@@ -1404,7 +1407,10 @@ export function injuryResist(meta, d) {
   return (1 - 0.12 * (d.armor || 0)) * (d.shelter ? 0.35 : 1) * (d.trait === 'stout' ? 0.85 : 1);
 }
 export const healDays = (meta, grave) => (grave ? 5 : 1.2) / (1 + 0.35 * meta.rooms.infirmary);
-export const deathChance = (meta, d) => 0.3 * (1 - 0.12 * (d.armor || 0)) / (1 + 0.3 * meta.rooms.infirmary);
+export const deathChance = (meta, d) => DEATH_BASE * (1 - 0.12 * (d.armor || 0)) / (1 + 0.2 * meta.rooms.infirmary);
+// how often a wound is grave, by what caused it
+export const GRAVE = { work: 0.4, brawl: 0.2, raid: 0.45, breakout: 0.45 };
+export const DEATH_BASE = 0.6;
 // returns { dead } or { grave } (or null if they shrugged it off)
 export function hurtHero(meta, d, cause, rand = Math.random, gravity = 0.2) {
   const grave = (isHurt(d) && rand() < 0.5) || rand() < gravity * (1 - 0.08 * (d.armor || 0));
@@ -1419,6 +1425,10 @@ function kill(meta, d, cause) {
   meta.dwarves = meta.dwarves.filter((x) => x !== d);
   for (const c of Object.values(meta.companies || {})) if (c.master === d.id) c.master = null;
   const rec = { id: d.id, name: d.name, role: d.role, gender: d.gender, trait: d.trait, hood: d.hood, beard: d.beard, helm: d.helm, level: dwarfLevel(d), joined: d.joined, died: now(), cause, deeds: d.deeds || {}, founder: d.founder || null, hold: meta.holdNo, depth: meta.depth, armor: d.armor || 0 };
+  // the company they led longest (still named as it stood when they fell)
+  const lr = Object.entries((d.deeds || {}).ledRoles || {}).sort((a, b) => b[1] - a[1])[0];
+  if (lr && meta.companies[lr[0]]) rec.company = { role: lr[0], hold: meta.holdNo, name: companyName(meta, lr[0]) };
+  else if (lr) rec.company = { role: lr[0], hold: meta.holdNo, name: `${ROLES.find((x) => x.id === lr[0]).name}s’ company` };
   rec.renown = renownScore(rec);
   if (meta.founder && meta.founder.dwarfId === d.id) meta.founder.fallen = true;
   meta.fallen = meta.fallen || [];
@@ -1446,10 +1456,10 @@ export function epitaph(rec) {
   if (x.lbooks) lines.push(`Wrote ${x.lbooks} masterwork book${x.lbooks > 1 ? 's' : ''}`);
   else if (x.books) lines.push(`Wrote ${x.books} book${x.books > 1 ? 's' : ''}`);
   if (x.interro) lines.push(`Drew out ${x.interro} secret${x.interro > 1 ? 's' : ''} from captives`);
-  if (x.led) lines.push(`Led a company for ${x.led} day${x.led > 1 ? 's' : ''}`);
+  if (!rec.company && x.led) lines.push(`Led a company for ${x.led} day${x.led > 1 ? 's' : ''}`);
   if (x.wounds) lines.push(`Bore ${x.wounds} wound${x.wounds > 1 ? 's' : ''} before the last`);
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
-  return { title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. Fell to ${rec.cause}.`, lines: lines.slice(0, 3) };
+  return { title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. Fell to ${rec.cause}.`, lines: lines.slice(0, 3), company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -1462,12 +1472,15 @@ export function tombMorale(meta) {
   return honor - Math.min(0.1, 0.02 * unburied(meta));
 }
 // ---------- Day-to-day danger ----------
-const WORK_RISK = { miner: 0.004, mason: 0.003, prospector: 0.003, smith: 0.002, guard: 0.0015, farmer: 0.0015, brewer: 0.0015, jailer: 0.0015, artisan: 0.001, scribe: 0.0004, poet: 0.0007, musician: 0.0007 };
-export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.001) * (d.role === 'miner' || d.role === 'prospector' ? 1 + 0.12 * (meta.depth - 1) : 1);
+// wounds a day for an unprotected hero at their work, before the depth makes it worse
+const WORK_RISK = { miner: 0.016, prospector: 0.013, mason: 0.011, smith: 0.008, guard: 0.006, jailer: 0.006, farmer: 0.005, brewer: 0.005, artisan: 0.005, poet: 0.003, musician: 0.003, scribe: 0.002 };
+// the deeper the hold, the more dangerous everything is
+export const depthDanger = (meta) => 0.15 * Math.pow(meta.depth, 1.3);
+export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.003) * depthDanger(meta);
 export function brawlChance(meta, r) {
   if (!meta.rooms.tavern) return 0;
   const guards = r ? r.guards : 0;
-  return Math.min(0.3, (0.05 + 0.001 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards));
+  return Math.min(0.4, (0.08 + 0.0015 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards)) * Math.min(1.5, depthDanger(meta));
 }
 // rolls the day's dangers for dt seconds; returns the events
 export function perilTick(meta, r, dt, rand = Math.random) {
@@ -1479,7 +1492,7 @@ export function perilTick(meta, r, dt, rand = Math.random) {
   for (const d of meta.dwarves.slice()) {
     if (isHurt(d) || rand() >= chance(workRisk(meta, d) * injuryResist(meta, d))) continue;
     const cause = { miner: 'a cave-in', mason: 'a falling block', prospector: 'a cave-in', smith: 'a forge accident', guard: 'a training bout', farmer: 'an angry goat', brewer: 'a bursting cask', jailer: 'a prisoner’s blade' }[d.role] || 'a nasty fall';
-    const h = hurtHero(meta, d, cause, rand, 0.2);
+    const h = hurtHero(meta, d, cause, rand, GRAVE.work);
     if (h) ev.push({ name: d.name, cause, ...h });
   }
   // tavern brawls
@@ -1488,24 +1501,39 @@ export function perilTick(meta, r, dt, rand = Math.random) {
     const n = Math.min(pool.length, rand() < 0.3 ? 2 : 1);
     for (let k = 0; k < n; k++) {
       const d = pool.splice(Math.floor(rand() * pool.length), 1)[0];
-      const h = hurtHero(meta, d, 'a tavern brawl', rand, 0.1);
+      const h = hurtHero(meta, d, 'a tavern brawl', rand, GRAVE.brawl);
       if (h) ev.push({ name: d.name, cause: 'a tavern brawl', ...h });
     }
   }
   // prison breaks
-  if (rand() < chance(breakoutChance(meta))) {
-    const ps = prisoners(meta), lost = Math.max(1, Math.ceil(ps.length * (0.3 + 0.5 * rand())));
-    meta.prisoners = ps.slice(lost);
-    meta.stats.breakouts = (meta.stats.breakouts || 0) + 1;
-    addLedger(meta, `A prison break! ${lost} captive${lost > 1 ? 's' : ''} fought their way out.`);
-    ev.push({ breakout: lost });
-    for (const d of meta.dwarves.slice()) {
-      const base = d.role === 'jailer' ? 0.35 : d.role === 'guard' ? 0.15 : 0;
-      if (base && !isHurt(d) && rand() < base * injuryResist(meta, d)) { const h = hurtHero(meta, d, 'a prison break', rand, 0.3); if (h) ev.push({ name: d.name, cause: 'a prison break', ...h }); }
-    }
-  }
+  if (rand() < chance(breakoutChance(meta))) ev.push(...prisonBreak(meta, rand));
   // company masters gain a little renown for every day they lead
   meta.ledCarry = (meta.ledCarry || 0) + days;
-  while (meta.ledCarry >= 1) { meta.ledCarry -= 1; for (const c of Object.values(meta.companies || {})) { const m = c.master != null && meta.dwarves.find((d) => d.id === c.master); if (m) deed(m, 'led'); } }
+  while (meta.ledCarry >= 1) {
+    meta.ledCarry -= 1;
+    for (const [role, c] of Object.entries(meta.companies || {})) { const m = c.master != null && meta.dwarves.find((d) => d.id === c.master); if (m) { deed(m, 'led'); m.deeds.ledRoles = m.deeds.ledRoles || {}; m.deeds.ledRoles[role] = (m.deeds.ledRoles[role] || 0) + 1; } }
+  }
   return ev;
+}
+// captives fight their way out; jailers and guards stand in the way
+export function prisonBreak(meta, rand = Math.random, extra = null) {
+  const ev = [];
+  const ps = prisoners(meta);
+  if (!ps.length) return ev;
+  const lost = Math.max(1, Math.ceil(ps.length * (0.3 + 0.5 * rand())));
+  meta.prisoners = ps.slice(lost);
+  meta.stats.breakouts = (meta.stats.breakouts || 0) + 1;
+  addLedger(meta, `A prison break! ${lost} captive${lost > 1 ? 's' : ''} fought their way out${extra ? ` (${extra})` : ''}.`);
+  ev.push({ breakout: lost });
+  for (const d of meta.dwarves.slice()) {
+    const base = d.role === 'jailer' ? 0.35 : d.role === 'guard' ? 0.15 : 0;
+    if (base && !isHurt(d) && rand() < base * injuryResist(meta, d)) { const h = hurtHero(meta, d, 'a prison break', rand, GRAVE.breakout); if (h) ev.push({ name: d.name, cause: 'a prison break', ...h }); }
+  }
+  return ev;
+}
+
+export function companyName(meta, role) {
+  const c = meta.companies[role];
+  const R = RANKS[rankOf(c ? c.workers : 0)];
+  return `${ROLES.find((x) => x.id === role).name}s’ ${R.name}`;
 }

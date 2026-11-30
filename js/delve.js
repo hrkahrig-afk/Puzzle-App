@@ -975,7 +975,7 @@ export function mount(view, params, ui) {
             h('div', { class: 'row' }, ...opts.map((o, j) => h('button', { class: 'btn btn-soft', onclick: () => { if (D.choosePerk(meta, rid, k, j)) { haptic(15); save(); refresh(); toast(`${o.name}!`); } } }, o.name, h('small', {}, o.desc))))));
         }
         const nextR = D.RANKS[rk + 1];
-        out.push(h('div', { class: 'dv-card company' },
+        out.push(h('div', { class: 'dv-card company', 'data-company': rid },
           h('div', { class: 'dv-row' }, h('b', {}, `${roleName(rid)}s’ ${R.name}`), h('span', { class: 'dv-lv' }, `${f(c.workers)}/${f(cap)} hands`)),
           h('small', {}, `${D.ROLES.find((x) => x.id === rid).desc} · each hand works at ${Math.round(D.WORKER_POWER * D.companyMult(meta, rid) * 100)}% of a fresh hero${master ? '' : ' (a master would lift that)'}${nextR ? ` · becomes a ${nextR.name} at ${nextR.min} hands${meta.rooms.guildhall < nextR.hall ? ` (needs Guild Hall ${nextR.hall})` : ''}` : ''}`),
           h('div', { class: 'dv-row' }, h('small', {}, 'Master'), mSel),
@@ -1042,11 +1042,11 @@ export function mount(view, params, ui) {
       for (const p0 of ps) {
         const rows = p0.asked ? [h('small', {}, 'Already questioned.')] : D.INTERRO_TIER.map((T, k) => {
           const kind = D.INTERRO_K[p0.offers[k]];
-          return h('button', { class: 'btn btn-soft dv-ask', onclick: () => askPrisoner(p0, k) }, h('b', {}, `${T.name} · ${pct(D.interroChance(meta, k))}`), h('small', {}, `${kind.name}: ${kind.text(T.mult)}`));
+          return h('button', { class: 'btn btn-soft dv-ask', onclick: () => askPrisoner(p0, k) }, h('b', {}, `${T.name} · ${pct(D.interroChance(meta, k))} to talk`), h('small', {}, `${kind.name}: ${kind.text(T.mult)}`), h('small', { class: 'dv-risk' }, `${pct(D.interroBreakChance(meta, k))} risk of stirring a prison break`));
         });
         out.push(h('div', { class: 'dv-card prisoner' },
           h('div', { class: 'dv-row' }, h('b', {}, `A captive ${p0.foe.toLowerCase().replace(/s$/, '')}`), h('small', {}, `from ${D.layer(p0.layer).name} · ${D.fmtDur((p0.until - D.now()) / 1000)} left`)),
-          h('small', {}, p0.asked ? '' : 'Question them: the more you press for, the less likely they talk (and they may die trying).'),
+          h('small', {}, p0.asked ? '' : 'Question them: the more you press for, the less likely they talk, the likelier they die trying, and the more the cells stir.'),
           h('div', { class: 'dv-asks' }, ...rows),
           h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pct(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute'))));
       }
@@ -1060,11 +1060,23 @@ export function mount(view, params, ui) {
     out.push(h('p', { class: 'hint' }, `Heroes can be hurt by raids, tavern brawls (about ${pct(D.brawlChance(meta, r))} a day), prison breaks and dangerous work, miners most of all. Armor and keeping a hero sheltered (tap a hero in the Clan tab) help keep your best alive.`));
     return h('div', {}, ...out);
   }
+  function showCompany(role) {
+    setTab('clan');
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-company="${role}"]`);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('dv-pulse'); void el.offsetWidth; el.classList.add('dv-pulse');
+      setTimeout(() => el.classList.remove('dv-pulse'), 3000);
+    });
+  }
   function askPrisoner(p0, k) {
     const res = D.interrogate(meta, p0.id, k);
     if (!res) return;
     haptic(res.ok ? 25 : 10); save(); refresh();
     const K = D.INTERRO_K[res.kind];
+    const br = (res.events || []).find((e) => e.breakout);
+    if (br) setTimeout(() => toast(`The cells erupt! ${br.breakout} captive${br.breakout > 1 ? 's' : ''} broke out${(res.events || []).some((e) => e.dead) ? ', and blood was spilled' : ''}.`, 3200), 2900);
     toast(res.ok ? `They talked! ${K.name}${res.gold ? `: +${f(res.gold)} gold` : res.gems ? `: +${res.gems} gems` : res.cut ? `: the dig is ${D.fmtDur(res.cut)} shorter` : ''}.` : res.died ? 'The captive died under questioning without a word.' : 'The captive would not talk.', 2800);
   }
   function tombPart() {
@@ -1077,7 +1089,9 @@ export function mount(view, params, ui) {
       const e = D.epitaph(rec);
       out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
-        h('small', {}, e.summary), ...e.lines.map((l) => h('small', {}, '· ' + l)),
+        h('small', {}, e.summary),
+        e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
+        ...e.lines.map((l) => h('small', {}, '· ' + l)),
         h('small', { class: 'dv-dim' }, `Hold #${rec.hold} · ${ago(rec.died)}`)));
     }
     return h('div', {}, ...out);

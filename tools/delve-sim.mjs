@@ -28,14 +28,14 @@ function track() {
   chk('first masterwork', (meta.stats.masterworks || 0) > 0);
   chk('first legendary artifact', meta.artifacts.length > 0);
 }
-const daily = []; let lastSnap = null;
+const daily = []; let lastSnap = null; let lastFallen = 0;
 function snapshot(label) {
   const r = D.rates(meta);
   const cur = { t, gold: meta.stats.goldEarned, bars: meta.bars.reduce((a, b) => a + b, 0) + spentBars, stone: meta.stone.slice().map((v, k) => v + spentStone[k]), goods: Object.values(meta.stock).reduce((a, s) => a + s.n, 0) + soldGoods };
   const dd = lastSnap ? Math.max(1, (t - lastSnap.t) / 86400e3) : 1;
   const pd = (k) => D.fmtShort((cur[k] - lastSnap[k]) / dd);
-  if (lastSnap) daily.push(`${label}: heroes ${meta.dwarves.length} (next ${D.fmtShort(D.recruitCost(meta))}) · pop ${r.pop}/${r.beds} · gold/day ${pd('gold')} (mine ${D.fmtShort(r.gold * 86400)}) · miners ${r.miners.toFixed(0)} idle ${r.idleMiners.toFixed(0)} · gm ${r.goldMult.toFixed(1)} mm ${r.mineMult.toFixed(1)} · bars/day ${pd('bars')} · stone/day ${cur.stone.map((v, k) => D.fmtShort((v - lastSnap.stone[k]) / dd)).join('/')} · stock ${meta.stone.map((v) => D.fmtShort(v)).join('/')} · depth ${meta.depth} · morale ${r.morale.toFixed(2)} · masterworks ${meta.stats.masterworks || 0} · artifacts ${meta.artifacts.length} · books ${meta.books.reduce((a, b) => a + b, 0)} · gems ${Math.floor(meta.gems)}`);
-  lastSnap = cur;
+  if (lastSnap) daily.push(`${label}: heroes ${meta.dwarves.length} (next ${D.fmtShort(D.recruitCost(meta))}) · pop ${r.pop}/${r.beds} · gold/day ${pd('gold')} (mine ${D.fmtShort(r.gold * 86400)}) · miners ${r.miners.toFixed(0)} idle ${r.idleMiners.toFixed(0)} · gm ${r.goldMult.toFixed(1)} mm ${r.mineMult.toFixed(1)} · bars/day ${pd('bars')} · stone/day ${cur.stone.map((v, k) => D.fmtShort((v - lastSnap.stone[k]) / dd)).join('/')} · stock ${meta.stone.map((v) => D.fmtShort(v)).join('/')} · fallen ${(meta.fallen || []).length - lastFallen} · depth ${meta.depth} · morale ${r.morale.toFixed(2)} · masterworks ${meta.stats.masterworks || 0} · artifacts ${meta.artifacts.length} · books ${meta.books.reduce((a, b) => a + b, 0)} · gems ${Math.floor(meta.gems)}`);
+  lastSnap = cur; lastFallen = (meta.fallen || []).length;
 }
 let spentBars = 0; const spentStone = [0, 0, 0, 0, 0]; let soldGoods = 0;
 const ROLE_ORDER = ['miner', 'farmer', 'brewer', 'mason', 'smith', 'guard', 'artisan', 'prospector', 'jailer', 'musician', 'scribe', 'poet'];
@@ -46,7 +46,7 @@ function buyLoop(horizonH) {
     const record = () => { spentBars += Math.max(0, barsBefore - meta.bars.reduce((a, b) => a + b, 0)); meta.stone.forEach((v, k) => { spentStone[k] += Math.max(0, stoneBefore[k] - v); }); };
     if (!meta.dig) { const cd = D.canDig(meta); if (cd.ok) { D.startDig(meta); record(); continue; } }
     const dc = !meta.dig ? D.digCost(meta.depth) : null;
-    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, 72) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
+    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, 168) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
     const budget = saving ? Math.max(0, meta.gold - dc.gold) : meta.gold;
     const opts = [];
     const gph = r.gold * 3600;
@@ -70,7 +70,7 @@ function buyLoop(horizonH) {
         case 'storeroom': roi = D.capHours(meta) < Math.min(24, horizonH * 1.1) ? 1e9 : 0; break;
         case 'halls': roi = r.pop >= r.beds - 1 ? 1e9 : 0; break;
         case 'guard': roi = D.raidOdds(r.defense, r.threat) < 0.88 ? 1e9 : 0; break;
-        case 'infirmary': roi = L < Math.min(12, 1 + meta.depth * 1.5) ? gph * 0.02 / cu.gold + (L < 2 ? 1e9 : 0) : 0; break;
+        case 'infirmary': roi = process.env.NOBONUS ? 0 : L < Math.min(12, 1 + meta.depth * 1.5) ? gph * 0.02 / cu.gold + (L < 2 ? 1e9 : 0) : 0; break;
         case 'tomb': roi = D.unburied(meta) > 0 || L < 1 ? 1e9 : 0; break;
         case 'forge': roi = gph * 0.05 / (1 + 0.05 * L) / cu.gold; break;
         case 'tavern': roi = gph * 0.03 / cu.gold; break;
@@ -119,7 +119,7 @@ function buyLoop(horizonH) {
   for (const p of D.prisoners(meta)) { if (!p.asked) D.interrogate(meta, p.id, D.interroChance(meta, 1) > 0.6 ? 1 : 0, rand); }
   for (const p of D.prisoners(meta)) if (p.asked && D.buffSum(meta, 'cheer') < 0.12) D.execute(meta, p.id);
   // armor for the most seasoned heroes, when cheap next to income
-  for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp).slice(0, 8)) { const c = D.armorCost(meta, d); if (c && c.gold < meta.gold * 0.1 && meta.bars[c.metal] > c.bars * 3) D.buyArmor(meta, d.id); }
+  if (!process.env.NOBONUS) for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp).slice(0, 8)) { const c = D.armorCost(meta, d); if (c && c.gold < meta.gold * 0.1 && meta.bars[c.metal] > c.bars * 3) D.buyArmor(meta, d.id); }
   if (!meta.rune && meta.depth >= 3 && meta.rooms.runehall) {
     const ids = D.RUNES.map((x) => x.id).filter((id) => { const c = D.runeCost(meta, id); return c && c.gems <= meta.gems && c.gold <= meta.gold * 0.3; }).sort((a, b) => D.runeLv(meta, a) - D.runeLv(meta, b));
     if (ids.length) D.startRune(meta, ids[0]);
@@ -156,6 +156,7 @@ const R = D.rates(meta);
 console.log("sources", JSON.stringify(Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("sales", JSON.stringify(Object.fromEntries(Object.entries(meta.stats.sales || {}).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("peril: fallen", (meta.fallen || []).length, "wounds", meta.dwarves.reduce((a, d) => a + ((d.deeds || {}).wounds || 0), 0) + (meta.fallen || []).reduce((a, f) => a + (f.deeds.wounds || 0) + 1, 0), "raids won/lost", meta.stats.raidsWon, meta.stats.raidsLost, "breakouts", meta.stats.breakouts || 0, "executions", meta.stats.executions || 0);
-for (const f of (meta.fallen || []).slice(0, 12)) { const e = D.epitaph(f); console.log(`  ✝ ${e.title}: ${e.summary} ${e.lines.join('; ')}`); }
+if (process.env.DEATHS) for (const f of (meta.fallen || [])) console.log(`  day ${((f.died - start) / 86400e3).toFixed(1)} ${f.role} L${f.level} ${f.cause}`);
+for (const f of (meta.fallen || []).slice(0, 12)) { const e = D.epitaph(f); console.log(`  ✝ ${e.title}: ${e.summary} ${[...(e.company ? [e.company.text] : []), ...e.lines].join('; ')}`); }
 console.log("heroes", meta.dwarves.length, JSON.stringify(meta.dwarves.reduce((a, d) => (a[d.role] = (a[d.role] || 0) + 1, a), {})), "levels", meta.dwarves.map(D.dwarfLevel).join(","));
 console.log(`\nend: pop ${R.pop}, companies ${Object.entries(meta.companies).map(([k, c]) => k + ':' + c.workers).join(' ')}, rooms ${JSON.stringify(meta.rooms)}, shafts ${meta.shafts.join(',')}`);
