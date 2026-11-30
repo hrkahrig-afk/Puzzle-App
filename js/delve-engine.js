@@ -174,8 +174,19 @@ export function makeDwarf(meta, rand = Math.random, role = 'miner') {
     id: meta.nextDwarf++, name: `${name} ${EPITHETS[Math.floor(rand() * EPITHETS.length)]}`,
     role, trait, gender, xp: Math.max(trait === 'greybeard' ? xpFor(5) : 0, xpFor(libraryStartLevel(meta))),
     beard: BEARDS[Math.floor(rand() * BEARDS.length)], hood: HOODS[Math.floor(rand() * HOODS.length)],
-    joined: now(),
+    joined: now(), span: lifeSpan(rand, trait),
   };
+}
+// days of service before old age comes for a hero (greybeards arrive with fewer left)
+export const lifeSpan = (rand, trait) => Math.round((540 + rand() * 360) * (trait === 'greybeard' ? 0.6 : 1));
+export const OLD_WARN_DAYS = 45;
+export const servedDays = (d) => Math.max(0, (now() - (d.joined || now())) / 86400000);
+// null while hale; { daysLeft } as old age nears; { frail } once past their span
+export function ageStatus(d) {
+  if (!d.span) return null;
+  const left = d.span - servedDays(d);
+  if (left > OLD_WARN_DAYS) return null;
+  return left > 0 ? { daysLeft: Math.ceil(left) } : { frail: true, over: Math.floor(-left) };
 }
 export const xpFor = (L) => Math.round(60 * (Math.pow(1.38, L) - 1) / 0.38); // minutes of work to reach level L
 export function dwarfLevel(d) { let L = 0; while (xpFor(L + 1) <= d.xp) L++; return L; }
@@ -331,6 +342,7 @@ export function migrate(m) {
   if (!m.stone) m.stone = [0, 0, 0, 0, 0];
   if (!m.companies) m.companies = {};
   if (!m.fallen) m.fallen = [];
+  for (const d of m.dwarves || []) if (!d.span) d.span = lifeSpan(Math.random, d.trait);
   if (!m.buffs) m.buffs = [];
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
@@ -1404,17 +1416,24 @@ export function buyArmor(meta, id) {
 export function setShelter(meta, id, on) { const d = meta.dwarves.find((x) => x.id === id); if (d) d.shelter = !!on; }
 // how likely a hero is to be hurt, relative to an unarmored one doing the same thing
 export function injuryResist(meta, d) {
-  return (1 - 0.12 * (d.armor || 0)) * (d.shelter ? 0.35 : 1) * (d.trait === 'stout' ? 0.85 : 1);
+  return (1 - 0.1 * (d.armor || 0)) * (d.shelter ? 0.35 : 1) * (d.trait === 'stout' ? 0.85 : 1);
+}
+// how much of a grave wound's danger the infirmary and armor take away: it tapers off and never passes 80%
+export const infirmaryCare = (meta) => 0.6 * (1 - Math.exp(-meta.rooms.infirmary / 8));
+// armorScale: 1 normally, 0.5 against horrors that pierce armor, 0 against fever
+export function protection(meta, d, armorScale = 1) {
+  const arm = 0.1 * (d.armor || 0) * armorScale;
+  return Math.min(0.8, 1 - (1 - infirmaryCare(meta)) * (1 - arm));
 }
 export const healDays = (meta, grave) => (grave ? 5 : 1.2) / (1 + 0.35 * meta.rooms.infirmary);
-export const deathChance = (meta, d) => DEATH_BASE * (1 - 0.12 * (d.armor || 0)) / (1 + 0.2 * meta.rooms.infirmary);
+export const deathChance = (meta, d, armorScale = 1) => DEATH_BASE * (1 - protection(meta, d, armorScale));
 // how often a wound is grave, by what caused it
 export const GRAVE = { work: 0.4, brawl: 0.2, raid: 0.45, breakout: 0.45 };
 export const DEATH_BASE = 0.6;
 // returns { dead } or { grave } (or null if they shrugged it off)
-export function hurtHero(meta, d, cause, rand = Math.random, gravity = 0.2) {
-  const grave = (isHurt(d) && rand() < 0.5) || rand() < gravity * (1 - 0.08 * (d.armor || 0));
-  if (grave && rand() < deathChance(meta, d)) { kill(meta, d, cause); return { dead: true }; }
+export function hurtHero(meta, d, cause, rand = Math.random, gravity = 0.2, armorScale = 1) {
+  const grave = (isHurt(d) && rand() < 0.5) || rand() < gravity * (1 - 0.08 * (d.armor || 0) * armorScale);
+  if (grave && rand() < deathChance(meta, d, armorScale)) { kill(meta, d, cause); return { dead: true }; }
   const until = Math.max(isHurt(d) ? d.hurt.until : 0, now() + healDays(meta, grave) * 86400000);
   d.hurt = { until, grave: grave || (isHurt(d) && d.hurt.grave), cause };
   deed(d, 'wounds');
@@ -1507,6 +1526,17 @@ export function perilTick(meta, r, dt, rand = Math.random) {
   }
   // prison breaks
   if (rand() < chance(breakoutChance(meta))) ev.push(...prisonBreak(meta, rand));
+  // the deep's own dangers
+  if (rand() < chance(collapseChance(meta))) ev.push(...collapse(meta, rand));
+  if (rand() < chance(feverChance(meta))) ev.push(...fever(meta, rand));
+  if (rand() < chance(horrorChance(meta))) ev.push(...horror(meta, rand));
+  // old age
+  for (const d of meta.dwarves.slice()) {
+    if (!d.span) continue;
+    const st = ageStatus(d);
+    if (st && !d.oldWarned) { d.oldWarned = true; addLedger(meta, `${d.name} is growing old: their long service nears its end.`); ev.push({ name: d.name, old: true, daysLeft: st.daysLeft || 0 }); }
+    if (st && st.frail && rand() < chance(0.03 + 0.02 * st.over / 30)) { kill(meta, d, 'old age, full of years'); ev.push({ name: d.name, cause: 'old age', dead: true }); }
+  }
   // company masters gain a little renown for every day they lead
   meta.ledCarry = (meta.ledCarry || 0) + days;
   while (meta.ledCarry >= 1) {
@@ -1536,4 +1566,59 @@ export function companyName(meta, role) {
   const c = meta.companies[role];
   const R = RANKS[rankOf(c ? c.workers : 0)];
   return `${ROLES.find((x) => x.id === role).name}s’ ${R.name}`;
+}
+
+// ---------- Dangers of the deep ----------
+export const collapseChance = (meta) => (meta.depth >= 5 ? 0.012 * depthDanger(meta) : 0);
+export const feverChance = (meta) => { const p = population(meta); return p >= 40 ? Math.min(0.06, 0.00015 * p) : 0; };
+export const horrorChance = (meta) => (meta.depth >= 7 ? 0.008 * depthDanger(meta) : 0);
+// lose some company hands (from the given companies, or all of them)
+function loseHands(meta, n, roles = null) {
+  const cs = Object.entries(meta.companies || {}).filter(([r, c]) => c.workers > 0 && (!roles || roles.includes(r)));
+  const total = cs.reduce((a, [, c]) => a + c.workers, 0);
+  let lost = 0;
+  for (const [, c] of cs) { const k = Math.min(c.workers, Math.round(n * c.workers / Math.max(1, total))); c.workers -= k; lost += k; }
+  return lost;
+}
+// a shaft gives way: miners and prospectors are buried
+export function collapse(meta, rand = Math.random) {
+  const ev = [];
+  const where = layer(Math.max(0, meta.depth - 1 - Math.floor(rand() * Math.min(3, meta.depth)))).name;
+  const pool = meta.dwarves.filter((d) => (d.role === 'miner' || d.role === 'prospector' || d.role === 'mason') && !isHurt(d));
+  const n = Math.min(pool.length, 1 + Math.floor(rand() * 3));
+  const hands = loseHands(meta, Math.round(((meta.companies.miner || { workers: 0 }).workers) * (0.01 + 0.03 * rand())), ['miner', 'mason', 'prospector']);
+  addLedger(meta, `A collapse in the ${where}!${hands ? ` ${hands} hand${hands > 1 ? 's' : ''} lost beneath the rock.` : ''}`);
+  ev.push({ event: 'collapse', where, hands });
+  for (let k = 0; k < n; k++) {
+    const d = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+    if (rand() < 0.4 + 0.6 * injuryResist(meta, d)) { const h = hurtHero(meta, d, `a collapse in the ${where}`, rand, 0.7); if (h) ev.push({ name: d.name, cause: 'a collapse', ...h }); }
+  }
+  return ev;
+}
+// fever spreads through a crowded hold; the infirmary contains it, armor does nothing
+export function fever(meta, rand = Math.random) {
+  const ev = [];
+  const care = infirmaryCare(meta) / 0.6; // 0..1
+  const pool = meta.dwarves.filter((d) => !isHurt(d));
+  const n = Math.min(pool.length, Math.max(1, Math.round((2 + rand() * 3) * (1 - 0.5 * care))));
+  const hands = loseHands(meta, Math.round(population(meta) * (0.01 + 0.02 * rand()) * (1 - 0.6 * care)));
+  addLedger(meta, `Fever spreads through the halls.${hands ? ` ${hands} hand${hands > 1 ? 's' : ''} did not recover.` : ''}`);
+  ev.push({ event: 'fever', hands });
+  for (let k = 0; k < n; k++) {
+    const d = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+    const h = hurtHero(meta, d, 'the fever', rand, 0.35, 0);
+    if (h) ev.push({ name: d.name, cause: 'the fever', ...h });
+  }
+  return ev;
+}
+// something from far below hunts the hold's most famous hero
+export function horror(meta, rand = Math.random) {
+  const ev = [];
+  const foes = layer(meta.depth - 1).foes;
+  const foe = foes[foes.length - 1];
+  const d = meta.dwarves.filter((x) => !isHurt(x)).sort((a, b) => renownScore({ ...b, level: dwarfLevel(b), died: now() }) - renownScore({ ...a, level: dwarfLevel(a), died: now() }))[0];
+  addLedger(meta, `Something stirs below… ${foe.toLowerCase()} came up from ${layer(meta.depth - 1).name} hunting ${d ? d.name : 'the clan'}.`);
+  ev.push({ event: 'horror', foe, target: d ? d.name : null });
+  if (d) { const h = hurtHero(meta, d, `${foe.toLowerCase()} from the deep`, rand, 0.8, 0.5); if (h) ev.push({ name: d.name, cause: foe.toLowerCase(), ...h }); }
+  return ev;
 }

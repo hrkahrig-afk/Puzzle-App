@@ -826,6 +826,9 @@ export function mount(view, params, ui) {
       stat('Raids held', safe, odds < 0.7 ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
     if (odds < 0.7) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
       h('small', {}, `You would drive off only ${Math.round(odds * 100)}% of ordinary raids (${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones). Lost raids cost gold and wound your heroes. Strengthen the Guardhouse, add guards or carve the Rune of Warding.`)));
+    const aging = meta.dwarves.filter((d) => D.ageStatus(d));
+    if (aging.length) out.push(h('div', { class: 'dv-card warn' }, h('b', {}, '⌛ Growing old'), h('small', {}, aging.map((d) => { const a = D.ageStatus(d); return `${d.name} (${a.frail ? 'may pass any day now' : `about ${a.daysLeft} days left`})`; }).join(' · ')),
+      h('small', {}, 'Heroes who reach the end of their years die of old age. Make the most of them while they last, and raise successors.')));
     const hurt = meta.dwarves.filter(D.isHurt);
     if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
@@ -1013,7 +1016,8 @@ export function mount(view, params, ui) {
       const p = (d.xp - D.xpFor(L)) / (D.xpFor(L + 1) - D.xpFor(L));
       const leads = Object.entries(meta.companies).filter(([, c]) => c.master === d.id).map(([rid]) => roleName(rid).toLowerCase() + 's');
       const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
-      const status = D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '';
+      const age = D.ageStatus(d);
+      const status = (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
         h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
@@ -1057,7 +1061,11 @@ export function mount(view, params, ui) {
     out.push(h('p', { class: 'hint' }, meta.rooms.infirmary ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days, grave ones in ${+D.healDays(meta, true).toFixed(1)}. A grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes.` : `No infirmary: wounds heal slowly and a grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes. Build one in the Hold tab.`));
     if (!hurt.length) out.push(h('p', { class: 'hint' }, 'Nobody is wounded.'));
     for (const d of hurt) out.push(h('div', { class: 'dv-dwarf', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`))));
-    out.push(h('p', { class: 'hint' }, `Heroes can be hurt by raids, tavern brawls (about ${pct(D.brawlChance(meta, r))} a day), prison breaks and dangerous work, miners most of all. Armor and keeping a hero sheltered (tap a hero in the Clan tab) help keep your best alive.`));
+    const dz = [['Tavern brawl', D.brawlChance(meta, r)], ['Collapse', D.collapseChance(meta)], ['Fever', D.feverChance(meta)], ['Horror from below', D.horrorChance(meta)]].filter(([, v]) => v > 0);
+    out.push(h('div', { class: 'dv-card' }, h('b', {}, `Dangers of the deep · ×${D.depthDanger(meta).toFixed(1)}`),
+      h('small', {}, 'Work is more dangerous the deeper the hold goes, miners most of all. Daily chances: ' + (dz.length ? dz.map(([n, v]) => `${n} ${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`).join(' · ') : 'none yet') + '.'),
+      h('small', {}, `Collapses bury miners and masons (from the Starsilver Seams down). Fever spreads in a crowded hold: the infirmary contains it, armor can’t. Horrors from below (from the Sunken Ruins down) hunt your most famous hero and pierce armor.`),
+      h('small', {}, `Protection: the infirmary takes ${pct(D.infirmaryCare(meta))} of the death out of grave wounds (up to 60%), armor up to 50% more, but never more than 80% together.`)));
     return h('div', {}, ...out);
   }
   function showCompany(role) {
@@ -1069,6 +1077,15 @@ export function mount(view, params, ui) {
       el.classList.remove('dv-pulse'); void el.offsetWidth; el.classList.add('dv-pulse');
       setTimeout(() => el.classList.remove('dv-pulse'), 3000);
     });
+  }
+  function perilText(e) {
+    if (e.breakout) return `A prison break! ${e.breakout} captive${e.breakout > 1 ? 's' : ''} escaped.`;
+    if (e.event === 'collapse') return `A collapse in the ${e.where}!${e.hands ? ` ${e.hands} hands lost.` : ''}`;
+    if (e.event === 'fever') return `Fever spreads through the halls.${e.hands ? ` ${e.hands} hands did not recover.` : ''}`;
+    if (e.event === 'horror') return `${D.SAYING_STIR} ${e.foe} came hunting ${e.target || 'the clan'}.`;
+    if (e.old) return `${e.name} is growing old: about ${e.daysLeft} days of service left.`;
+    if (e.dead) return e.cause === 'old age' ? `${e.name} has died of old age, full of years.` : `${e.name} has fallen to ${e.cause}. The Deep demands its due.`;
+    return `${e.name} was ${e.grave ? 'gravely ' : ''}hurt by ${e.cause}.`;
   }
   function askPrisoner(p0, k) {
     const res = D.interrogate(meta, p0.id, k);
@@ -1106,9 +1123,10 @@ export function mount(view, params, ui) {
     const close = sheet(d.name, h('div', {},
       h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
       D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
+      (() => { const a = D.ageStatus(d), served = Math.floor(D.servedDays(d)); return h('p', { class: 'hint' + (a ? ' dv-warn-txt' : '') }, `Served ${served} day${served === 1 ? '' : 's'}. ${a ? (a.frail ? '⌛ Very old: they may die of old age any day now.' : `⌛ Growing old: about ${a.daysLeft} days of service left.`) : d.span ? `About ${Math.round(d.span - served)} days of service left in them.` : ''}`); })(),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
       h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
-        h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds, and a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time.`),
+        h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time (it can never drop below ${Math.round(D.DEATH_BASE * 0.2 * 100)}%).`),
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
@@ -1330,11 +1348,7 @@ export function mount(view, params, ui) {
     const caps = won.reduce((a, x) => a + (x.captured || 0), 0);
     if (caps) list.push(line('Captives taken', `${caps} (see the Watch tab)`));
     if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
-    for (const e of (p.peril || [])) {
-      if (e.breakout) list.push(line('A prison break!', `${e.breakout} escaped`));
-      else if (e.dead) list.push(line(`${e.name} fell to ${e.cause}`, '✝'));
-      else list.push(line(`${e.name} ${e.grave ? 'gravely ' : ''}hurt by ${e.cause}`, 'resting'));
-    }
+    for (const e of (p.peril || [])) list.push(line(perilText(e), e.dead ? '✝' : e.name && !e.old ? 'resting' : ''));
     for (const r0 of p.raids) for (const n of (r0.dead || [])) list.push(line(`${n} fell in battle`, '✝'));
     for (const r0 of p.raids) for (const n of (r0.hurt || [])) list.push(line(`${n} wounded in battle`, 'resting'));
     if ((p.peril || []).some((e) => e.dead) || p.raids.some((x) => (x.dead || []).length)) kids.push(h('p', { class: 'dv-motto loss' }, 'The Deep demands its due.'));
@@ -1433,7 +1447,7 @@ export function mount(view, params, ui) {
     const t = performance.now();
     const dt = Math.min(5, (t - lastTick) / 1000); lastTick = t;
     const tr = D.tick(meta, dt);
-    for (const e of (tr.peril || [])) toast(e.breakout ? `A prison break! ${e.breakout} captive${e.breakout > 1 ? 's' : ''} escaped.` : e.dead ? `${e.name} has fallen to ${e.cause}. The Deep demands its due.` : `${e.name} was ${e.grave ? 'gravely ' : ''}hurt in ${e.cause}.`, 3200);
+    for (const e of (tr.peril || [])) toast(perilText(e), 3400);
     meta.lastSeen = D.now();
     const dug = D.checkDig(meta);
     if (dug) { digNews.push(dug); fit(); showNews(); }
