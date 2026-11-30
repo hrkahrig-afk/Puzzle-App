@@ -537,7 +537,7 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   }
   // the fighting hurts: guards most of all, and everyone when the raiders break through
   for (const d of meta.dwarves.slice()) {
-    const base = d.role === 'guard' ? (win ? 0.02 : 0.13) : (win ? 0 : 0.013);
+    const base = d.role === 'guard' ? (win ? 0.03 : 0.2) : (win ? 0 : 0.02);
     if (base && rand() < base * Math.min(2, size) * Math.min(1.5, depthDanger(meta)) * injuryResist(meta, d)) {
       const h = hurtHero(meta, d, `${win ? 'fighting off' : 'a raid by'} ${foe.toLowerCase()}`, rand, GRAVE.raid);
       if (h) (h.dead ? res.dead : res.hurt).push(d.name);
@@ -1409,8 +1409,8 @@ export function injuryResist(meta, d) {
 export const healDays = (meta, grave) => (grave ? 5 : 1.2) / (1 + 0.35 * meta.rooms.infirmary);
 export const deathChance = (meta, d) => DEATH_BASE * (1 - 0.12 * (d.armor || 0)) / (1 + 0.2 * meta.rooms.infirmary);
 // how often a wound is grave, by what caused it
-export const GRAVE = { work: 0.55, brawl: 0.3, raid: 0.6, breakout: 0.6 };
-export const DEATH_BASE = 0.65;
+export const GRAVE = { work: 0.4, brawl: 0.2, raid: 0.45, breakout: 0.45 };
+export const DEATH_BASE = 0.6;
 // returns { dead } or { grave } (or null if they shrugged it off)
 export function hurtHero(meta, d, cause, rand = Math.random, gravity = 0.2) {
   const grave = (isHurt(d) && rand() < 0.5) || rand() < gravity * (1 - 0.08 * (d.armor || 0));
@@ -1473,14 +1473,14 @@ export function tombMorale(meta) {
 }
 // ---------- Day-to-day danger ----------
 // wounds a day for an unprotected hero at their work, before the depth makes it worse
-const WORK_RISK = { miner: 0.0105, prospector: 0.0085, mason: 0.007, smith: 0.005, guard: 0.004, jailer: 0.004, farmer: 0.0033, brewer: 0.0033, artisan: 0.0033, poet: 0.002, musician: 0.002, scribe: 0.0013 };
+const WORK_RISK = { miner: 0.016, prospector: 0.013, mason: 0.011, smith: 0.008, guard: 0.006, jailer: 0.006, farmer: 0.005, brewer: 0.005, artisan: 0.005, poet: 0.003, musician: 0.003, scribe: 0.002 };
 // the deeper the hold, the more dangerous everything is
 export const depthDanger = (meta) => 0.15 * Math.pow(meta.depth, 1.3);
 export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.003) * depthDanger(meta);
 export function brawlChance(meta, r) {
   if (!meta.rooms.tavern) return 0;
   const guards = r ? r.guards : 0;
-  return Math.min(0.3, (0.05 + 0.001 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards)) * Math.min(1.5, depthDanger(meta));
+  return Math.min(0.4, (0.08 + 0.0015 * population(meta)) * (r ? r.aleFrac : 1)) * (1 - Math.min(0.5, 0.05 * guards)) * Math.min(1.5, depthDanger(meta));
 }
 // rolls the day's dangers for dt seconds; returns the events
 export function perilTick(meta, r, dt, rand = Math.random) {
