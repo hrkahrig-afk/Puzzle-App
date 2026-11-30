@@ -938,7 +938,7 @@ export function mount(view, params, ui) {
     const roleSel = h('select', { class: 'dv-select', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === role }, x.name)));
     const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
     const fcard = fd ? h('div', { class: 'dv-card founder' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(fd, 48),
-      h('div', {}, h('b', {}, fd.name), h('small', {}, `Founder of ${D.holdName(meta, meta.founder.hold)} · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
+      h('div', {}, h('b', {}, fd.name), h('small', {}, 'Founder of ', holdLink(meta.founder.hold), ` · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
       : h('div', { class: 'dv-card founder' }, h('b', {}, 'Your hold has no recorded founder'), h('small', {}, 'Choose one now: they join the clan and their specialty boosts the whole hold.'),
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a founder', true, chooseFounderForOldHold)));
     const pct = (v) => `${Math.round(v * 100)}%`;
@@ -1075,6 +1075,31 @@ export function mount(view, params, ui) {
       h('small', {}, `Protection: the infirmary takes ${pct(D.infirmaryCare(meta))} of the death out of grave wounds (up to 60%), armor up to 50% more, but never more than 80% together.`)));
     return h('div', {}, ...out);
   }
+  function holdLink(no, text) {
+    return h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showHold(no); } }, text || D.holdName(meta, no));
+  }
+  // a summary of one of the clan's holds, past or present
+  function showHold(no) {
+    const x = D.holdSummary(meta, no);
+    const row = (a, b) => (b == null || b === '' ? null : h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b)));
+    const stage = (id, L) => (L ? D.GRAND_STAGES[id][L - 1] : 'unbuilt');
+    const intro = `${x.current ? 'Your hold' : `Hold #${x.no}`}${x.mountain ? ` beneath ${x.mountain}` : ''}. ${x.founderName ? `Founded by ${x.founderName}` : 'Founded'}${x.from ? `, ${x.no === 1 ? 'sent out from' : 'when the clan left'} ${x.from}` : ''}${x.days != null ? `, ${x.days} day${x.days === 1 ? '' : 's'} ${x.current ? 'ago' : 'before the clan moved on'}` : ''}.`;
+    sheet(x.name, h('div', {},
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, intro),
+      h('div', { class: 'dv-ledger' },
+        row('Deepest layer', x.depth != null ? D.layer(x.depth - 1).name : null),
+        row('Gold earned', x.gold != null ? f(x.gold) : null),
+        row('Dwarves', x.pop != null ? `${f(x.pop)}${x.peakPop > x.pop ? ` (at most ${f(x.peakPop)})` : ''}` : null),
+        row('Raids won / lost', x.raidsWon != null ? `${f(x.raidsWon)} / ${f(x.raidsLost)}` : null),
+        row('Masterworks', x.masterworks ? f(x.masterworks) : null),
+        row('Gatehouse', x.gate != null ? stage('gatehouse', x.gate) : null),
+        row('Great Hall', x.hall != null ? stage('greathall', x.hall) : null),
+        x.artifacts.length ? row('Legendary artifacts', x.artifacts.map((a) => a.name).join(', ')) : null,
+        x.horrors.length ? row('Horrors that rose here', x.horrors.map((y) => y.name).join(', ')) : null,
+        x.banished.length ? row('Horrors banished', x.banished.map((y) => `${y.name} (by ${y.banished.by})`).join(', ')) : null,
+        row('The fallen', x.fallen.length ? `${x.fallen.length}` : 'none')),
+      x.fallen.length ? h('p', { class: 'hint', style: { textAlign: 'left' } }, `Laid to rest: ${x.fallen.slice(-8).map((r) => `${r.name} (${D.renownTitle(r.renown).replace(/^An? /, '').toLowerCase()})`).join(', ')}${x.fallen.length > 8 ? ` and ${x.fallen.length - 8} more` : ''}.`) : null));
+  }
   function horrorLink(id, name) {
     return D.horrorById(meta, id) ? h('a', { href: '#', class: 'dv-link dark', onclick: (ev) => { ev.preventDefault(); showHorror(id); } }, name) : h('span', {}, name);
   }
@@ -1162,9 +1187,10 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
         e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
+        e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
-        h('small', { class: 'dv-dim' }, `${D.holdName(meta, rec.hold)} · ${ago(rec.died)}`)));
+        h('small', { class: 'dv-dim' }, 'Fell at ', holdLink(rec.hold), ` · ${ago(rec.died)}`)));
     }
     return h('div', {}, ...out);
   }

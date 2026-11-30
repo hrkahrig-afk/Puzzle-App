@@ -341,7 +341,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   if (carry) { m.runes = { ...(carry.runes || {}) }; m.relics = [...(carry.relics || [])]; m.artifacts = [...(carry.artifacts || [])]; m.books = (carry.books || m.books).slice(); m.tut = null; }
   m.motherHold = (founder && founder.motherHold) || (carry && carry.motherHold) || randomHoldName(rand);
   m.holdNames = { 1: (founder && founder.holdName) || randomHoldName(rand, [m.motherHold]) };
-  if (founder) { makeFounder(m, founder); m.tut = 0; addLedger(m, `${m.founder.name} leads colonists out from ${m.motherHold} and founds ${m.holdNames[1]} beneath Greyhorn, striking the first copper vein. By pick and hammer!`); }
+  if (founder) { makeFounder(m, founder); m.tut = 0; startHoldRecord(m, m.motherHold); addLedger(m, `${m.founder.name} leads colonists out from ${m.motherHold} and founds ${m.holdNames[1]} beneath Greyhorn, striking the first copper vein. By pick and hammer!`); }
   else m.dwarves.push(makeDwarf(m, rand, 'miner'));
   return m;
 }
@@ -360,7 +360,9 @@ export function migrate(m) {
   if (!m.horrors) m.horrors = [];
   if (!m.motherHold) m.motherHold = randomHoldName(Math.random);
   if (!m.holdNames) m.holdNames = {};
+  if (!m.holds) m.holds = {};
   for (let k = 1; k <= (m.holdNo || 1); k++) if (!m.holdNames[k]) m.holdNames[k] = randomHoldName(Math.random, [m.motherHold, ...Object.values(m.holdNames)]);
+  if (!m.holds[m.holdNo || 1]) m.holds[m.holdNo || 1] = { no: m.holdNo || 1, name: m.holdNames[m.holdNo || 1], mountain: m.mountain, founded: (m.holdNo || 1) === 1 ? m.created : null, founderName: m.founder ? m.founder.name : null, founderId: m.founder ? m.founder.dwarfId : null, from: (m.holdNo || 1) === 1 ? m.motherHold : null, start: { raidsWon: 0, raidsLost: 0, masterworks: 0, executions: 0, horns: 0 }, end: null };
   for (const d of m.dwarves || []) if (!d.span) d.span = lifeSpan(Math.random, d.trait);
   if (!m.buffs) m.buffs = [];
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
@@ -765,6 +767,8 @@ export function foundHold(meta, mountain, founder = null) {
   if (!gain) return false;
   const t = now();
   meta.renown += gain;
+  endHoldRecord(meta);
+  const fromHold = holdName(meta);
   meta.holdNo++;
   meta.holdNames = meta.holdNames || {};
   meta.holdNames[meta.holdNo] = (founder && founder.holdName) || randomHoldName(Math.random, Object.values(meta.holdNames));
@@ -780,6 +784,7 @@ export function foundHold(meta, mountain, founder = null) {
   meta.nextRaid = t + 15 * 60 * 1000;
   // the whole clan comes along (the halls just need rebuilding before anyone new can join)
   if (founder) makeFounder(meta, founder);
+  startHoldRecord(meta, fromHold);
   addLedger(meta, `${founder ? meta.founder.name + ' leads' : 'The clan sets out'} to found a new hold beneath ${MOUNTAIN[mountain].name}. Renown +${gain}. By pick and hammer!`);
   return gain;
 }
@@ -1493,7 +1498,6 @@ export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of 
 const ROLE_NAMES = { miner: 'miner', smith: 'smith', brewer: 'brewer', guard: 'guard', prospector: 'prospector', artisan: 'artisan', musician: 'musician', poet: 'poet', scribe: 'scribe', farmer: 'farmer', mason: 'mason', jailer: 'jailer' };
 export function epitaph(rec) {
   const x = rec.deeds || {}, lines = [];
-  if (rec.founder) lines.push(`Founded ${rec.holdName || `hold #${rec.founder}`}`);
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
   if (x.banished) lines.push(`Banished ${(x.banishedNames || []).join(' and ')} into the deep forever`);
   if (x.horrors) { const ns = (x.horrorNames || []).filter((n) => !(x.banishedNames || []).includes(n)); if (ns.length || !x.banished) lines.push(`Faced ${ns.length ? ns.join(' and ') : 'the horrors of the deep'}${x.horrors > 1 ? ` ${x.horrors} times` : ''} and lived`); }
@@ -1509,7 +1513,7 @@ export function epitaph(rec) {
   { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
   const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}.`;
-  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lines: lines.slice(0, 3), company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
+  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -1568,6 +1572,7 @@ export function perilTick(meta, r, dt, rand = Math.random) {
     if (st && !d.oldWarned) { d.oldWarned = true; addLedger(meta, `${d.name} is growing old: their long service nears its end.`); ev.push({ name: d.name, old: true, daysLeft: st.daysLeft || 0 }); }
     if (st && st.frail && rand() < chance(0.03 + 0.02 * st.over / 30)) { kill(meta, d, 'old age, full of years'); ev.push({ name: d.name, cause: 'old age', dead: true }); }
   }
+  if (meta.stats) meta.stats.peakPop = Math.max(meta.stats.peakPop || 0, population(meta));
   // company masters gain a little renown for every day they lead
   meta.ledCarry = (meta.ledCarry || 0) + days;
   while (meta.ledCarry >= 1) {
@@ -1708,7 +1713,7 @@ export function horror(meta, rand = Math.random) {
     h.repelled++; h.menace++;
     deed(d, 'horrors'); d.deeds.horrorNames = [...new Set([...(d.deeds.horrorNames || []), h.name])];
     if (h.repelled >= HORROR_BANISH) {
-      h.banished = { by: d.name, at: now() };
+      h.banished = { by: d.name, at: now(), hold: meta.holdNo };
       deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
       addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
       meta.banishNews = [...(meta.banishNews || []), { hero: d.name, id: h.id, name: h.name, form: h.form, taken: h.taken.slice(), at: now() }];
@@ -1733,3 +1738,37 @@ export function horror(meta, rand = Math.random) {
 }
 
 export const rewardText = (rw) => [rw.gold ? `${rw.gold} gold` : '', rw.copper ? `${rw.copper} copper bars` : '', rw.stone ? `${rw.stone} grey stone` : ''].filter(Boolean).join(' + ');
+
+// ---------- The holds of the clan ----------
+function holdCounters(meta) { const st = meta.stats || {}; return { raidsWon: st.raidsWon || 0, raidsLost: st.raidsLost || 0, masterworks: st.masterworks || 0, executions: st.executions || 0, horns: st.horns || 0 }; }
+export function startHoldRecord(meta, from) {
+  meta.holds = meta.holds || {};
+  const f = meta.founder;
+  meta.holds[meta.holdNo] = { no: meta.holdNo, name: holdName(meta), mountain: meta.mountain, founded: now(), founderName: f ? f.name : null, founderId: f ? f.dwarfId : null, from, start: holdCounters(meta), end: null };
+  meta.stats.peakPop = population(meta);
+}
+function endHoldRecord(meta) {
+  const rec = (meta.holds || {})[meta.holdNo];
+  if (!rec) return;
+  rec.end = { at: now(), depth: meta.depth, gold: meta.stats.goldHold || 0, pop: population(meta), peakPop: Math.max(meta.stats.peakPop || 0, population(meta)), counters: holdCounters(meta), gate: meta.rooms.gatehouse, hall: meta.rooms.greathall };
+}
+// everything worth telling about one hold, past or present
+export function holdSummary(meta, no) {
+  const rec = (meta.holds || {})[no] || { no, name: holdName(meta, no), mountain: no === meta.holdNo ? meta.mountain : null, founded: null, founderName: null, from: null, start: null, end: null };
+  const current = no === meta.holdNo;
+  const e = rec.end;
+  const counters = current ? holdCounters(meta) : e ? e.counters : null;
+  const since = (k) => (counters && rec.start ? counters[k] - (rec.start[k] || 0) : null);
+  const fallen = (meta.fallen || []).filter((f) => f.hold === no);
+  const until = current ? now() : e ? e.at : null;
+  return {
+    no, name: rec.name || holdName(meta, no), current, mountain: rec.mountain ? MOUNTAIN[rec.mountain].name : null,
+    founded: rec.founded, founderName: rec.founderName, from: rec.from, days: rec.founded && until ? Math.max(0, Math.floor((until - rec.founded) / 86400000)) : null,
+    depth: current ? meta.depth : e ? e.depth : null, gold: current ? meta.stats.goldHold || 0 : e ? e.gold : null,
+    pop: current ? population(meta) : e ? e.pop : null, peakPop: current ? Math.max(meta.stats.peakPop || 0, population(meta)) : e ? e.peakPop : null,
+    raidsWon: since('raidsWon'), raidsLost: since('raidsLost'), masterworks: since('masterworks'),
+    gate: current ? meta.rooms.gatehouse : e ? e.gate : null, hall: current ? meta.rooms.greathall : e ? e.hall : null,
+    fallen, artifacts: (meta.artifacts || []).filter((a) => a.hold === no),
+    horrors: (meta.horrors || []).filter((x) => x.hold === no), banished: (meta.horrors || []).filter((x) => x.banished && (x.banished.hold || x.hold) === no),
+  };
+}

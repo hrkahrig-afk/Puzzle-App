@@ -791,3 +791,5 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-found-hold small { color: var(--muted); display: block; margin-bottom: 4px; }
 .dv-found-hold .row { gap: 6px; }
 .dv-found-hold .dv-input { flex: 1; }
+.dv-ledger-line b { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.dv-ledger-line span { flex: none; max-width: 55%; }
