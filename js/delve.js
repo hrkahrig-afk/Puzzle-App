@@ -304,6 +304,50 @@ export function mount(view, params, ui) {
     for (let k = 0; k < 6; k++) px(2 + hash(k, 9) * 40, 171 + hash(9, k) * 6, 1, 1, [P.red, P.gold, P.cream][k % 3]);
     spr(PINE, -4, 157, { o: P.ink, L: day ? P.leaf0 : '#2a4a2e', l: P.leaf1, T: P.wood2 });
   }
+  // ---------- the hold grows: the mountain fills with life as the clan does ----------
+  const GROW = [0, 15, 50, 150, 400];
+  const GROW_NAME = ['a lonely outpost', 'a small settlement', 'a bustling hold', 'a great hold', 'a mountain kingdom'];
+  const growStage = () => { const n = D.population(meta); let g = 0; for (let k = 0; k < GROW.length; k++) if (n >= GROW[k]) g = k; return g; };
+  // windows and balconies cut into the mountain above the hall, banners, the road at the foot
+  const spotMemo = new Map();
+  function winSpots(g) {
+    const key = `${g}:${AW}`;
+    if (spotMemo.has(key)) return spotMemo.get(key);
+    const HW = HWf(), nWin = [0, 4, 8, 13, 18][g], spots = [];
+    for (let k = 0, tries = 0; spots.length < nWin && tries < 400; tries++, k++) {
+      const wx = Math.round(HX + 6 + hash(k, 77) * (HW - 14)), top = Math.ceil(ridgeY(wx)) + 7, bot = HY - 8;
+      if (bot - top < 6) continue;
+      const wy = Math.round(top + hash(77, k) * (bot - top - 5));
+      if (spots.some(([a, b]) => Math.abs(a - wx) < 8 && Math.abs(b - wy) < 8)) continue;
+      if ((g >= 2) && [0.25, 0.75, 0.15, 0.38, 0.62, 0.85].some((f0) => Math.abs(HX + HW * f0 - wx) < 6 && wy > HY - 18)) continue; // leave room for banners
+      spots.push([wx, wy]);
+    }
+    spotMemo.set(key, spots);
+    return spots;
+  }
+  function paintFace(g, day, hood) {
+    const HW = HWf();
+    // the road to the gate
+    if (g >= 1) { for (let X = 0; X < GX + 6; X++) { px(X, 174, 1, 3, (X % 4) ? '#9a8a78' : '#7d6e60'); if (X % 4 === 0) px(X, 174, 1, 1, '#b5a592'); } px(0, 177, GX + 6, 1, P.rock3); }
+    if (g >= 2) for (const lx of [6, 20]) { px(lx, 162, 1, 12, P.ink2); px(lx - 1, 160, 3, 3, P.ink); px(lx, 161, 1, 1, day ? P.gold1 : P.fire0); if (!day) glow(lx, 161, 10); }
+    // carved windows: more of them as the hold grows, lit warm at night
+    const spots = winSpots(g);
+    spots.forEach(([wx, wy], k) => {
+      const big = g >= 3 && k % 3 === 0, w = big ? 5 : 3, h0 = big ? 6 : 4;
+      px(wx - 1, wy - 1, w + 2, h0 + 2, P.ink);
+      const lit = !day || hash(k, 5) < 0.3;
+      px(wx, wy, w, h0, lit ? (day ? '#d9962e' : P.fire1) : '#2a1f28');
+      if (lit) { px(wx, wy, w, 1, day ? P.gold : P.fire0); if (!day) glow(wx + w / 2, wy + h0 / 2, 7); }
+      if (big) { px(wx + 2, wy, 1, h0, P.ink); px(wx - 2, wy + h0 + 1, w + 4, 1, P.rock4); px(wx - 2, wy + h0, w + 4, 1, P.rock0); } // a balcony ledge
+    });
+    // banners in the clan's colors
+    if (g >= 2) for (const f0 of g >= 4 ? [0.15, 0.38, 0.62, 0.85] : [0.25, 0.75]) {
+      const bx = Math.round(HX + HW * f0), by = HY - 14;
+      px(bx - 3, by - 1, 8, 1, P.wood2); px(bx - 2, by, 6, 11, P.ink); px(bx - 1, by, 4, 10, hood); px(bx - 1, by, 4, 1, P.gold); px(bx, by + 4, 2, 2, P.gold);
+      px(bx - 1, by + 10, 1, 1, hood); px(bx + 2, by + 10, 1, 1, hood);
+    }
+    return spots;
+  }
   function paintHall(stage) {
     const HW = HWf(), mat = MATS[Math.min(5, stage + (stage >= 2 ? 1 : 0)) % 6] || MATS[1];
     const wallMat = MATS[[1, 1, 2, 3, 4, 5][stage]], colMat = MATS[[1, 1, 2, 3, 3, 5][stage]];
@@ -644,11 +688,25 @@ export function mount(view, params, ui) {
       // forge smoke from the peak vents
       px(AW * 0.75, 52, 3, 4, P.ink);
       for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(AW * 0.75 + Math.sin(p0 * 6 + k) * 3 + p0 * 10, 50 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); }
+      // the hold grows: windows, balconies, banners, road
+      const g = growStage(), clanHood = (meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId) || meta.dwarves[0] || { hood: P.red }).hood || P.red;
+      x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, TOP_RAW, () => paintFace(g, day, clanHood)), 0, 0);
+      // a dwarf steps out on a balcony now and then
+      if (g >= 3) winSpots(g).filter((_, k) => k % 3 === 0).slice(0, 3).forEach(([wx, wy], k) => { if (Math.sin(clock * 0.35 + k * 2.1) < 0.2) return; x.save(); x.beginPath(); x.rect(wx - 1, wy - 6, 7, 12); x.clip(); dwarf(wx - 2, wy - 3, anon(k + 5)); x.restore(); });
+      // the peak: a flag once the hold is known, a beacon fire for a great one
+      { const pkx = Math.round(AW * 0.61), pky = 40;
+        if (g >= 4) { px(pkx - 3, pky - 3, 7, 3, P.ink); px(pkx - 2, pky - 3, 5, 2, P.rock2); fire(pkx - 2, pky - 7, 5); for (let k = 0; k < 3; k++) { const p0 = (clock * 0.25 + k / 3) % 1; px(pkx + p0 * 8, pky - 10 - p0 * 16, 2 + p0 * 2, 2 + p0 * 2, `rgba(200,200,210,${0.5 * (1 - p0)})`); } glow(pkx, pky - 6, 16); }
+        else if (g >= 2) { px(pkx, pky - 12, 1, 12, P.ink2); const wv = Math.sin(clock * 4) > 0 ? 1 : 0; px(pkx + 1, pky - 12, 7, 4, clanHood); px(pkx + 1, pky - 12, 7, 1, P.gold); px(pkx + 8, pky - 11 + wv, 1, 2, clanHood); } }
+      // ravens on the wing while parties are out on the road
+      { const out0 = meta.exped && meta.exped.parties ? meta.exped.parties.length : 0;
+        for (let k = 0; k < Math.min(2, out0); k++) { const rx = ((clock * 9 + k * 97) % (AW + 40)) - 20, ry = CUT + 16 + k * 9 + Math.sin(clock * 1.3 + k) * 3, up = Math.sin(clock * 10 + k) > 0; px(rx, ry, 3, 1, P.ink); px(rx + 1, ry + 1, 2, 1, P.ink); if (up) { px(rx - 2, ry - 1, 2, 1, P.ink); px(rx + 3, ry - 1, 2, 1, P.ink); } else { px(rx - 2, ry + 1, 2, 1, P.ink); px(rx + 3, ry + 1, 2, 1, P.ink); } px(rx + 3, ry, 1, 1, P.gold1); } }
       const hs = meta.rooms.greathall;
       x.drawImage(cached(`hall:${hs}:${AW}`, AW, TOP_RAW, () => paintHall(hs)), 0, 0);
       const hb = D.buildOf(meta, 'greathall'), hbp = hb && hb.start != null ? D.buildProgress(hb) : null;
       if (hbp) { const cut = Math.round((HH + 4) * hbp.pct); x.save(); x.beginPath(); x.rect(HX - 2, HY - 2, HWf() + 4, cut); x.clip(); x.drawImage(cached(`hall:${hs + 1}:${AW}`, AW, TOP_RAW, () => paintHall(hs + 1)), 0, 0); x.restore(); }
       drawGate(meta.rooms.gatehouse);
+      // guards at the gate
+      if (g >= 1) { const gs = meta.dwarves.filter((d) => d.role === 'guard' && !d.away && !D.isHurt(d)); [GX + 12, GX - 22].slice(0, g >= 3 ? 2 : 1).forEach((gx, k) => { const gd = gs[k] || { ...anon(k + 7), hood: '#6b7380' }; dwarf(gx, GB - 14, gd, { flip: k === 0 }); px(k === 0 ? gx - 1 : gx + 10, GB - 18, 1, 18, P.wood2); px(k === 0 ? gx - 2 : gx + 9, GB - 20, 3, 2, P.steel0); }); }
       const gb = D.buildOf(meta, 'gatehouse'), gbp = gb && gb.start != null ? D.buildProgress(gb) : null;
       if (gbp) { const top = 86, bot = GB + 2, cut = Math.round((bot - top) * gbp.pct); x.save(); x.beginPath(); x.rect(0, top, HX - 3, cut); x.clip(); drawGate(meta.rooms.gatehouse + 1); x.restore(); scaffold(GX - 24, top + cut, 48, Math.max(6, bot - top - cut), 2); dustPuff(GX, top + cut + 2, 6, 5); }
       // hall life: braziers, chandeliers, dwarves
@@ -657,12 +715,31 @@ export function mount(view, params, ui) {
       else { torch(HX + 12, HY + 34); torch(HX + HW - 14, HY + 34); }
       if (hs >= 4) for (const f0 of [0.3, 0.7]) { const ccx = Math.round(HX + HW * f0); px(ccx, HY + 8, 1, 10, P.ink2); px(ccx - 6, HY + 18, 13, 2, P.ink); px(ccx - 5, HY + 18, 11, 1, P.gold1); for (const d0 of [-5, 0, 5]) { px(ccx + d0, HY + 16, 1, 2, P.cream); px(ccx + d0, HY + 15, 1, 1, P.fire1); } glow(ccx, HY + 19, 18); }
       if (hs >= 5) { const fx = Math.round(HX + HW / 2); const eye = Math.sin(clock * 2) > -0.5 ? '#fff2a8' : P.gold; px(fx - 4, HY + 21, 2, 1, eye); px(fx + 3, HY + 21, 2, 1, eye); glow(fx, HY + 36, 34); }
-      const walkers = meta.dwarves.filter((d) => !meta.founder || d.id !== meta.founder.dwarfId).slice(0, 4);
-      walkers.forEach((d, k) => { const sp = 6 + (d.id % 4) * 2, span = HW - 24, t = (clock * sp + d.id * 37) % (span * 2); dwarf(HX + 8 + (t < span ? t : span * 2 - t), FLOOR - 14, d, { flip: t >= span }); });
+      // the hall fills up as the hold grows: stores by the door, a long table, lanterns, a feast
+      if (g >= 1) { spr(CRATE, HX + 4, FLOOR - 8, crateMap); spr(BARREL, HX + 13, FLOOR - 9, barrelMap); if (g >= 2) spr(CRATE, HX + 5, FLOOR - 16, crateMap); }
+      const tables = g >= 4 ? [0.38, 0.7] : g >= 2 ? [0.55] : [];
+      for (const f0 of tables) {
+        const tx = Math.round(HX + HW * f0) - 16;
+        [0, 1, 2].forEach((k) => dwarf(tx + 2 + k * 11, FLOOR - 19, anon(k + Math.round(f0 * 10)), { mug: k === 1, bob: true }));
+        px(tx - 1, FLOOR - 10, 36, 4, P.ink); px(tx, FLOOR - 9, 34, 2, P.wood0); px(tx, FLOOR - 7, 34, 1, P.wood2);
+        px(tx + 2, FLOOR - 6, 2, 6, P.wood2); px(tx + 30, FLOOR - 6, 2, 6, P.wood2);
+        for (let k = 0; k < 4; k++) { px(tx + 4 + k * 8, FLOOR - 12, 2, 2, k % 2 ? P.ale : P.cream); if (k % 2) px(tx + 4 + k * 8, FLOOR - 13, 2, 1, P.foam); }
+        if (g >= 4) { px(tx + 14, FLOOR - 14, 6, 3, P.ink); px(tx + 15, FLOOR - 13, 4, 2, '#c9733a'); }
+      }
+      if (g >= 3) { // a string of lanterns across the hall
+        for (let X = HX + 6; X < HX + HW - 6; X++) px(X, HY + 14 + Math.round(3 * Math.sin(((X - HX) / (HW - 12)) * Math.PI)), 1, 1, P.ink2);
+        for (let k = 1; k < 8; k++) { const lx = Math.round(HX + 6 + (k / 8) * (HW - 12)), ly = HY + 15 + Math.round(3 * Math.sin((k / 8) * Math.PI)); px(lx - 1, ly, 3, 3, P.ink); px(lx, ly + 1, 1, 1, Math.sin(clock * 3 + k) > -0.6 ? P.fire0 : P.fire1); glow(lx, ly + 1, 7); }
+      }
+      if (g >= 4) { const mx = Math.round(HX + HW * 0.15); px(mx - 4, FLOOR - 3, 16, 3, P.ink); px(mx - 3, FLOOR - 2, 14, 2, P.wood1); dwarf(mx, FLOOR - 17, anon(9), { lute: true, bob: true }); }
+      const nWalk = [4, 6, 9, 12, 15][g];
+      const walkers = meta.dwarves.filter((d) => !meta.founder || d.id !== meta.founder.dwarfId).slice(0, nWalk);
+      const folk = Math.max(0, Math.min(nWalk - walkers.length, Math.floor(Object.values(meta.companies || {}).reduce((a, c) => a + c.workers, 0) / 4)));
+      for (let k = 0; k < folk; k++) walkers.push({ ...anon(k + 11), id: 500 + k * 13 });
+      walkers.forEach((d, k) => { const sp = 6 + (d.id % 4) * 2, span = HW - 24, t = (clock * sp + d.id * 37) % (span * 2); dwarf(HX + 8 + (t < span ? t : span * 2 - t), FLOOR - 14 - (k % 3 === 2 ? 2 : 0), d, { flip: t >= span, bob: k % 4 === 1 }); });
       // caravans by the foot of the mountain
       const here = D.PEOPLES.filter((Pp) => { const c0 = meta.caravans && meta.caravans[Pp.id]; return c0 && c0.last && D.now() - c0.last.at < 6 * 3600000; });
-      here.slice(0, 1).forEach((Pp) => {
-        let wx = 2; if (arriving && arriving.pid === Pp.id) wx = Math.min(2, -30 + arriving.t * 10);
+      here.slice(0, g >= 3 ? 2 : 1).forEach((Pp, k) => {
+        let wx = 2 - k * 15; if (arriving && arriving.pid === Pp.id) wx = Math.min(wx, -30 + arriving.t * 10);
         spr(['....oooooo....', '...oCCCCCCo...', '..oCCCCCCCCo..', '.oWWWWWWWWWWo.', '.oWwwwwwwwwWo.', '.oooooooooooo.', '..oKo....oKo..'], wx, 160, { o: P.ink, C: Pp.color, W: P.wood1, w: P.wood0, K: P.ink2 });
       });
       if (hbp) { const HW0 = HWf(), cut = Math.round((HH + 4) * hbp.pct); scaffold(HX + 6, HY - 2 + cut, HW0 - 12, Math.max(8, HH - cut - 4), 3); dwarf(HX + Math.round(HW0 * 0.35), Math.min(HY + HH - 20, HY + cut - 12), anon(2), { hammer: true }); dustPuff(HX + HW0 / 2, HY + cut, 9, 4); }
@@ -722,8 +799,11 @@ export function mount(view, params, ui) {
       const cx0 = 12 + Math.round((clock * (10 + i) + i * 40) % (AW - 40));
       spr(['.oooooooooo.', 'oSssssssssSo', 'oSOOOOOOOOSo', 'oSssssssssSo', 'oooooooooooo', '..oKo..oKo..'], cx0, y + 41, { o: P.ink, S: P.steel2, s: P.steel1, O: L.color, K: P.ink2 });
       const here = miners.filter((_, k) => k % meta.depth === i);
-      const crew = here.length ? here : [anon(i)];
-      crew.slice(0, 3).forEach((d, k) => { dwarf(AW - 22 - k * 24, y + 34, d, { pick: true }); });
+      const crew = here.length ? here.slice(0, 3) : [anon(i)];
+      // the miners' company swells the crews as the hold grows
+      const mc = meta.companies && meta.companies.miner ? meta.companies.miner.workers : 0;
+      for (let k = 0, extra = Math.min(5 - crew.length, Math.floor(mc / (12 * meta.depth))); k < extra; k++) crew.push(anon(i * 5 + k + 2));
+      crew.forEach((d, k) => { dwarf(AW - 22 - k * 22, y + 34, d, { pick: true, flip: k >= 3 }); });
       lights.push([AW - 30, y + 38, 22]);
       if (vein && vein.layer === i) { const vx = Math.round(vein.x * AW), vy = y + 30, big = Math.sin(clock * 8) > 0; px(vx - (big ? 4 : 3), vy, big ? 9 : 7, 1, '#fff'); px(vx, vy - (big ? 4 : 3), 1, big ? 9 : 7, '#fff'); lights.push([vx, vy, 14]); }
       for (const fo of foes) if (fo.layer === i) {
@@ -1116,6 +1196,7 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
     } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
     out.push(h('p', { class: 'hint' }, `🏅 ${HN.holdTitle(meta)} · honor ${HN.honorOf(meta)}`));
+    { const g = growStage(), nxt = GROW[g + 1]; out.push(h('p', { class: 'hint' }, `🏔 From the outside: ${GROW_NAME[g]}${nxt ? `. At ${nxt} dwarves it grows into ${GROW_NAME[g + 1].replace(/^an? /, 'a ')}.` : '.'}`)); }
     out.push(h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
     out.push(h('div', { class: 'row dv-danger' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
     return h('div', {}, ...out);
