@@ -91,20 +91,34 @@ export function mount(view, params, ui) {
   const save = () => { if (erased) return; meta.lastSeen = D.now(); store.set(KEY, meta); };
 
   ui.setTitle(h('span', {}, 'Deepdelve', h('span', { class: 'mode-pill' }, 'Idle')));
-  const hornBtn = h('button', { class: 'chip dv-horn', onclick: doHorn, 'data-tut': 'horn' });
-  ui.setActions([hornBtn, iconBtn('help', 'How to play', showHelp)]);
+  const hornBtn = h('button', { class: 'dv-fab dv-horn', onclick: doHorn, 'data-tut': 'horn', 'aria-label': 'War horn' });
+  ui.setActions([]);
+  document.body.classList.add('dv-fs');
 
-  // ----- layout -----
+  // ----- layout: the hold fills the screen; tabs open full-screen pages over it -----
+  const SCENE_PAD = 150; // room to scroll the deepest layer above the tab bar
   const resBar = h('div', { class: 'dv-res' });
+  const holdBtn = h('button', { class: 'dv-holdbtn', onclick: () => openPage('hold') });
+  const topBar = h('div', { class: 'dv-top' },
+    h('button', { class: 'dv-round', 'aria-label': 'Back', onclick: () => document.getElementById('backBtn')?.click() }, '‹'),
+    holdBtn, resBar, h('button', { class: 'dv-round', 'aria-label': 'How to play', onclick: () => showHelp() }, '?'));
+  const advBtn = h('button', { class: 'dv-adv', onclick: () => showAdvisor() });
+  const ticker = h('button', { class: 'dv-ticker', onclick: () => (meta.dig ? openPage('mines', 'dig') : openPage('build', 'yard')) });
+  const tutBox = h('div', { class: 'dv-tutbox' });
   const canvas = h('canvas', { class: 'dv-canvas' });
   const spacer = h('div', {});
   const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer);
   const collectBtn = h('button', { class: 'btn btn-primary dv-collect', style: { '--c': 'var(--dwarf)' }, onclick: () => showAway() }, 'Collect the haul');
-  const sceneWrap = h('div', { class: 'dv-scene' }, scroller, collectBtn);
-  const tabsEl = h('div', { class: 'seg dv-tabs' });
+  const sceneWrap = h('div', { class: 'dv-scene' }, scroller);
+  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-bottom' }, tutBox, ticker, collectBtn));
+  const pageGold = h('span', { class: 'dv-pgold' });
+  const pageTitle = h('h3', {});
+  const secsEl = h('div', { class: 'dv-secs' });
   const body = h('div', { class: 'dv-body' });
-  const panel = h('div', { class: 'dv-panel' }, tabsEl, body);
-  const root = h('div', { class: 'dv' }, resBar, sceneWrap, panel);
+  const pageEl = h('div', { class: 'dv-page' }, h('div', { class: 'dv-phead' }, h('button', { class: 'dv-x', 'aria-label': 'Close', onclick: () => closePage() }, '✕'), pageTitle, pageGold), secsEl, body);
+  pageEl.hidden = true;
+  const tabBar = h('nav', { class: 'dv-tabbar' });
+  const root = h('div', { class: 'dv dv-fs' }, sceneWrap, hud, pageEl, tabBar);
   view.replaceChildren(root);
 
   // ----- time away -----
@@ -144,7 +158,7 @@ export function mount(view, params, ui) {
     pix.width = AW; pix.height = AH;
     x = pix.getContext('2d');
     bgCache.clear();
-    spacer.style.height = Math.max(0, totalH() - VH) + 'px';
+    spacer.style.height = Math.max(0, totalH() + SCENE_PAD - VH) + 'px';
   }
 
   // ---------- palette and materials ----------
@@ -600,6 +614,7 @@ export function mount(view, params, ui) {
   function draw() {
     const nowp = performance.now();
     const dt = Math.min(0.1, (nowp - last) / 1000); last = nowp; clock += dt;
+    if (page) { raf = requestAnimationFrame(draw); return; }
     R0 = D.rates(meta);
     const top = Math.round(scroller.scrollTop / U);
     labels = []; lights = [];
@@ -643,7 +658,6 @@ export function mount(view, params, ui) {
         let wx = 2; if (arriving && arriving.pid === Pp.id) wx = Math.min(2, -30 + arriving.t * 10);
         spr(['....oooooo....', '...oCCCCCCo...', '..oCCCCCCCCo..', '.oWWWWWWWWWWo.', '.oWwwwwwwwwWo.', '.oooooooooooo.', '..oKo....oKo..'], wx, 160, { o: P.ink, C: Pp.color, W: P.wood1, w: P.wood0, K: P.ink2 });
       });
-      label(D.holdName(meta), 6, 12, 13, '#fff3d6');
       if (hbp) { const HW0 = HWf(), cut = Math.round((HH + 4) * hbp.pct); scaffold(HX + 6, HY - 2 + cut, HW0 - 12, Math.max(8, HH - cut - 4), 3); dwarf(HX + Math.round(HW0 * 0.35), Math.min(HY + HH - 20, HY + cut - 12), anon(2), { hammer: true }); dustPuff(HX + HW0 / 2, HY + cut, 9, 4); }
       label(hbp ? `Great Hall · ${STAGE_NAME[hbp.stage]} ${Math.round(hbp.pct * 100)}% · ${D.fmtDur(hbp.left)}` : hs ? `Great Hall · ${D.GRAND_STAGES.greathall[hs - 1]}` : 'Great Hall', HX + 3, HY + 6 - CUT, 10, hbp ? '#ffbf3a' : '#f5e6c8');
       if (gbp) label(`Gatehouse · ${STAGE_NAME[gbp.stage]} ${Math.round(gbp.pct * 100)}% · ${D.fmtDur(gbp.left)}`, 3, 84 - CUT, 9, '#ffbf3a');
@@ -670,6 +684,10 @@ export function mount(view, params, ui) {
       else if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - 4, r.y + 9, 10, '#ffd34d', 'right');
       if (locked) label(`🔒 ${D.layer(D.ROOM[id].unlock).name}`, r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.55)', 'center');
     });
+    if (selRoom && ROOM_LIST.includes(selRoom)) {
+      const r = roomRect(ROOM_LIST.indexOf(selRoom)), c = Math.sin(clock * 5) > 0 ? '#ffd35a' : '#fff2a8';
+      px(r.x - 1, r.y - 1, r.w + 2, 1, c); px(r.x - 1, r.y + r.h, r.w + 2, 1, c); px(r.x - 1, r.y - 1, 1, r.h + 2, c); px(r.x + r.w, r.y - 1, 1, r.h + 2, c);
+    }
     // mine layers
     const miners = meta.dwarves.filter((d) => d.role === 'miner');
     for (let i = 0; i <= meta.depth + 1; i++) {
@@ -687,7 +705,7 @@ export function mount(view, params, ui) {
           px(AW * 0.2, y + 48, AW * 0.6, 3, 'rgba(255,255,255,.18)'); px(AW * 0.2, y + 48, AW * 0.6 * p0, 3, L.color);
           label(`Digging toward ${L.name} · ${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`, AW / 2, y + 16, 11, '#fff', 'center');
           lights.push([tx, y + 32, 18]);
-        } else if (i === meta.depth) label(`${L.name} lies below · start a dig in the Hold tab`, AW / 2, y + 32, 10.5, 'rgba(255,255,255,.75)', 'center');
+        } else if (i === meta.depth) label(`${L.name} lies below · tap to start a dig`, AW / 2, y + 32, 10.5, 'rgba(255,255,255,.75)', 'center');
         else label('?', AW / 2, y + 34, 14, 'rgba(255,255,255,.5)', 'center');
         continue;
       }
@@ -808,7 +826,7 @@ export function mount(view, params, ui) {
     if (ay < TOP_H) {
       const ry = ay + CUT;
       if (ax >= HX && ry >= HY - 4) return showRoom('greathall');
-      if (ax < HX && ry > 80) return ax < 12 && ry > 150 ? setTab('trade') : showRoom('gatehouse');
+      if (ax < HX && ry > 80) return ax < 12 && ry > 150 ? openPage('make', 'trade') : showRoom('gatehouse');
       return;
     }
     if (ay < LAYERS_Y) {
@@ -817,7 +835,7 @@ export function mount(view, params, ui) {
     }
     const i = Math.floor((ay - LAYERS_Y) / LAYER_H);
     if (i >= 0 && i < meta.depth) showShaft(i);
-    else if (i === meta.depth) setTab('hold');
+    else if (i === meta.depth) openPage('mines', 'dig');
   });
   const ro = new ResizeObserver(fit);
   ro.observe(scroller);
@@ -835,22 +853,182 @@ export function mount(view, params, ui) {
     }
     D.STONES.forEach((st, k) => { if (D.stoneSource(k) < meta.depth || meta.stone[k] >= 1) kids.push(h('div', { class: 'dv-chip stone', style: { '--m': st.color } }, h('i', {}), h('b', {}, f(meta.stone[k])), h('small', {}, STONE_SHORT[k]))); });
     resBar.replaceChildren(...kids);
+    pageGold.replaceChildren(h('i', {}), f(meta.gold));
   }
   function renderHorn() {
     const ready = D.hornReady(meta);
     hornBtn.classList.toggle('ready', ready);
-    hornBtn.textContent = ready ? '📯 Horn' : `📯 ${D.fmtDur((meta.horn.readyAt - D.now()) / 1000)}`;
+    hornBtn.replaceChildren('📯', h('small', {}, ready ? 'Ready' : D.fmtDur((meta.horn.readyAt - D.now()) / 1000)));
   }
   collectBtn.hidden = !meta.pending;
 
   // ----- panel -----
-  let tab = { dwarves: 'clan', runes: 'lore', relics: 'treasures' }[store.get('dv:tab', 'hold')] || store.get('dv:tab', 'hold');
   let qty = store.get('dv:qty', 1);
-  const TABS = [['hold', 'Hold'], ['clan', 'Clan'], ['watch', 'Watch'], ['farms', 'Farms'], ['craft', 'Craft'], ['trade', 'Trade'], ['lore', 'Lore'], ['treasures', 'Treasures'], ['ledger', 'Ledger']];
-  function setTab(id) { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); }
-  function drawTabs() {
-    tabsEl.replaceChildren(...TABS.map(([id, l]) => h('button', { 'aria-pressed': String(tab === id), onclick: () => { tab = id; store.set('dv:tab', id); drawTabs(); renderBody(); } }, l)));
+  const PAGES = {
+    build: { name: 'Build', ic: '🔨', secs: [['rooms', 'Rooms'], ['grand', 'Grand works'], ['yard', 'Builders’ yard']] },
+    mines: { name: 'Mines', ic: '⛏', secs: [['dig', 'Dig'], ['shafts', 'Shafts']] },
+    clan: { name: 'Clan', ic: '🧔', secs: [['heroes', 'Heroes'], ['companies', 'Companies'], ['migrants', 'Migrants']] },
+    watch: { name: 'Watch', ic: '🛡', secs: [['raids', 'Raids'], ['jail', 'Jail'], ['infirmary', 'Infirmary'], ['tombs', 'Tombs']] },
+    make: { name: 'Make', ic: '⚒', secs: [['farms', 'Farms'], ['craft', 'Workshop'], ['trade', 'Caravans']] },
+    lore: { name: 'Lore', ic: '📜', secs: [['library', 'Library'], ['runes', 'Runes'], ['treasures', 'Treasures'], ['horrors', 'Horrors']] },
+    hold: { name: 'Hold', ic: '🏰', secs: [['overview', 'Overview'], ['chronicle', 'Chronicle'], ['settings', 'Settings']] },
+  };
+  const BAR = ['build', 'mines', 'clan', 'watch', 'make', 'lore'];
+  const ROOM_GROUPS = [['Work', ['smelter', 'forge', 'workshop', 'depot', 'farm']], ['Living', ['halls', 'storeroom', 'brewery', 'tavern']], ['Safety', ['guard', 'jail', 'infirmary', 'tomb']], ['Learning and guilds', ['guildhall', 'library', 'museum', 'runehall']]];
+  // where a room's own controls live
+  const ROOM_PAGE = { guard: ['watch', 'raids'], jail: ['watch', 'jail'], infirmary: ['watch', 'infirmary'], tomb: ['watch', 'tombs'], farm: ['make', 'farms'], workshop: ['make', 'craft'], depot: ['make', 'trade'],
+    library: ['lore', 'library'], museum: ['lore', 'treasures'], runehall: ['lore', 'runes'], guildhall: ['clan', 'companies'], halls: ['clan', 'heroes'], tavern: ['clan', 'heroes'], brewery: ['clan', 'heroes'], smelter: ['mines', 'shafts'] };
+  const OLD_TAB = { hold: ['mines', 'dig'], clan: ['clan'], watch: ['watch'], farms: ['make', 'farms'], craft: ['make', 'craft'], trade: ['make', 'trade'], lore: ['lore'], treasures: ['lore', 'treasures'], ledger: ['hold', 'chronicle'] };
+  let page = null, pushed = false, selRoom = null, tabSig = '', secSig = '', tutSig = '', tutMin = !!store.get('dv:tutMin', false);
+  const secOf = (p) => { const s0 = store.get('dv:sec:' + p, null); return PAGES[p].secs.some(([id]) => id === s0) ? s0 : PAGES[p].secs[0][0]; };
+  function openPage(p, s0) {
+    if (!PAGES[p]) return;
+    if (s0) store.set('dv:sec:' + p, s0);
+    const was = page;
+    if (was !== p || s0) body.scrollTop = 0;
+    page = p; selRoom = null;
+    // the phone's back gesture closes the page instead of leaving the game
+    if (!was && !pushed) { try { history.pushState(history.state, '', location.hash); pushed = true; } catch (e) { /* ignore */ } }
+    renderPage(); renderHud();
   }
+  function closePage(fromPop) {
+    if (!page) return;
+    page = null;
+    if (pushed) { pushed = false; if (!fromPop) history.back(); }
+    renderPage(); renderHud();
+  }
+  function setTab(id) { const [p, s0] = OLD_TAB[id] || ['build']; openPage(p, s0); }
+  const onPop = () => { if (!destroyed && page) closePage(true); };
+  window.addEventListener('popstate', onPop);
+  function drawTabs() {
+    const dots = tabDots();
+    const sig = page + '|' + BAR.map((id) => (dots[id] ? 1 : 0)).join('');
+    if (sig === tabSig) return;
+    tabSig = sig;
+    tabBar.replaceChildren(...BAR.map((id) => h('button', { class: 'dv-tab' + (page === id ? ' on' : ''), onclick: () => (page === id ? closePage() : openPage(id)) },
+      h('span', { class: 'ic' }, PAGES[id].ic), h('span', {}, PAGES[id].name), dots[id] ? h('i', { class: 'dot' }) : null)));
+  }
+  function perkPending() {
+    return Object.entries(meta.companies).some(([rid, c]) => { const rk = D.rankOf(c.workers); for (let k = 0; k <= rk; k++) if (D.PERKS[rid] && D.PERKS[rid][k] && c.perks[k] == null) return true; return false; });
+  }
+  function tabDots() {
+    const r = D.rates(meta);
+    return {
+      watch: (D.roomUnlocked(meta, 'guard') && D.raidOdds(r.defense, r.threat) < 0.7) || D.unburied(meta) > 0 || meta.dwarves.some((d) => D.isHurt(d) && d.hurt.grave) || D.prisoners(meta).some((p0) => !p0.asked),
+      mines: (!meta.dig && D.canDig(meta).ok) || r.idleMiners >= 1,
+      clan: perkPending() || meta.dwarves.some((d) => { const a = D.ageStatus(d); return a && a.frail; }),
+      make: r.foodFrac < 1 || r.aleFrac < 1,
+    };
+  }
+  // ----- the advisor: what the hold needs right now -----
+  function advisorNeeds() {
+    const r = D.rates(meta), out = [], pc = (v) => `${Math.round(v * 100)}%`;
+    const odds = D.raidOdds(r.defense, r.threat);
+    if (D.roomUnlocked(meta, 'guard') && odds < 0.7) out.push({ ic: '🛡', t: 'Raids get through too often', s: `You drive off ${pc(odds)} of ordinary raids. Raise the Guardhouse, add guards or carve the Rune of Warding.`, go: 'Guardhouse', fn: () => showRoom('guard') });
+    const ub = D.unburied(meta);
+    if (ub > 0) out.push({ ic: '⚰', t: `${ub} of the fallen lie unburied`, s: meta.rooms.tomb ? 'The crypts are full: upgrade the Tombs. Spirits suffer meanwhile.' : 'Build the Tombs to lay them to rest. Spirits suffer meanwhile.', go: 'Tombs', fn: () => showRoom('tomb') });
+    const gw = meta.dwarves.filter((d) => D.isHurt(d) && d.hurt.grave);
+    if (gw.length) out.push({ ic: '🩹', t: `${gw.map((d) => d.name).join(', ')} ${gw.length > 1 ? 'are' : 'is'} gravely wounded`, s: meta.rooms.infirmary ? 'A grave wound can still kill. Shelter them while they heal, or raise the Infirmary.' : 'Build the Infirmary: wounds heal faster and kill less often.', go: gw.length === 1 ? 'See' : 'Infirmary', fn: () => (gw.length === 1 ? showHero(gw[0]) : openPage('watch', 'infirmary')) });
+    const frail = meta.dwarves.filter((d) => { const a = D.ageStatus(d); return a && a.frail; });
+    if (frail.length) out.push({ ic: '⌛', t: `${frail.map((d) => d.name).join(', ')} may die of old age any day`, s: 'Make the most of them while they last, and raise successors.', go: 'Clan', fn: () => openPage('clan', 'heroes') });
+    if (r.foodFrac < 1) out.push({ ic: '🌾', t: 'Food is short', s: `${f(r.foodSupply)} for ${f(r.foodNeed)} dwarves. Add farmers or farm plots.`, go: 'Farms', fn: () => openPage('make', 'farms') });
+    if (r.aleFrac < 1) out.push({ ic: '🍺', t: 'Ale is short', s: `${f(r.aleSupply)} for ${f(r.aleNeed)} dwarves: spirits sag. Add brewers or raise the Brewery.`, go: 'Brewery', fn: () => showRoom('brewery') });
+    if (perkPending()) out.push({ ic: '⚒', t: 'A company can choose a perk', s: 'A company has risen in rank: pick its perk.', go: 'Companies', fn: () => openPage('clan', 'companies') });
+    if (D.prisoners(meta).some((p0) => !p0.asked)) out.push({ ic: '⛓', t: 'Captives wait to be questioned', s: 'Question them for secrets, or put them to death to lift spirits.', go: 'Jail', fn: () => openPage('watch', 'jail') });
+    if (!meta.dig) {
+      const cd = D.canDig(meta), L = D.layer(meta.depth);
+      if (cd.ok) out.push({ ic: '⛏', t: `Ready to dig to ${L.name}`, s: `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}.`, go: 'Dig', fn: () => openPage('mines', 'dig') });
+      else if (!meta.digFocus && cd.c && cd.c.need.some(([m, n]) => meta.bars[m] < n)) {
+        const pv = D.focusPreview(meta);
+        if (pv && pv.after < pv.before - 0.05) out.push({ ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
+      }
+    }
+    if (r.idleMiners >= 1) out.push({ ic: '⛏', t: `${Math.floor(r.idleMiners)} miner${Math.floor(r.idleMiners) > 1 ? 's have' : ' has'} no place to dig`, s: 'Every shaft is full. Upgrade a shaft for more places.', go: 'Shafts', fn: () => openPage('mines', 'shafts') });
+    if (r.pop >= r.beds) out.push({ later: true, ic: '🛏', t: 'Every bed is taken', s: `${f(r.pop)} of ${f(r.beds)}. No one new can join until the Halls grow.`, go: 'Halls', fn: () => showRoom('halls') });
+    if (D.capHours(meta) < 6) out.push({ later: true, ic: '📦', t: `The hold stops after ${+D.capHours(meta).toFixed(1)} h away`, s: 'Raise the Storerooms so the hold keeps working between your visits.', go: 'Storerooms', fn: () => showRoom('storeroom') });
+    return out;
+  }
+  function needRows(list, closeFn) {
+    return list.map((n) => h('div', { class: 'dv-nrow' + (n.later ? ' later' : '') }, h('span', { class: 'ic' }, n.ic),
+      h('div', { class: 'lbl' }, h('b', {}, n.later ? `Later: ${n.t.charAt(0).toLowerCase()}${n.t.slice(1)}` : n.t), h('small', {}, n.s)),
+      h('button', { class: 'btn btn-soft dv-go', onclick: () => { if (closeFn) closeFn(); n.fn(); } }, n.go)));
+  }
+  function showAdvisor() {
+    const list = advisorNeeds();
+    let close = null;
+    close = sheet('What the hold needs', h('div', {}, ...(list.length ? needRows(list, () => close()) : [h('p', { class: 'hint' }, 'All is well. The Deep provides.')])));
+  }
+  // ----- the hold screen's floating bits -----
+  function renderHud() {
+    drawTabs();
+    if (page) return;
+    holdBtn.textContent = `🏰 ${D.holdName(meta)}`;
+    const needs = advisorNeeds().filter((n) => !n.later);
+    advBtn.hidden = !needs.length;
+    advBtn.replaceChildren('⚑ The hold needs you', h('b', {}, String(needs.length)));
+    const bits = [];
+    if (meta.dig) bits.push(`⛏ ${D.layer(meta.dig.layer).name} · ${D.fmtDur(Math.max(0, (meta.dig.endAt - D.now()) / 1000))} left`);
+    const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end);
+    if (act.length) { const bp = D.buildProgress(act[0]); bits.push(`🏗 ${D.ROOM[act[0].room].name} · ${D.fmtDur(bp.left)}${meta.builds.length > 1 ? ` · +${meta.builds.length - 1} more` : ''}`); }
+    ticker.hidden = !bits.length;
+    ticker.textContent = bits.join('   ');
+    collectBtn.hidden = !meta.pending;
+    const st = D.tutorialStep(meta);
+    const sig = st ? `${meta.tut}|${tutMin}|${!!(st.needs && !st.needs(meta))}` : '';
+    if (sig !== tutSig) {
+      tutSig = sig;
+      if (!st) tutBox.replaceChildren();
+      else if (tutMin) tutBox.replaceChildren(h('button', { class: 'dv-tutpill', onclick: () => { tutMin = false; store.set('dv:tutMin', false); tutSig = ''; renderHud(); } }, `📜 Guide · ${st.title}`));
+      else {
+        const c = tutorialCard();
+        const hd = c && c.querySelector('.dv-tut-head');
+        if (hd) hd.insertBefore(h('button', { class: 'dv-tut-skip dv-tut-hide', onclick: () => { tutMin = true; store.set('dv:tutMin', true); tutSig = ''; renderHud(); } }, 'Hide'), hd.children[1] || null);
+        tutBox.replaceChildren(...(c ? [c] : []));
+      }
+    }
+  }
+  // ----- full-screen pages -----
+  function splitHeads(el) {
+    const segs = [{ t: '', n: [] }];
+    for (const c of [...el.children]) { if (c.classList.contains('dv-head')) segs.push({ t: c.textContent.trim(), n: [c] }); else segs[segs.length - 1].n.push(c); }
+    return segs;
+  }
+  const pick = (segs, test) => h('div', {}, ...segs.filter((sg) => test(sg.t)).flatMap((sg) => sg.n));
+  function pageContent(p, sec) {
+    if (p === 'build') return sec === 'grand' ? roomsPart(true) : sec === 'yard' ? yardPart() : roomsPart(false);
+    if (p === 'mines') return sec === 'shafts' ? shaftsPart() : digPart();
+    if (p === 'clan') {
+      const segs = splitHeads(dwarvesTab());
+      if (sec === 'companies') return pick(segs, (t) => t === 'Companies');
+      if (sec === 'migrants') { const m = pick(segs, (t) => t === 'Where migrants go'); return m.children.length ? m : h('p', { class: 'hint' }, 'Once the Guild Hall charters its first company, migrants start to arrive. Here you choose which companies they join.'); }
+      return pick(segs, (t) => !t || /^Heroes|^The heroes/.test(t));
+    }
+    if (p === 'watch') {
+      if (sec === 'tombs') return tombPart();
+      const segs = splitHeads(watchTab());
+      return sec === 'jail' ? pick(segs, (t) => /^Jail/.test(t)) : sec === 'infirmary' ? pick(segs, (t) => t === 'Infirmary') : pick(segs, (t) => !t);
+    }
+    if (p === 'make') return sec === 'craft' ? craftTab() : sec === 'trade' ? tradeTab() : farmsTab();
+    if (p === 'lore') return sec === 'runes' ? runesTab() : sec === 'treasures' ? h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()) : sec === 'horrors' ? bestiaryPart() : libraryPart();
+    if (p === 'hold') return sec === 'chronicle' ? chroniclePart() : sec === 'settings' ? settingsPart() : overviewPart();
+    return h('div', {});
+  }
+  function renderPage() {
+    pageEl.hidden = !page; hud.hidden = !!page;
+    if (!page) { secSig = ''; body.replaceChildren(); return; }
+    const P0 = PAGES[page], sec = secOf(page);
+    pageTitle.textContent = page === 'hold' ? D.holdName(meta) : P0.name;
+    if (secSig !== page + '|' + sec) {
+      secSig = page + '|' + sec;
+      secsEl.replaceChildren(...P0.secs.map(([id, l]) => h('button', { class: 'dv-sec' + (id === sec ? ' on' : ''), onclick: () => { store.set('dv:sec:' + page, id); body.scrollTop = 0; renderPage(); } }, l)));
+      secsEl.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    const scrollY = body.scrollTop;
+    const tc = tutorialCard();
+    body.replaceChildren(...[tc, pageContent(page, sec)].filter(Boolean));
+    body.scrollTop = scrollY;
+  }
+  function renderBody() { renderPage(); renderHud(); }
   const btnBuy = (label, can, on, sub, tut) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, onclick: on, 'data-tut': tut || null }, label, sub ? h('small', {}, sub) : null);
   const costText = (gold, bc, sc) => `${f(gold)} gold${bc ? ` + ${f(bc.bars)} ${D.layer(bc.metal).metal}` : ''}${sc ? ` + ${f(sc.n)} ${D.STONES[sc.type].name.toLowerCase()}` : ''}`;
   const needText = (need) => need.map(([m, n]) => `${f(n)} ${D.layer(m).metal}`).join(' + ');
@@ -865,9 +1043,20 @@ export function mount(view, params, ui) {
       h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
         : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
   }
+  function tutPlace(target) {
+    if (!target) return null;
+    if (target === 'horn') return 'scene';
+    if (target === 'dig') return ['mines', 'dig'];
+    if (/^shaft/.test(target)) return ['mines', 'shafts'];
+    if (target === 'hire') return ['clan', 'heroes'];
+    if (target === 'charter') return ['clan', 'companies'];
+    if (/^room-/.test(target)) { const id = target.slice(5); return ['build', D.ROOM[id] && D.ROOM[id].grand ? 'grand' : 'rooms']; }
+    return null;
+  }
   function showMe(st) {
-    const stTab = typeof st.tab === 'function' ? st.tab(meta) : st.tab, stTarget = typeof st.target === 'function' ? st.target(meta) : st.target;
-    if (stTab && stTab !== tab) setTab(stTab);
+    const stTarget = typeof st.target === 'function' ? st.target(meta) : st.target;
+    const pl = tutPlace(stTarget);
+    if (pl === 'scene') closePage(); else if (pl) openPage(pl[0], pl[1]);
     requestAnimationFrame(() => {
       const el = stTarget && document.querySelector(`[data-tut="${stTarget}"]`);
       if (!el) { toast('Not available just yet: keep mining!'); return; }
@@ -876,43 +1065,46 @@ export function mount(view, params, ui) {
       setTimeout(() => el.classList.remove('dv-pulse'), 4000);
     });
   }
-  function renderBody() {
-    const scrollY = body.scrollTop;
-    if (tab === 'hold') body.replaceChildren(holdTab());
-    else if (tab === 'clan') body.replaceChildren(dwarvesTab());
-    else if (tab === 'craft') body.replaceChildren(craftTab());
-    else if (tab === 'watch') body.replaceChildren(watchTab());
-    else if (tab === 'farms') body.replaceChildren(farmsTab());
-    else if (tab === 'trade') body.replaceChildren(tradeTab());
-    else if (tab === 'lore') body.replaceChildren(h('div', {}, libraryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Runes')), runesTab(), h('div', { class: 'dv-head' }, h('span', {}, 'The Nameless Things')), bestiaryPart(), h('div', { class: 'dv-head' }, h('span', {}, 'The Tombs')), tombPart()));
-    else if (tab === 'treasures') body.replaceChildren(h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()));
-    else body.replaceChildren(ledgerTab());
-    const tc = tutorialCard();
-    if (tc) body.prepend(tc);
-    body.scrollTop = scrollY;
-  }
-  function holdTab() {
+  const qtyPick = () => h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; store.set('dv:qty', v); renderBody(); } }, l))));
+  function overviewPart() {
     const r = D.rates(meta);
     const odds = D.raidOdds(r.defense, r.threat);
     const safe = `${Math.round(odds * 100)}%`;
     const out = [h('div', { class: 'dv-stats' },
       stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1 ? 'warn' : ''),
       stat('Raids held', safe, odds < 0.7 && D.roomUnlocked(meta, 'guard') ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
-    if (odds < 0.7 && D.roomUnlocked(meta, 'guard')) out.push(h('div', { class: 'dv-card warn' }, h('p', { class: 'dv-motto dark' }, meta.depth > D.DEEP_FOES ? D.SAYING_STIR : 'Raiders grow bold.'),
-      h('small', {}, `You would drive off only ${Math.round(odds * 100)}% of ordinary raids (${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones). Lost raids cost gold and wound your heroes. Strengthen the Guardhouse, add guards or carve the Rune of Warding.`)));
     const aging = meta.dwarves.filter((d) => D.ageStatus(d));
     if (aging.length) out.push(h('div', { class: 'dv-card warn' }, h('b', {}, '⌛ Growing old'), h('small', {}, aging.map((d) => { const a = D.ageStatus(d); return `${d.name} (${a.frail ? 'may pass any day now' : `about ${a.daysLeft} days left`})`; }).join(' · ')),
       h('small', {}, 'Heroes who reach the end of their years die of old age. Make the most of them while they last, and raise successors.')));
     const hurt = meta.dwarves.filter(D.isHurt);
     if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
+    const needs = advisorNeeds();
+    if (needs.length) out.splice(1, 0, h('div', { class: 'dv-card' }, h('b', {}, 'What the hold needs'), ...needRows(needs, null)));
+    // new hold
+    if (meta.depth >= D.PRESTIGE_DEPTH) {
+      out.push(h('div', { class: 'dv-card hold' }, h('b', {}, 'Found a new hold'),
+        h('small', {}, `Take the whole clan to a new mountain and start the hold anew. Renown +${D.renownGain(meta)} (now ${meta.renown}): every point gives +10% output and digs a little faster. Runes, relics and your dwarves come with you.`),
+        h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
+    } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
+    out.push(h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
+    out.push(h('div', { class: 'row dv-danger' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
+    return h('div', {}, ...out);
+  }
+  function yardPart() {
+    const out = [];
     // the builders' yard
-    if ((meta.builds || []).length) {
+    if (!(meta.builds || []).length) out.push(h('p', { class: 'hint' }, `The builders are idle. Upgrades marked ⏱ in Rooms and Grand works are built here: ${D.BUILD_CREWS} at a time, with ${D.BUILD_QUEUE} more waiting their turn.`));
+    else {
       out.push(h('div', { class: 'dv-card dv-yard' }, h('b', {}, `Builders’ yard · ${Math.min(D.BUILD_CREWS, meta.builds.filter((b) => b.start != null).length)}/${D.BUILD_CREWS} crews at work`),
         ...meta.builds.map((b) => { const bp = D.buildProgress(b); const what = b.kind === 'new' ? `Building the ${D.ROOM[b.room].name}` : b.kind === 'reface' ? `Re-facing the ${D.ROOM[b.room].name} in ${D.REFACE[b.from].stone}` : `${D.ROOM[b.room].name}: ${D.GRAND_STAGES[b.room][b.from]}`;
           return h('div', { class: 'dv-build' }, h('small', {}, b.start == null ? `${what} · queued (${D.fmtDur(b.secs)})` : `${what} · ${STAGE_NAME[bp.stage]} · ${D.fmtDur(bp.left)} left`), h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (bp.pct * 100).toFixed(1) + '%' } }))); }),
         h('small', { class: 'dv-dim' }, `Masons speed the work (now ${Math.round((1 - D.masonSpeed(meta)) * 100)}% faster). The war horn hurries the job nearest done.`)));
     }
+    return h('div', {}, ...out);
+  }
+  function digPart() {
+    const out = [];
     // dig
     if (meta.dig) {
       const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
@@ -927,9 +1119,13 @@ export function mount(view, params, ui) {
           btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig')),
         digFocusRow(cd)));
     }
+    return h('div', {}, ...out);
+  }
+  function shaftsPart() {
+    const r = D.rates(meta);
+    const out = [];
     // shafts
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'),
-      h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; store.set('dv:qty', v); renderBody(); } }, l))))));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'), qtyPick()));
     if (meta.rooms.smelter && meta.depth > 1) {
       const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
       out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
@@ -946,9 +1142,20 @@ export function mount(view, params, ui) {
           h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled`), crewRow(i, r)),
         btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
     }
+    return h('div', {}, ...out);
+  }
+  function roomsPart(grand) {
+    const r = D.rates(meta);
+    const out = [];
     // rooms
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Rooms'), h('small', { class: 'dv-qty-note' }, qty === 1 ? '' : qty === 'max' ? 'buying max' : `buying ×${qty}`)));
-    for (const room of D.ROOMS) {
+    if (!grand) out.push(h('div', { class: 'dv-qty-row' }, qtyPick()));
+    else out.push(h('p', { class: 'hint' }, 'The Gatehouse and the Great Hall rise stage by stage. Each stage takes real time to build, and the scene shows the work as it goes.'));
+    const groups = grand ? [[null, D.ROOMS.filter((x) => x.grand)]] : ROOM_GROUPS.map(([g, ids]) => [g, ids.map((id) => D.ROOM[id]).filter(Boolean)])
+      .concat([['Other', D.ROOMS.filter((x) => !x.grand && !ROOM_GROUPS.some(([, ids]) => ids.includes(x.id)))]]);
+    for (const [gname, list] of groups) {
+    if (!list.length) continue;
+    if (gname) out.push(h('div', { class: 'dv-head' }, h('span', {}, gname)));
+    for (const room of list) {
       const c = D.canUpgradeRoom(meta, room.id);
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
@@ -959,12 +1166,7 @@ export function mount(view, params, ui) {
         unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok ? h('small', { class: 'dv-need' }, c.why)
           : roomBuyBtn(room, c)) : null));
     }
-    // new hold
-    if (meta.depth >= D.PRESTIGE_DEPTH) {
-      out.push(h('div', { class: 'dv-card hold' }, h('b', {}, 'Found a new hold'),
-        h('small', {}, `Take the whole clan to a new mountain and start the hold anew. Renown +${D.renownGain(meta)} (now ${meta.renown}): every point gives +10% output and digs a little faster. Runes, relics and your dwarves come with you.`),
-        h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
-    } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
+    }
     return h('div', {}, ...out);
   }
   // point the miners and the smelter at what the next dig needs
@@ -1070,7 +1272,7 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-row' }, roleSel, btnBuy(!heroRoom ? 'Hero roll full' : room ? `Hire · ${f(cost)}` : 'No beds', heroRoom && room && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } }, null, 'hire')))];
     // companies
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Companies')));
-    if (!meta.rooms.guildhall) out.push(h('p', { class: 'hint' }, D.roomUnlocked(meta, 'guildhall') ? 'Build the Guild Hall (Hold tab) to charter companies: groups of workers in one trade, led by a hero. That is how the hold grows past a handful of dwarves.' : `Reach ${D.layer(D.ROOM.guildhall.unlock).name} to build the Guild Hall and charter companies of workers.`));
+    if (!meta.rooms.guildhall) out.push(h('p', { class: 'hint' }, D.roomUnlocked(meta, 'guildhall') ? 'Build the Guild Hall (Build tab) to charter companies: groups of workers in one trade, led by a hero. That is how the hold grows past a handful of dwarves.' : `Reach ${D.layer(D.ROOM.guildhall.unlock).name} to build the Guild Hall and charter companies of workers.`));
     else {
       const cap = D.companyCap(meta);
       for (const [rid, c] of Object.entries(meta.companies)) {
@@ -1230,7 +1432,7 @@ export function mount(view, params, ui) {
         h('button', { class: 'btn btn-soft', onclick: () => { close(); showHorror(b.id); } }, 'Read the record'))));
   }
   function showHorror(id) {
-    setTab('lore');
+    openPage('lore', 'horrors');
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-horror="${id}"]`);
       if (!el) return;
@@ -1255,7 +1457,7 @@ export function mount(view, params, ui) {
     return h('div', {}, ...out);
   }
   function showCompany(role) {
-    setTab('clan');
+    openPage('clan', 'companies');
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-company="${role}"]`);
       if (!el) return;
@@ -1290,7 +1492,7 @@ export function mount(view, params, ui) {
   function tombPart() {
     const all = (meta.fallen || []).slice().reverse();
     const out = [h('div', { class: 'dv-card' }, h('b', {}, meta.rooms.tomb ? `The Tombs · ${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts` : 'No tombs yet'),
-      h('small', {}, meta.rooms.tomb ? `Honored ancestors lift spirits (now ${D.tombMorale(meta) >= 0 ? '+' : ''}${Math.round(D.tombMorale(meta) * 100)}%). The greater their deeds, the more they inspire.` : D.roomUnlocked(meta, 'tomb') ? 'Build the Tombs (Hold tab) to lay the fallen to rest.' : `The Tombs can be built once you reach ${D.layer(D.ROOM.tomb.unlock).name}.`),
+      h('small', {}, meta.rooms.tomb ? `Honored ancestors lift spirits (now ${D.tombMorale(meta) >= 0 ? '+' : ''}${Math.round(D.tombMorale(meta) * 100)}%). The greater their deeds, the more they inspire.` : D.roomUnlocked(meta, 'tomb') ? 'Build the Tombs (Build tab) to lay the fallen to rest.' : `The Tombs can be built once you reach ${D.layer(D.ROOM.tomb.unlock).name}.`),
       D.unburied(meta) ? h('small', { class: 'dv-warn-txt' }, `${D.unburied(meta)} of the fallen lie unburied, and the clan feels it (spirits ${Math.round(Math.min(0.1, 0.02 * D.unburied(meta)) * 100)}% lower). Expand the Tombs.`) : null)];
     if (!all.length) out.push(h('p', { class: 'hint' }, 'No dwarf has fallen. May it stay so.'));
     for (const rec of all) {
@@ -1360,7 +1562,7 @@ export function mount(view, params, ui) {
   }
   function runesTab() {
     if (meta.depth < 3 || !meta.rooms.runehall) {
-      return h('div', {}, h('p', { class: 'hint' }, meta.depth < 3 ? `Runes are carved in the Rune Hall, which can be built once you reach ${D.layer(2).name}.` : 'Build the Rune Hall (in the Hold tab) to start carving runes.'));
+      return h('div', {}, h('p', { class: 'hint' }, meta.depth < 3 ? `Runes are carved in the Rune Hall, which can be built once you reach ${D.layer(2).name}.` : 'Build the Rune Hall (in the Build tab) to start carving runes.'));
     }
     const out = [];
     if (meta.rune) {
@@ -1391,17 +1593,21 @@ export function mount(view, params, ui) {
     }
     return h('div', {}, ...out);
   }
-  function ledgerTab() {
+  function chroniclePart() {
     const out = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
-    return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]),
-      h('p', { class: 'dv-motto' }, 'The Deep provides.'),
-      h('div', { class: 'row dv-danger' },
-        h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; save(); setTab('hold'); toast('The guide is back at the top of the panel.'); } }, 'Replay the guide'),
-        h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over')),
-      h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
+    return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]), h('p', { class: 'dv-motto' }, 'The Deep provides.'));
+  }
+  function settingsPart() {
+    return h('div', {},
+      h('div', { class: 'dv-card' }, h('b', {}, 'How to play'), h('small', {}, 'Everything about raids, companies, wounds, horrors and the rest.'),
+        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: showHelp }, 'Read'))),
+      h('div', { class: 'dv-card' }, h('b', {}, 'The guide'), h('small', {}, 'Walk through the first steps again.'),
+        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; tutMin = false; store.set('dv:tutMin', false); save(); closePage(); renderBody(); toast('The guide is back on the hold screen.'); } }, 'Replay the guide'))),
+      h('div', { class: 'dv-card' }, h('b', {}, 'Start over'), h('small', {}, 'Erase this hold and everything in it, and found a new one from nothing.'),
+        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over'))));
   }
   function craftTab() {
-    if (!meta.rooms.workshop) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'workshop') ? 'Build the Craft Hall (Hold tab) and assign artisans to start crafting goods for trade.' : `The Craft Hall can be built once you reach ${D.layer(1).name}.`));
+    if (!meta.rooms.workshop) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'workshop') ? 'Build the Craft Hall (Build tab) and assign artisans to start crafting goods for trade.' : `The Craft Hall can be built once you reach ${D.layer(1).name}.`));
     const r = D.rates(meta);
     const odds = D.qualityOdds(meta);
     const keep = D.keepBars(meta);
@@ -1434,7 +1640,7 @@ export function mount(view, params, ui) {
     return h('div', {}, ...out);
   }
   function farmsTab() {
-    if (!meta.rooms.farm) return h('div', {}, h('p', { class: 'hint' }, 'Build the Farms (Hold tab) to grow food, grain, paper, honey and flax. The hold can only feed four dwarves without them.'));
+    if (!meta.rooms.farm) return h('div', {}, h('p', { class: 'hint' }, 'Build the Farms (Build tab) to grow food, grain, paper, honey and flax. The hold can only feed four dwarves without them.'));
     const r = D.rates(meta), F = r.farm;
     const crops = F.crops;
     const out = [h('div', { class: 'dv-card' }, h('b', {}, `Farms · ${crops.length} plot${crops.length > 1 ? 's' : ''}`),
@@ -1471,7 +1677,7 @@ export function mount(view, params, ui) {
     return h('label', { class: 'switch' }, input, h('span'));
   }
   function tradeTab() {
-    if (!meta.rooms.depot) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'depot') ? 'Build the Trade Depot (Hold tab) and caravans will start to visit.' : `The Trade Depot can be built once you reach ${D.layer(1).name}.`));
+    if (!meta.rooms.depot) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'depot') ? 'Build the Trade Depot (Build tab) and caravans will start to visit.' : `The Trade Depot can be built once you reach ${D.layer(1).name}.`));
     const out = [h('div', { class: 'dv-card' }, h('b', {}, 'Trade Depot'),
       h('small', {}, `Caravans arrive on their own, buy what they like from your stockpile and pay on the spot. Each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of every good it wants. Your gate, Great Hall and museum impress them: +${Math.round(D.impression(meta) * 100)}% on every price.`))];
     for (const P of D.PEOPLES) {
@@ -1493,7 +1699,7 @@ export function mount(view, params, ui) {
     return h('div', {}, ...out);
   }
   function libraryPart() {
-    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Hold tab) and assign scribes to write books that train your dwarves.' : `The Library is a luxury of a settled hold: it can be built once you reach ${D.layer(D.ROOM.library.unlock).name}.`));
+    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Build tab) and assign scribes to write books that train your dwarves.' : `The Library is a luxury of a settled hold: it can be built once you reach ${D.layer(D.ROOM.library.unlock).name}.`));
     const b = meta.books;
     const total = b.reduce((a, x) => a + x, 0);
     return h('div', { class: 'dv-card' }, h('b', {}, `Library · ${f(Math.min(total, D.shelves(meta)))} of ${D.shelves(meta)} shelves`),
@@ -1505,7 +1711,7 @@ export function mount(view, params, ui) {
   function museumPart() {
     const shown = D.displayed(meta), vault = meta.artifacts.slice(D.museumSlots(meta));
     const out = [h('div', { class: 'dv-card' }, h('b', {}, `Museum · ${shown.length} of ${D.museumSlots(meta)} plinths`),
-      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Hold tab) to display legendary artifacts.' : `The Museum is a luxury of a great hold: it can be built once you reach ${D.layer(D.ROOM.museum.unlock).name}.`),
+      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Build tab) to display legendary artifacts.' : `The Museum is a luxury of a great hold: it can be built once you reach ${D.layer(D.ROOM.museum.unlock).name}.`),
       !meta.artifacts.length ? h('small', {}, 'No legendary artifacts yet. A master artisan (level 5+) at the Craft Hall may one day forge one.') : null)];
     const art = (a, on) => h('div', { class: 'dv-item' + (on ? '' : ' locked') }, h('div', { class: 'lbl' }, h('b', {}, `${a.name} · ${a.item}`), h('small', {}, `By ${a.maker}. ${D.ART_TEXT[a.stat](a.v)}${on ? '' : ' when displayed'}.`)));
     shown.forEach((a) => out.push(art(a, true)));
@@ -1528,19 +1734,41 @@ export function mount(view, params, ui) {
   // ----- sheets -----
   function showShaft(i) {
     const L = D.layer(i), r = D.rates(meta);
-    sheet(L.name, h('div', {},
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Shaft level ${meta.shafts[i]}: ${f(r.oreH[i])} ore an hour for the smelter and the masons. Gold always counts your miners at their best, wherever they dig. ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled by miners; every level adds room for 3 more and digs a little faster.`),
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Raiders here: ${L.foes.join(', ')}.`)));
+    const cost = D.shaftCost(i, meta.shafts[i]);
+    const close = sheet(L.name, h('div', {},
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
+      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Miners'), h('b', {}, `${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])}`))),
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, 'Every level adds room for 3 more miners and digs a little faster. Gold always counts your miners at their best, wherever they dig.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold`),
+        h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
+  }
+  // what a room would do one level up (worked out on the hold as if it were built)
+  function nextEffect(id) {
+    if (D.ROOM[id].grand) return null;
+    const L = meta.rooms[id];
+    try { meta.rooms[id] = L + 1; return roomEffect(id, D.rates(meta)); } catch (e) { return null; } finally { meta.rooms[id] = L; }
   }
   function showRoom(id) {
     const room = D.ROOM[id], r = D.rates(meta);
     const c = D.canUpgradeRoom(meta, id);
     const unlocked = D.roomUnlocked(meta, id);
+    const B = D.buildOf(meta, id), bp = B ? D.buildProgress(B) : null;
+    const nx = unlocked && !c.max && !B && meta.rooms[id] > 0 ? nextEffect(id) : null;
+    const nb = unlocked && !c.max && !B ? D.nextBuildNote(meta, id) : null;
+    const link = ROOM_PAGE[id], linkName = link && PAGES[link[0]].secs.find(([sid]) => sid === link[1])[1];
+    selRoom = id;
     const close = sheet(room.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, room.desc + '.'),
-      h('div', { class: 'big-result' }, unlocked ? roomEffect(id, r) : c.why, h('b', {}, room.grand ? `Stage ${meta.rooms[id]} of ${D.grandMax(id)}` : `Lv ${meta.rooms[id]}`)),
-      unlocked ? h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { if (D.upgradeRoom(meta, id)) { haptic(10); save(); refresh(); close(); showRoom(id); } } },
-        c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`)) : null));
+      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, room.grand ? 'Stage' : 'Level'), h('b', {}, room.grand ? `${meta.rooms[id]} of ${D.grandMax(id)}` : `${meta.rooms[id]}`)),
+        h('div', { class: 'wide' }, h('small', {}, 'Now'), h('span', {}, unlocked ? roomEffect(id, r) : c.why))),
+      nx ? h('div', { class: 'dv-next' }, h('small', {}, 'Next level'), h('span', {}, nx)) : null,
+      B ? h('div', { class: 'dv-next timed' }, h('small', {}, '⏱ Under construction'), h('span', {}, B.start == null ? 'Waiting for a free crew' : `${STAGE_NAME[bp.stage]} · ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`)) : null,
+      nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null,
+      h('div', { class: 'row' },
+        unlocked && !B ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = D.upgradeRoom(meta, id); if (done) { haptic(10); save(); refresh(); close(); if (done === 'building') toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
+          c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : meta.rooms[id] ? 'Upgrade' : 'Build'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
+        link && unlocked ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null)),
+      { onClose: () => { if (selRoom === id) selRoom = null; } });
   }
   function showAway() {
     const p = meta.pending;
@@ -1656,8 +1884,7 @@ export function mount(view, params, ui) {
   function refresh() {
     if ((meta.banishNews || []).length && !document.querySelector('.sheet')) showBanish();
     renderRes(); renderHorn(); renderBody();
-    collectBtn.hidden = !meta.pending;
-    spacer.style.height = Math.max(0, totalH() - VH) + 'px';
+    spacer.style.height = Math.max(0, totalH() + SCENE_PAD - VH) + 'px';
   }
   let lastTick = performance.now(), saveT = 0, bodyT = 0;
   const iv = setInterval(() => {
@@ -1708,7 +1935,7 @@ export function mount(view, params, ui) {
     meta.welcomed = true; save();
     sheet('Welcome to Deepdelve', h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
-      h('p', { class: 'hint' }, `${meta.founder.name} has struck the first copper vein beneath Greyhorn. The guide at the top of the panel will show you what to build first. The hold keeps working while you’re away.`),
+      h('p', { class: 'hint' }, `${meta.founder.name} has struck the first copper vein beneath Greyhorn. The guide at the bottom of the screen will show you what to build first. The hold keeps working while you’re away.`),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'By pick and hammer!'))));
   } else {
     if (!meta.welcomed) { meta.welcomed = true; save(); }
@@ -1720,5 +1947,7 @@ export function mount(view, params, ui) {
     destroyed = true; save();
     cancelAnimationFrame(raf); clearInterval(iv); ro.disconnect();
     document.removeEventListener('visibilitychange', onVis);
+    window.removeEventListener('popstate', onPop);
+    document.body.classList.remove('dv-fs');
   };
 }
