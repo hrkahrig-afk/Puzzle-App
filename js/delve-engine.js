@@ -493,6 +493,7 @@ export function tick(meta, dt, rand = Math.random) {
   migrantTick(meta, r, dt, rand);
   r.peril = perilTick(meta, r, dt, rand);
   r.built = tickBuilds(meta);
+  r.trinkets = trinketTick(meta, rand);
   r.tales = talesTick(meta, rand);
   return r;
 }
@@ -534,6 +535,8 @@ export function away(meta, seconds, rand = Math.random) {
   p.migrants += migrantTick(meta, r, seconds, rand);
   if (!p.built) p.built = [];
   p.built.push(...tickBuilds(meta));
+  if (!p.trinkets) p.trinkets = [];
+  p.trinkets.push(...trinketTick(meta, rand));
   { const tt = talesTick(meta, rand); if (!p.tales) p.tales = { events: 0, auto: [], returned: [], ravens: [] }; p.tales.events += tt.events.length; p.tales.auto.push(...tt.auto); p.tales.returned.push(...tt.returned); p.tales.ravens.push(...tt.ravens); }
   if (!p.peril) p.peril = [];
   p.peril.push(...perilTick(meta, r, seconds, rand));
@@ -1542,8 +1545,12 @@ function kill(meta, d, cause, wound = null, rand = Math.random) {
   meta.fallen = meta.fallen || [];
   meta.fallen.push(rec);
   addLedger(meta, `${d.name} has fallen (${cause}). ${renownTitle(rec.renown)}. The Deep demands its due.`);
+  // what they carried went with them on the road; otherwise it passes to their heir, or to the clan's chest
+  if (d.trinket) rec.trinket = { ...d.trinket };
+  if (/^lost on the road/.test(cause)) d.trinket = null;
   // someone steps up in their place
   const n = succeed(meta, d, rand);
+  if (!n && d.trinket) { chestOf(meta).push({ ...d.trinket, from: d.name }); d.trinket = null; }
   if (n) {
     rec.heir = { id: n.id, name: n.name, rel: n.lineage.rel };
     for (const c of ledCos) c.master = n.id;
@@ -1630,6 +1637,7 @@ function succeed(meta, d, rand) {
   n.span = lifeSpan(rand, n.trait);
   n.xp = Math.max(xpFor(libraryStartLevel(meta)), share * d.xp);
   n.armor = d.armor || 0;
+  if (d.trinket) { n.trinket = d.trinket; d.trinket = null; }
   n.lineage = { of: d.name, ofId: d.id, rel: hr.rel, gen: hr.kin ? ((d.lineage && d.lineage.gen) || 1) + 1 : 1 };
   const co = meta.companies && meta.companies[hr.co || d.role];
   if (co && co.workers > 0) co.workers--;
@@ -1964,14 +1972,17 @@ export function markEased(meta, d, mk) {
 const NO_MARKS = { work: 0, workRisk: 0, brawl: 0, heal: 0, death: 0, repel: 0, xp: 0, fever: 0 };
 // one hero's small bonuses and burdens from their marks (kept within narrow bounds)
 export function markEffects(meta, d) {
-  if (!d || !d.marks || !d.marks.length) return NO_MARKS;
-  const e = { work: 0, workRisk: 0, brawl: 0, heal: 0, death: 0, repel: 0, xp: 0, fever: 0 };
-  for (const mk of d.marks) {
+  const tf = trinketFx(d);
+  if ((!d || !d.marks || !d.marks.length) && !tf) return NO_MARKS;
+  const e = { work: 0, workRisk: 0, brawl: 0, heal: 0, death: 0, repel: 0, xp: 0, fever: 0, exped: 0, road: 0 };
+  for (const mk of d.marks || []) {
     const M = W.MARK[mk.id];
     if (!M || (!M.good && markEased(meta, d, mk))) continue;
     for (const k of Object.keys(e)) if (M.eff[k]) e[k] += M.eff[k];
   }
   e.work = Math.max(-0.08, Math.min(0.05, e.work));
+  // what they carry
+  if (tf) for (const k of Object.keys(tf)) e[k] += tf[k];
   return e;
 }
 // the whole hold's share: scars that rally the guards, tales told in the tavern, nightmares in the halls
@@ -2604,7 +2615,9 @@ export function heroStrength(meta, d, K) {
   if (K.roles.includes(d.role)) s *= 1.35;
   if (K.traits.includes(d.trait)) s *= 1.25;
   s *= 1 + 0.05 * (d.armor || 0) * (K.fight || 0);
-  s *= 1 + Math.max(-0.1, markEffects(meta, d).work);
+  const fx = markEffects(meta, d);
+  s *= 1 + Math.max(-0.1, fx.work);
+  s *= 1 + (fx.exped || 0);
   return s;
 }
 // the odds of a party: success, someone hurt, someone killed
@@ -2616,7 +2629,7 @@ export function expedOdds(meta, lead, ids, sup = 1) {
   const win = ds.length ? Math.max(0.03, Math.min(0.97, (P * P) / (P * P + Dn * Dn))) : 0;
   const pr = { win, part: (1 - win) * 0.6, fail: (1 - win) * 0.4 };
   let noHurt = 1, noDeath = 1;
-  const hurtP = ds.map((d) => { const p = (pr.win * 0.1 + pr.part * 0.3 + pr.fail * 0.55) * TI.hurt * S.hurt * injuryResist(meta, d) * (d.shelter ? 1 / 0.35 : 1); return Math.min(0.95, p); });
+  const hurtP = ds.map((d) => { const p = (pr.win * 0.1 + pr.part * 0.3 + pr.fail * 0.55) * TI.hurt * S.hurt * injuryResist(meta, d) * (d.shelter ? 1 / 0.35 : 1) * (1 + (markEffects(meta, d).road || 0)); return Math.min(0.95, p); });
   ds.forEach((d, k) => { noHurt *= 1 - hurtP[k]; noDeath *= 1 - hurtP[k] * Math.min(0.7, 0.25 * TI.hurt) * deathChance(meta, d); });
   const lostF = LOST_F[lead.tier] * S.hurt, lost = ds.length ? pr.fail * lostF : 0;
   return { win, part: pr.part, fail: pr.fail, lost, lostF, hurt: 1 - noHurt, death: 1 - noDeath * (1 - lost), hurtP, P, D: Dn };
@@ -2873,6 +2886,7 @@ export function notifyPlan(meta, on = () => true) {
     const R = ROOM[b.room]; if (!R) continue;
     add('build', end, `🏗 ${R.name} finished`, b.kind === 'new' ? `The builders have finished the ${R.name}.` : `The builders have raised the ${R.name} to level ${b.from + 1}.`);
   }
+  for (const j of meta.commissions || []) { const d = meta.dwarves.find((x) => x.id === j.hero); if (TRINKET[j.kind]) add('build', j.end, `💍 ${TRINKET[j.kind].name} finished`, `The artisans have finished it${d ? ` for ${d.name}` : ''}. Come and see how fine it is.`); }
   // the dig
   if (meta.dig) add('dig', meta.dig.endAt, '⛏ The miners broke through', `They have reached ${layer(meta.dig.layer).name}. Come and see what they found.`);
   // parties on the road
@@ -2901,4 +2915,87 @@ export function notifyPlan(meta, on = () => true) {
   for (const d of meta.dwarves) if (d.hurt && d.hurt.grave && d.hurt.until > t) add('heal', d.hurt.until, `🩹 ${d.name} is back on their feet`, 'Their grave wound has healed.');
   if (meta.horn) add('horn', meta.horn.readyAt, '📯 The war horn is ready', 'Sound it for a double shift.');
   return out.sort((a, b) => a.at - b.at);
+}
+
+// =====================================================================
+// Trinkets: small gear made in the Craft Hall for one hero
+// =====================================================================
+// fx: effect at Common quality; better quality scales it up
+export const TRINKETS = [
+  { id: 'whetstone', name: 'Whetstone', icon: '🪨', fx: { work: 0.04 }, text: (v) => `+${pc(v.work)} at work` },
+  { id: 'lens', name: 'Scholar’s Lens', icon: '🔍', fx: { xp: 0.12 }, text: (v) => `+${pc(v.xp)} experience` },
+  { id: 'lantern', name: 'Deep Lantern', icon: '🏮', fx: { workRisk: -0.15, road: -0.08 }, text: (v) => `${pc(-v.workRisk)} fewer wounds at work, ${pc(-v.road)} fewer on the road` },
+  { id: 'amulet', name: 'Mending Amulet', icon: '📿', fx: { heal: -0.12 }, text: (v) => `wounds mend in ${pc(-v.heal)} less time` },
+  { id: 'torc', name: 'Oath Torc', icon: '⭕', fx: { death: -0.1 }, text: (v) => `${pc(-v.death)} less likely to die of a grave wound` },
+  { id: 'compass', name: 'Wayfinder’s Compass', icon: '🧭', fx: { exped: 0.07 }, text: (v) => `+${pc(v.exped)} strength on expeditions` },
+  { id: 'ward', name: 'Ward-stone', icon: '🔷', fx: { repel: 0.03 }, text: (v) => `+${Math.round(v.repel * 100)} points to drive off horrors` },
+  { id: 'charm', name: 'Hearth Charm', icon: '🍀', fx: { fever: -0.15, brawl: -0.1 }, text: (v) => `${pc(-v.fever)} chance to shrug off fever, ducks ${pc(-v.brawl)} of brawls` },
+];
+const pc = (v) => `${Math.round(v * 100)}%`;
+export const TRINKET = Object.fromEntries(TRINKETS.map((x) => [x.id, x]));
+export const TQ = [1, 1.4, 1.8, 2.3, 3]; // by quality: Common .. Masterwork
+export function trinketVals(t) { const T0 = TRINKET[t.id]; if (!T0) return null; const v = {}; for (const [k, x] of Object.entries(T0.fx)) v[k] = Math.round(x * TQ[t.q || 0] * 1000) / 1000; return v; }
+export function trinketFx(d) { return d && d.trinket ? trinketVals(d.trinket) : null; }
+export const trinketName = (t) => `${QUALITY[t.q || 0] === 'Common' ? '' : QUALITY[t.q || 0] + ' '}${TRINKET[t.id] ? TRINKET[t.id].name : t.id}`;
+export const trinketText = (t) => { const v = trinketVals(t); return v ? TRINKET[t.id].text(v) : ''; };
+export const chestOf = (meta) => meta.chest || (meta.chest = []);
+export const commissionSlots = (meta) => (meta.rooms.workshop ? 1 + Math.floor(meta.rooms.workshop / 10) : 0);
+export const commissionSecs = (meta) => Math.round(6 * 3600 / (1 + 0.05 * (meta.rooms.workshop || 0)));
+export function trinketCost(meta) {
+  const gh = goldH(meta, rates(meta));
+  const m = Math.max(0, Math.min(NAMED_LAYERS - 1, meta.depth - 2));
+  return { gold: Math.round(2 * gh), bars: { m, n: Math.max(5, Math.round((1 * gh) / (layerValue(m) * CRAFT_MULT))) }, gems: 1 + meta.depth };
+}
+export function canCommission(meta, d) {
+  if (!meta.rooms.workshop) return { ok: false, why: 'Needs the Craft Hall' };
+  const cs = meta.commissions || [];
+  if (cs.some((c) => c.hero === d.id)) return { ok: false, why: 'Already being made' };
+  if (cs.length >= commissionSlots(meta)) return { ok: false, why: 'The artisans are busy' };
+  const c = trinketCost(meta);
+  if (meta.gold < c.gold || meta.gems < c.gems || meta.bars[c.bars.m] < c.bars.n) return { ok: false, why: `Needs ${fmtShort(c.gold)} gold, ${fmtShort(c.bars.n)} ${layer(c.bars.m).metal.toLowerCase()} and ${c.gems} gems` };
+  return { ok: true };
+}
+export function commissionTrinket(meta, heroId, kind) {
+  const d = meta.dwarves.find((x) => x.id === heroId);
+  if (!d || !TRINKET[kind] || !canCommission(meta, d).ok) return null;
+  const c = trinketCost(meta);
+  meta.gold -= c.gold; meta.gems -= c.gems; meta.bars[c.bars.m] -= c.bars.n;
+  meta.commissions = meta.commissions || [];
+  const t = now(), job = { kind, hero: d.id, start: t, end: t + commissionSecs(meta) * 1000 };
+  meta.commissions.push(job);
+  addLedger(meta, `The artisans begin a ${TRINKET[kind].name.toLowerCase()} for ${d.name}.`);
+  return job;
+}
+// finished work: quality is decided at the bench
+function trinketTick(meta, rand = Math.random) {
+  const done = [];
+  if (!meta.commissions || !meta.commissions.length) return done;
+  const t = now();
+  for (const job of meta.commissions.filter((j) => j.end <= t)) {
+    meta.commissions = meta.commissions.filter((j) => j !== job);
+    const odds = qualityOdds(meta);
+    let x = rand(), q = 0; for (; q < odds.length - 1; q++) { x -= odds[q]; if (x < 0) break; }
+    const tr = { id: job.kind, q };
+    const d = meta.dwarves.find((x0) => x0.id === job.hero);
+    const old = d && d.trinket;
+    if (d) { if (old) chestOf(meta).push({ ...old }); d.trinket = tr; } else chestOf(meta).push(tr);
+    addLedger(meta, `The artisans finished a ${trinketName(tr).toLowerCase()}${d ? ` for ${d.name}` : ', and it waits in the chest'}: ${trinketText(tr)}.`);
+    done.push({ name: d ? d.name : null, trinket: tr, old });
+  }
+  return done;
+}
+// hand a trinket from the chest to a hero (what they wore goes back in the chest)
+export function giveTrinket(meta, heroId, k) {
+  const d = meta.dwarves.find((x) => x.id === heroId), ch = chestOf(meta), tr = ch[k];
+  if (!d || !tr || d.away) return false;
+  ch.splice(k, 1);
+  if (d.trinket) ch.push({ ...d.trinket });
+  d.trinket = { id: tr.id, q: tr.q };
+  return true;
+}
+export function takeOffTrinket(meta, heroId) {
+  const d = meta.dwarves.find((x) => x.id === heroId);
+  if (!d || !d.trinket || d.away) return false;
+  chestOf(meta).push({ ...d.trinket }); d.trinket = null;
+  return true;
 }

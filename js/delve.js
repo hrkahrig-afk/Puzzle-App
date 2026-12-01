@@ -1364,7 +1364,7 @@ export function mount(view, params, ui) {
       const nm = (d.marks || []).length;
       const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (d.away ? ' · 🧭 away on an expedition' : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
-        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
+        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null, d.trinket ? h('span', { class: 'dv-lv', title: D.trinketName(d.trinket) }, D.TRINKET[d.trinket.id].icon) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
     }
     out.push(h('p', { class: 'hint' }, 'Tap a hero for their deeds, armor and shelter. Heroes gain experience all the time, even while you’re away; each level makes them 4% better at their work and better masters for their companies.'));
@@ -1531,6 +1531,7 @@ export function mount(view, params, ui) {
         e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
         e.heir ? h('small', {}, `🌱 Succeeded by ${e.heir.name}${e.heir.rel === 'company' ? ', who stepped up from the company' : e.heir.rel === 'apprentice' ? ', their apprentice' : `, their ${e.heir.rel}`}`) : null,
         e.lineage ? h('small', { class: 'dv-dim' }, lineageText(e.lineage)) : null,
+        rec.trinket && D.TRINKET[rec.trinket.id] ? h('small', { class: 'dv-dim' }, `Carried a ${D.trinketName(rec.trinket).toLowerCase()}`) : null,
         e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
@@ -1558,7 +1559,67 @@ export function mount(view, params, ui) {
         h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time (it can never drop below ${Math.round(D.DEATH_BASE * 0.2 * 100)}%).`),
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
+      trinketCard(d, () => { close(); showHero(d); }, () => close()),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
+  }
+  // ----- trinkets -----
+  const trinketCostText = () => { const c = D.trinketCost(meta); return `${f(c.gold)} gold + ${f(c.bars.n)} ${D.layer(c.bars.m).metal.toLowerCase()} + ${c.gems} gems`; };
+  function trinketCard(d, reopen, closeSheet) {
+    const job = (meta.commissions || []).find((j) => j.hero === d.id);
+    const ch = D.chestOf(meta);
+    const out = [];
+    if (d.trinket) out.push(h('b', {}, `${D.TRINKET[d.trinket.id].icon} ${D.trinketName(d.trinket)}`), h('small', {}, `${D.trinketText(d.trinket)}.`));
+    else out.push(h('b', {}, '💍 No trinket'), h('small', {}, 'The Craft Hall can make a trinket for a hero: a small charm or tool they carry everywhere, even on expeditions. An heir inherits it.'));
+    if (job) out.push(h('small', { class: 'dv-dim' }, `The artisans are making a ${D.TRINKET[job.kind].name.toLowerCase()} for ${d.name}: ready in ${D.fmtDur(Math.max(0, (job.end - D.now()) / 1000))}.${d.trinket ? ' The old one goes to the chest.' : ''}`));
+    const btns = [];
+    if (!job && meta.rooms.workshop) { const can = D.canCommission(meta, d); btns.push(h('button', { class: 'btn btn-soft', onclick: () => { closeSheet(); showCommission(d); } }, d.trinket ? 'Commission another' : 'Commission one')); if (!can.ok && can.why === 'The artisans are busy') out.push(h('small', { class: 'dv-dim' }, 'The artisans are busy with another trinket.')); }
+    if (ch.length && !d.away) btns.push(h('button', { class: 'btn btn-soft', onclick: () => { closeSheet(); showChest(d); } }, `From the chest (${ch.length})`));
+    if (d.trinket && !d.away) btns.push(h('button', { class: 'btn btn-soft', onclick: () => { if (D.takeOffTrinket(meta, d.id)) { save(); refresh(); reopen(); } } }, 'Put in the chest'));
+    if (!meta.rooms.workshop && !d.trinket) out.push(h('small', { class: 'dv-dim' }, 'Build the Craft Hall to make trinkets.'));
+    return h('div', { class: 'dv-card' }, ...out, btns.length ? h('div', { class: 'row dv-wrap' }, ...btns) : null);
+  }
+  function showCommission(d) {
+    let kind = null;
+    const box = h('div', {});
+    let close = null;
+    const odds = D.qualityOdds(meta);
+    const draw = () => {
+      const can = D.canCommission(meta, d);
+      box.replaceChildren(
+        h('p', { class: 'hint', style: { textAlign: 'left' } }, `Made for ${d.name} in about ${D.fmtDur(D.commissionSecs(meta))}. How fine it turns out depends on your artisans: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}.`),
+        ...D.TRINKETS.map((T) => h('button', { class: 'dv-pick' + (kind === T.id ? ' on' : ''), onclick: () => { kind = T.id; draw(); } },
+          h('span', { class: 'dv-ticon' }, T.icon),
+          h('div', { class: 'lbl' }, h('b', {}, T.name), h('small', {}, `${D.trinketText({ id: T.id, q: 0 })}`), h('small', { class: 'dv-dim' }, `Masterwork: ${D.trinketText({ id: T.id, q: 4 })}`)),
+          h('span', { class: 'dv-check' }, kind === T.id ? '✓' : ''))),
+        h('small', { class: 'dv-dim' }, `Costs ${trinketCostText()}.${d.trinket ? ` ${d.name}’s ${D.trinketName(d.trinket).toLowerCase()} goes to the chest when the new one is done.` : ''}`),
+        h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !can.ok || !kind, onclick: () => {
+          if (D.commissionTrinket(meta, d.id, kind)) { haptic(20); save(); refresh(); close(); toast(`The artisans begin a ${D.TRINKET[kind].name.toLowerCase()} for ${d.name}.`, 2600); }
+        } }, !can.ok ? can.why : kind ? 'Commission it' : 'Choose one')));
+    };
+    draw();
+    close = sheet(`A trinket for ${d.name}`, box);
+  }
+  function showChest(d) {
+    let close = null;
+    const ch = D.chestOf(meta);
+    close = sheet(`The chest`, h('div', {},
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Give ${d.name} one of these.${d.trinket ? ` What ${d.gender === 'f' ? 'she' : 'he'} carries now goes back in the chest.` : ''}`),
+      ...ch.map((t, k) => h('button', { class: 'dv-pick', onclick: () => { if (D.giveTrinket(meta, d.id, k)) { haptic(15); save(); refresh(); close(); toast(`${d.name} now carries the ${D.trinketName(t).toLowerCase()}.`, 2400); } } },
+        h('span', { class: 'dv-ticon' }, D.TRINKET[t.id].icon), h('div', { class: 'lbl' }, h('b', {}, D.trinketName(t)), h('small', {}, D.trinketText(t)), t.from ? h('small', { class: 'dv-dim' }, `Once carried by ${t.from}`) : null)))));
+  }
+  function trinketSection() {
+    const out = [h('div', { class: 'dv-head' }, h('span', {}, 'Trinkets'))];
+    const jobs = meta.commissions || [];
+    out.push(h('p', { class: 'hint', style: { textAlign: 'left' } }, `Commission a trinket from a hero’s sheet (Clan › Heroes). The artisans work on ${D.commissionSlots(meta)} at a time, each about ${D.fmtDur(D.commissionSecs(meta))}, for ${trinketCostText()}.`));
+    for (const j of jobs) { const d = meta.dwarves.find((x) => x.id === j.hero); out.push(h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, `${D.TRINKET[j.kind].icon} ${D.TRINKET[j.kind].name}`), h('small', {}, `For ${d ? d.name : 'the chest'} · ready in ${D.fmtDur(Math.max(0, (j.end - D.now()) / 1000))}`)))); }
+    const ch = D.chestOf(meta);
+    if (ch.length) {
+      out.push(h('small', { class: 'dv-dim' }, 'In the chest (give them out from a hero’s sheet):'));
+      for (const t of ch) out.push(h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, `${D.TRINKET[t.id].icon} ${D.trinketName(t)}`), h('small', {}, `${D.trinketText(t)}${t.from ? ` · once ${t.from}’s` : ''}`))));
+    }
+    const worn = meta.dwarves.filter((d) => d.trinket);
+    if (worn.length) out.push(h('small', { class: 'dv-dim' }, `Carried: ${worn.map((d) => `${d.name} (${D.trinketName(d.trinket).toLowerCase()})`).join(' · ')}`));
+    return out;
   }
   // where a hero came from, and who would step up after them
   function lineageText(lg) {
@@ -1717,6 +1778,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-item', style: { '--m': D.LAYERS[g.metal].color } }, h('div', { class: 'lbl' }, h('b', {}, g.name), h('small', {}, `${f(s0.n)} in store${s0.mw ? ` (${f(s0.mw)} masterwork)` : ''} · worth ${f(s0.value)} · ${g.kind}`))));
     }
     out.push(h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Sell masterworks to caravans', h('small', {}, 'Off keeps them in the stockpile (they still count toward your treasures).')), toggleEl(meta.sellMasterworks, (v) => { meta.sellMasterworks = v; save(); })));
+    out.push(...trinketSection());
     return h('div', {}, ...out);
   }
   function farmsTab() {
@@ -1933,7 +1995,7 @@ export function mount(view, params, ui) {
         ...meta.dwarves.map((d) => {
           const ok = D.atHome(d), on = sel.includes(d.id);
           return h('button', { class: 'dv-pick' + (on ? ' on' : '') + (ok ? '' : ' out'), disabled: !ok, onclick: () => { if (on) sel = sel.filter((x) => x !== d.id); else if (sel.length < lead.size) sel.push(d.id); else { sel = sel.slice(1); sel.push(d.id); } draw(); } },
-            portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, ok ? `Lv ${D.dwarfLevel(d)} ${roleN(d.role)} · ${D.TRAITS[d.trait] ? D.TRAITS[d.trait].name : ''}${d.armor ? ` · ${D.ARMOR_NAMES[d.armor].toLowerCase()}` : ''}${suits(d) ? ' · suited' : ''}` : D.isHurt(d) ? 'Wounded' : 'Away on the road')),
+            portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, ok ? `Lv ${D.dwarfLevel(d)} ${roleN(d.role)} · ${D.TRAITS[d.trait] ? D.TRAITS[d.trait].name : ''}${d.armor ? ` · ${D.ARMOR_NAMES[d.armor].toLowerCase()}` : ''}${d.trinket ? ` · ${D.TRINKET[d.trinket.id].icon}` : ''}${suits(d) ? ' · suited' : ''}` : D.isHurt(d) ? 'Wounded' : 'Away on the road')),
             h('span', { class: 'dv-check' }, on ? '✓' : ''));
         }),
         h('div', { class: 'dv-head' }, h('span', {}, 'Supplies')),
@@ -2025,6 +2087,7 @@ export function mount(view, params, ui) {
       for (const rp of p.tales.returned || []) list.push(line(rp.result === 'lost' ? `${rp.names.join(', ')}: lost on the road` : `${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, RESULT_WORD[rp.result] || 'a hard road'));
       for (const rv of p.tales.ravens || []) list.push(line(rv.ok ? `🐦 ${rv.name}: your raven found them, they are coming home` : `🐦 ${rv.name}: your raven did not come back`, ''));
     }
+    for (const e of p.trinkets || []) list.push(line(`💍 ${D.trinketName(e.trinket)}${e.name ? ` for ${e.name}` : ''}`, 'finished'));
     for (const s0 of meta.stepped || []) list.push(line(`🌱 ${s0.name} stepped up for ${s0.of}`, `level ${s0.level}`));
     for (const e of (p.peril || []).filter((x) => x.heir)) list.push(line(`🌱 ${e.kin}, ${e.name}’s ${e.rel}, came of age`, ''));
     { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
@@ -2120,6 +2183,7 @@ export function mount(view, params, ui) {
     const tr = D.tick(meta, dt);
     for (const e of (tr.peril || [])) toast(perilText(e), 3400);
     for (const e of (tr.built || [])) { toast(buildText(e), 3200); haptic(30); fit(); }
+    for (const e of (tr.trinkets || [])) { toast(`💍 ${e.name ? `${e.name}’s` : 'A'} ${D.trinketName(e.trinket).toLowerCase()} is finished: ${D.trinketText(e.trinket)}.`, 3600); haptic(20); }
     if (tr.tales) {
       for (const ev of tr.tales.events) { const v = D.eventView(meta, ev); if (v) { toast(`📜 ${v.title}`, 3000); haptic(15); } }
       for (const a of tr.tales.auto) toast(`📜 ${a.title}: decided without you.`, 3000);

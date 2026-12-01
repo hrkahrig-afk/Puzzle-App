@@ -120,6 +120,12 @@ function buyLoop(horizonH) {
   for (const p of D.prisoners(meta)) if (p.asked && D.buffSum(meta, 'cheer') < 0.12) D.execute(meta, p.id);
   // armor for the most seasoned heroes, when cheap next to income
   if (!process.env.NOBONUS) for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp).slice(0, 8)) { const c = D.armorCost(meta, d); if (c && c.gold < meta.gold * 0.1 && meta.bars[c.metal] > c.bars * 3) D.buyArmor(meta, d.id); }
+  // trinkets for the best heroes without one, when cheap next to the treasury
+  if (!process.env.NOBONUS && !process.env.NOTRINKETS && meta.rooms.workshop) {
+    const d = meta.dwarves.filter((x) => !x.trinket && !x.away).sort((a, b) => b.xp - a.xp)[0];
+    const c = D.trinketCost(meta);
+    if (d && c.gold < meta.gold * 0.15 && meta.bars[c.bars.m] > c.bars.n * 4 && meta.gems > c.gems * 3 && D.canCommission(meta, d).ok) D.commissionTrinket(meta, d.id, d.role === 'guard' ? 'torc' : TL.sent > 3 ? 'compass' : 'whetstone');
+  }
   if (!meta.rune && meta.depth >= 3 && meta.rooms.runehall) {
     const ids = D.RUNES.map((x) => x.id).filter((id) => { const c = D.runeCost(meta, id); return c && c.gems <= meta.gems && c.gold <= meta.gold * 0.3; }).sort((a, b) => D.runeLv(meta, a) - D.runeLv(meta, b));
     if (ids.length) D.startRune(meta, ids[0]);
@@ -177,6 +183,7 @@ const R = D.rates(meta);
 console.log("tales", JSON.stringify(TL), "events/day", (TL.answered / DAYS).toFixed(2), "avg worth h", (TL.worth / Math.max(1, TL.answered)).toFixed(2));
 console.log("sources", JSON.stringify(Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("sales", JSON.stringify(Object.fromEntries(Object.entries(meta.stats.sales || {}).map(([k, v]) => [k, D.fmtShort(v)]))));
+console.log("trinkets", meta.dwarves.filter((d) => d.trinket).length, "of", meta.dwarves.length, "chest", (meta.chest || []).length, (meta.dwarves.filter((d) => d.trinket).map((d) => d.trinket.q)).join(''));
 console.log("peril: fallen", (meta.fallen || []).length, "wounds", meta.dwarves.reduce((a, d) => a + ((d.deeds || {}).wounds || 0), 0) + (meta.fallen || []).reduce((a, f) => a + (f.deeds.wounds || 0) + 1, 0), "raids won/lost", meta.stats.raidsWon, meta.stats.raidsLost, "breakouts", meta.stats.breakouts || 0, "executions", meta.stats.executions || 0);
 if (process.env.DEATHS) { const by = {}; for (const f of (meta.fallen || [])) { const k = /old age/.test(f.cause) ? "old age" : /collapse/.test(f.cause) ? "collapse" : /fever/.test(f.cause) ? "fever" : /from the deep/.test(f.cause) ? "horror" : /raid|fighting/.test(f.cause) ? "raid" : /brawl/.test(f.cause) ? "brawl" : /prison/.test(f.cause) ? "prison" : "work"; by[k] = (by[k] || 0) + 1; } console.log("deaths by cause", JSON.stringify(by)); }
 for (const f of (meta.fallen || []).slice(0, 12)) { const e = D.epitaph(f); console.log(`  ✝ ${e.title}: ${e.summary} ${[...(e.company ? [e.company.text] : []), ...e.lines].join('; ')}`); }
