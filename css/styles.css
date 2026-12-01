@@ -926,3 +926,16 @@ body.dv-fs:has(.scrim) #toasts { top: calc(14px + env(safe-area-inset-top)); bot
 .dv-from small { font-weight: 800; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .dv-ticon { font-size: 22px; width: 32px; text-align: center; flex: none; }
 .dv-wrap { flex-wrap: wrap; }
+.dv-moment { display: flex; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--border); font-size: 13.5px; line-height: 1.35; }
+.dv-moment > i { font-style: normal; font-size: 18px; width: 24px; text-align: center; flex: none; }
+.dv-moment small { display: block; color: var(--muted); font-size: 11px; }
+.dv-chold { display: block; margin: 10px 2px 2px; font-weight: 800; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #b0472f; }
+.dv-deed { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border-radius: 12px; background: var(--bg); }
+.dv-deed .lbl { flex: 1; min-width: 0; }
+.dv-deed .lbl b { display: block; font-size: 14px; }
+.dv-deed .lbl small { display: block; color: var(--muted); font-size: 12px; }
+.dv-deed .dv-bar.thin { margin-top: 4px; }
+.dv-medals { display: flex; gap: 2px; font-size: 18px; flex: none; }
+.dv-medals i { font-style: normal; filter: grayscale(1); opacity: .28; }
+.dv-medals i.on { filter: none; opacity: 1; }
+.dv-htitle { display: block; font-style: italic; color: #b0472f; font-weight: 700; }

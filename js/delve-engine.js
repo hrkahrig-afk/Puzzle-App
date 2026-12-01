@@ -592,12 +592,13 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   const res = { foe, win, great, odds, size, layer: li, deep: li >= DEEP_FOES, strength: Math.round(strength), defense: Math.round(r.defense), at: now(), hurt: [], dead: [] };
   if (win) {
     const cc = captureChance(meta, odds);
-    if (cc > 0 && rand() < cc) { const k = capture(meta, foe, li, rand, great && rand() < 0.5 ? 2 : 1); if (k) res.captured = k; }
+    if (cc > 0 && rand() < cc) { const k = capture(meta, foe, li, rand, great && rand() < 0.5 ? 2 : 1); if (k) { res.captured = k; life(meta, 'captives', k); } }
     const loot = r.gold * 600 * (0.5 + rand()) * Math.sqrt(size);
     res.gold = Math.round(loot);
     res.gems = rand() < 0.35 ? 1 + Math.floor(rand() * 3) : 0;
     if (pending) { pending.gold += loot; pending.gems += res.gems; } else { meta.gold += loot; meta.gems += res.gems; meta.stats.goldEarned += loot; meta.stats.goldHold += loot; }
     meta.stats.raidsWon++;
+    life(meta, 'raids'); if (great) { life(meta, 'great'); if (!meta.life.great1) { meta.life.great1 = 1; moment(meta, '⚔️', `The first great host broke on the gate of ${holdName(meta)}: ${foe}.`); } }
     for (const d of meta.dwarves) if (d.role === 'guard' && !isHurt(d)) deed(d, great ? 'great' : 'raids');
   } else {
     const pool = pending ? pending.gold : meta.gold;
@@ -755,6 +756,7 @@ export function checkDig(meta, rand = Math.random) {
   meta.staffed = meta.staffed || []; meta.staffed[i] = meta.shafts[i];
   meta.stats.deepest = Math.max(meta.stats.deepest, meta.depth);
   addLedger(meta, `Broke through into ${layer(i).name}! ${layer(i).metal} veins glitter in the dark.`);
+  life(meta, 'layers'); moment(meta, '⛏', `Broke through into ${layer(i).name}.`);
   for (const d of meta.dwarves) if (d.role === 'miner' && !isHurt(d)) { deed(d, 'layers'); d.deeds.deepest = layer(i).name; }
   const relic = i < NAMED_LAYERS ? findRelic(meta, rand, i) : null;
   return { layer: i, relic };
@@ -838,6 +840,16 @@ export function foundHold(meta, mountain, founder = null) {
 }
 
 // ---------- Ledger and formatting ----------
+// lifetime counters, kept across holds (read by the Deeds of the Hold; they change nothing in the hold)
+// how a death reads in the chronicle
+export const fellText = (cause) => (/^old age/.test(cause) ? 'died of old age, full of years' : /^lost on the road/.test(cause) ? `was ${cause}` : `fell to ${cause}`);
+export function life(meta, k, n = 1) { meta.life = meta.life || {}; meta.life[k] = (meta.life[k] || 0) + n; }
+// the hold's great moments: a permanent history, unlike the ledger
+export function moment(meta, icon, text) {
+  meta.moments = meta.moments || [];
+  meta.moments.push({ t: now(), hold: meta.holdNo, icon, text });
+  if (meta.moments.length > 600) meta.moments = meta.moments.slice(-600);
+}
 export function addLedger(meta, text) {
   meta.ledger.push({ t: now(), text });
   if (meta.ledger.length > 80) meta.ledger.splice(0, meta.ledger.length - 80);
@@ -1007,6 +1019,7 @@ function makeArtifact(meta, g, rand) {
   meta.artifacts.push(a);
   if (maker) { deed(maker, 'arts'); maker.deeds.artNames = [...(maker.deeds.artNames || []), a.name]; }
   addLedger(meta, `LEGENDARY: ${a.maker} has forged ${a.name}, a ${a.item.toLowerCase()} of unmatched craft! (${ART_TEXT[stat](a.v)} on display)`);
+  life(meta, 'artifacts'); moment(meta, '✨', `${a.maker} forged ${a.name}, a legendary ${a.item.toLowerCase()}.`);
   return a;
 }
 export const museumSlots = (meta) => 2 * meta.rooms.museum;
@@ -1209,6 +1222,7 @@ export function interrogate(meta, pid, tier, rand = Math.random) {
     }
     const j = meta.dwarves.filter((d) => d.role === 'jailer').sort((a, b) => b.xp - a.xp)[0];
     if (j) deed(j, 'interro');
+    life(meta, 'interro');
     addLedger(meta, `The captive ${p.foe.toLowerCase().replace(/s$/, '')} talked: ${INTERRO_K[kind].name.toLowerCase()}.`);
   } else {
     res.died = rand() < 0.3;
@@ -1537,6 +1551,7 @@ function kill(meta, d, cause, wound = null, rand = Math.random) {
   rec.marks = (d.marks || []).map((m) => ({ id: m.id }));
   rec.tales = (d.tales || []).map((x) => x.text);
   if (d.lineage) rec.lineage = d.lineage;
+  if (d.title) { rec.title = d.title; rec.titles = (d.titles || []).slice(); }
   if (d.away) d.away = null;
   rec.holdName = d.founder ? holdName(meta, d.founder) : null;
   rec.hallName = holdName(meta);
@@ -1545,6 +1560,8 @@ function kill(meta, d, cause, wound = null, rand = Math.random) {
   meta.fallen = meta.fallen || [];
   meta.fallen.push(rec);
   addLedger(meta, `${d.name} has fallen (${cause}). ${renownTitle(rec.renown)}. The Deep demands its due.`);
+  life(meta, 'fallen');
+  { const here = meta.fallen.filter((f) => f.hold === meta.holdNo).length; if (here === 1 || rec.level >= 10 || rec.founder || rec.renown >= 70) moment(meta, '🕯', `${d.name}${d.title ? `, ${d.title},` : ''} ${fellText(cause)}${here === 1 ? `: the first of ${holdName(meta)} to fall` : ''}.`); }
   // what they carried went with them on the road; otherwise it passes to their heir, or to the clan's chest
   if (d.trinket) rec.trinket = { ...d.trinket };
   if (/^lost on the road/.test(cause)) d.trinket = null;
@@ -1554,6 +1571,7 @@ function kill(meta, d, cause, wound = null, rand = Math.random) {
   if (n) {
     rec.heir = { id: n.id, name: n.name, rel: n.lineage.rel };
     for (const c of ledCos) c.master = n.id;
+    life(meta, 'heirs'); moment(meta, '🌱', `${n.name} stepped up to take ${d.name}’s place.`);
     meta.stepped = (meta.stepped || []).concat([{ name: n.name, of: d.name, rel: n.lineage.rel, level: dwarfLevel(n) }]).slice(-6);
   }
   return rec;
@@ -1589,6 +1607,7 @@ export function kinTick(meta, chance, rand) {
   for (const d of meta.dwarves) {
     if (d.heir || servedDays(d) < 7 || !(rand() < chance(HEIR_RATE))) continue;
     d.heir = makeKin(meta, d, rand);
+    life(meta, 'kin');
     const co = meta.companies && meta.companies[d.role];
     addLedger(meta, `${d.heir.first}, ${d.name}’s ${d.heir.rel}, has come of age${co ? ` and works with the ${companyName(meta, d.role)}` : ''}. Should ${d.name} fall, ${d.heir.gender === 'f' ? 'she' : 'he'} will step up.`);
     ev.push({ heir: true, name: d.name, kin: d.heir.first, rel: d.heir.rel });
@@ -1879,6 +1898,7 @@ export function horror(meta, rand = Math.random) {
   const fresh = h.seen === 1;
   if (d && !h.namedBy) h.namedBy = d.name;
   addLedger(meta, fresh ? `Something stirs below… A thing came up from ${layer(h.layer).name}: ${h.form}. The clan names it ${h.name}.` : `Something stirs below… ${horrorTitle(h)} has returned${d ? `, hunting ${d.name}` : ''}.`);
+  if (fresh) moment(meta, '👁', `A thing came up from ${layer(h.layer).name}: ${h.form}. The clan named it ${h.name}.`);
   ev.push({ event: 'horror', id: h.id, name: h.name, form: h.form, fresh, target: d ? d.name : null });
   if (!d) return ev;
   d.deeds = d.deeds || {};
@@ -1889,10 +1909,12 @@ export function horror(meta, rand = Math.random) {
       h.banished = { by: d.name, at: now(), hold: meta.holdNo };
       deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
       addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
+      life(meta, 'banished'); moment(meta, '🔥', `${d.name} banished ${h.name} into the deep forever.`);
       meta.banishNews = [...(meta.banishNews || []), { hero: d.name, id: h.id, name: h.name, form: h.form, taken: h.taken.slice(), at: now() }];
       ev.push({ name: d.name, horror: h.name, banished: true });
     } else {
       addLedger(meta, `${d.name} stood against ${h.name} and drove it off. It will remember.`);
+      life(meta, 'repelled');
       ev.push({ name: d.name, horror: h.name, repelled: true });
     }
     return ev;
@@ -1918,6 +1940,7 @@ export function startHoldRecord(meta, from) {
   meta.holds = meta.holds || {};
   const f = meta.founder;
   meta.holds[meta.holdNo] = { no: meta.holdNo, name: holdName(meta), mountain: meta.mountain, founded: now(), founderName: f ? f.name : null, founderId: f ? f.dwarfId : null, from, start: holdCounters(meta), end: null };
+  moment(meta, '🏔', `${f ? f.name : 'The clan'} founded ${holdName(meta)} beneath ${MOUNTAIN[meta.mountain] ? MOUNTAIN[meta.mountain].name : 'the mountain'}${from ? `, sent out from ${from}` : ''}.`);
   meta.stats.peakPop = population(meta);
 }
 function endHoldRecord(meta) {
@@ -2432,6 +2455,7 @@ export function answerEvent(meta, uid, k, rand = Math.random, auto = false) {
   const chips = applyFx(meta, fx, { title: view.title, hero, ctx: ev.ctx, choice: vc.label, text }, rand, r);
   st.pending = st.pending.filter((e) => e !== ev);
   st.answered = (st.answered || 0) + 1;
+  life(meta, 'decided'); if (ev.chain) life(meta, 'chains');
   addLedger(meta, `${view.title}: ${auto ? 'no answer came from the hall. ' : ''}${text}`);
   return { title: view.title, choice: vc.label, text, chips, auto };
 }
@@ -2528,9 +2552,11 @@ function horrorRepelled(meta, d, h) {
     h.banished = { by: d.name, at: now(), hold: meta.holdNo };
     deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
     addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
+    life(meta, 'banished'); moment(meta, '🔥', `${d.name} banished ${h.name} into the deep forever.`);
     meta.banishNews = [...(meta.banishNews || []), { hero: d.name, id: h.id, name: h.name, form: h.form, taken: h.taken.slice(), at: now() }];
     return [{ good: true, hero: true, text: `${capF(h.name)} is banished forever` }];
   }
+  life(meta, 'repelled');
   return [{ good: true, hero: true, text: `${capF(h.name)} driven off (${h.repelled} of ${HORROR_BANISH})` }];
 }
 export const pendingEvents = (meta) => talesOf(meta).pending.filter((e) => eventRaw(e));
@@ -2685,6 +2711,7 @@ export function sendParty(meta, uid, ids, sup = 1, rand = Math.random) {
   ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, lostAt, log, name: leadView(meta, lead).name, raven: null, recalled: false });
   ex.leads = ex.leads.filter((l) => l !== lead);
   ex.sent = (ex.sent || 0) + 1;
+  life(meta, 'exped');
   addLedger(meta, `${names.join(', ')} set${names.length === 1 ? 's' : ''} out: ${leadView(meta, lead).name}.`);
   return ex.parties[ex.parties.length - 1];
 }
@@ -2727,6 +2754,8 @@ function ravenBack(meta, p, rand) {
     return { name: p.name, ok: false };
   }
   const wasLost = p.result === 'lost';
+  life(meta, 'recalled');
+  if (wasLost) { life(meta, 'saved'); if (p.end - T0 < 6 * 3600e3 || T0 > p.lostAt - 3 * 3600e3) life(meta, 'savedLate'); }
   p.recalled = true; p.was = p.result; p.result = 'recalled';
   p.log = p.log.filter((l) => l.at <= T0);
   p.log.push({ at: T0, kind: 'raven', open: 'A raven comes back with an answer:', text: fillText(pick1(T.DISPATCH.recall, rand), { ...c, a: p.names[0], b: p.names[1 % p.names.length] }) });
@@ -2757,6 +2786,7 @@ function partyLost(meta, p) {
   ex.reports = [rep].concat(ex.reports || []).slice(0, 6);
   ex.parties = ex.parties.filter((x) => x !== p);
   addLedger(meta, `${p.names.join(', ')} never came back from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}. The clan counts them among the fallen.`);
+  life(meta, 'lostParties'); moment(meta, '🕯', `${p.names.join(', ')} never came back from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}.`);
   return rep;
 }
 function finishParty(meta, p, rand) {
@@ -2787,6 +2817,8 @@ function finishParty(meta, p, rand) {
   if (mix.xp || true) for (const d of ds) { const L = dwarfLevel(d); d.xp += (p.result === 'win' ? 0.25 : 0.1) * (1 + (mix.xp || 0)) * (xpFor(L + 1) - xpFor(L)); }
   // deeds
   if (p.result === 'win') {
+    life(meta, 'triumphs');
+    if (p.tier >= 2) moment(meta, '🧭', `${p.names.join(', ')} came home in triumph from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}.`);
     const tale = fillText(K.tale, c);
     for (const d of ds) { d.tales = (d.tales || []).concat([{ t: now(), text: tale }]).slice(-6); deed(d, 'exped'); }
     chips.push({ good: true, hero: true, text: `${ds.map((d) => d.name).join(', ')}: “${tale}”` });
@@ -2980,6 +3012,7 @@ function trinketTick(meta, rand = Math.random) {
     const old = d && d.trinket;
     if (d) { if (old) chestOf(meta).push({ ...old }); d.trinket = tr; } else chestOf(meta).push(tr);
     addLedger(meta, `The artisans finished a ${trinketName(tr).toLowerCase()}${d ? ` for ${d.name}` : ', and it waits in the chest'}: ${trinketText(tr)}.`);
+    life(meta, 'trinkets'); if (q >= 4) { life(meta, 'mwTrinket'); moment(meta, '💍', `The artisans made a masterwork ${TRINKET[tr.id].name.toLowerCase()}${d ? ` for ${d.name}` : ''}.`); }
     done.push({ name: d ? d.name : null, trinket: tr, old });
   }
   return done;

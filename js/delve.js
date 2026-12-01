@@ -1,6 +1,7 @@
 // Deepdelve: a dwarf hold you check on once a day. UI, scene art and the live loop.
 import { h, icon, iconBtn, store, sheet, toast, haptic } from './core.js';
 import * as D from './delve-engine.js';
+import * as HN from './delve-honor.js';
 import { setPlan, onFlush, catOn, setCat, notifySettings, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
 
 const KEY = 'dv:meta';
@@ -877,7 +878,7 @@ export function mount(view, params, ui) {
     watch: { name: 'Watch', ic: '🛡', secs: [['raids', 'Raids'], ['jail', 'Jail'], ['infirmary', 'Infirmary'], ['tombs', 'Tombs']] },
     make: { name: 'Make', ic: '⚒', secs: [['farms', 'Farms'], ['craft', 'Workshop'], ['trade', 'Caravans']] },
     lore: { name: 'Lore', ic: '📜', secs: [['library', 'Library'], ['runes', 'Runes'], ['treasures', 'Treasures'], ['horrors', 'Horrors']] },
-    hold: { name: 'Hold', ic: '🏰', secs: [['overview', 'Overview'], ['chronicle', 'Chronicle'], ['settings', 'Settings']] },
+    hold: { name: 'Hold', ic: '🏰', secs: [['overview', 'Overview'], ['deeds', 'Deeds'], ['chronicle', 'Chronicle'], ['settings', 'Settings']] },
   };
   const BAR = ['build', 'mines', 'clan', 'watch', 'make', 'lore'];
   const ROOM_GROUPS = [['Work', ['smelter', 'forge', 'workshop', 'depot', 'farm']], ['Living', ['halls', 'storeroom', 'brewery', 'tavern']], ['Safety', ['guard', 'jail', 'infirmary', 'tomb']], ['Learning and guilds', ['guildhall', 'library', 'museum', 'runehall']]];
@@ -1029,7 +1030,7 @@ export function mount(view, params, ui) {
     }
     if (p === 'make') return sec === 'craft' ? craftTab() : sec === 'trade' ? tradeTab() : farmsTab();
     if (p === 'lore') return sec === 'runes' ? runesTab() : sec === 'treasures' ? h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()) : sec === 'horrors' ? bestiaryPart() : libraryPart();
-    if (p === 'hold') return sec === 'chronicle' ? chroniclePart() : sec === 'settings' ? settingsPart() : overviewPart();
+    if (p === 'hold') return sec === 'chronicle' ? chroniclePart() : sec === 'deeds' ? deedsPart() : sec === 'settings' ? settingsPart() : overviewPart();
     return h('div', {});
   }
   function renderPage() {
@@ -1114,6 +1115,7 @@ export function mount(view, params, ui) {
         h('small', {}, `Take the whole clan to a new mountain and start the hold anew. Renown +${D.renownGain(meta)} (now ${meta.renown}): every point gives +10% output and digs a little faster. Runes, relics and your dwarves come with you.`),
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
     } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
+    out.push(h('p', { class: 'hint' }, `🏅 ${HN.holdTitle(meta)} · honor ${HN.honorOf(meta)}`));
     out.push(h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
     out.push(h('div', { class: 'row dv-danger' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
     return h('div', {}, ...out);
@@ -1364,7 +1366,7 @@ export function mount(view, params, ui) {
       const nm = (d.marks || []).length;
       const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (d.away ? ' · 🧭 away on an expedition' : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
-        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null, d.trinket ? h('span', { class: 'dv-lv', title: D.trinketName(d.trinket) }, D.TRINKET[d.trinket.id].icon) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
+        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null, d.trinket ? h('span', { class: 'dv-lv', title: D.trinketName(d.trinket) }, D.TRINKET[d.trinket.id].icon) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${d.title ? ` · ${d.title}` : ''}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
     }
     out.push(h('p', { class: 'hint' }, 'Tap a hero for their deeds, armor and shelter. Heroes gain experience all the time, even while you’re away; each level makes them 4% better at their work and better masters for their companies.'));
@@ -1526,7 +1528,7 @@ export function mount(view, params, ui) {
     for (const rec of all) {
       const e = D.epitaph(rec);
       out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
-        h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
+        h('div', {}, h('b', {}, rec.name), rec.title ? h('small', { class: 'dv-htitle' }, `“${rec.title}”`) : null, h('small', { class: 'dv-epithet' }, e.title))),
         e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
         e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
         e.heir ? h('small', {}, `🌱 Succeeded by ${e.heir.name}${e.heir.rel === 'company' ? ', who stepped up from the company' : e.heir.rel === 'apprentice' ? ', their apprentice' : `, their ${e.heir.rel}`}`) : null,
@@ -1548,11 +1550,12 @@ export function mount(view, params, ui) {
     const lines = D.epitaph(rec).lines;
     const canArmor = c && meta.depth >= c.needDepth && meta.gold >= c.gold && meta.bars[c.metal] >= c.bars;
     const close = sheet(d.name, h('div', {},
-      h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
+      h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), d.title ? h('small', { class: 'dv-htitle' }, `“${d.title}”`) : null, h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
       D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
       (() => { const a = D.ageStatus(d), served = Math.floor(D.servedDays(d)); return h('p', { class: 'hint' + (a ? ' dv-warn-txt' : '') }, `Served ${served} day${served === 1 ? '' : 's'}. ${a ? (a.frail ? '⌛ Very old: they may die of old age any day now.' : `⌛ Growing old: about ${a.daysLeft} days of service left.`) : d.span ? `About ${Math.round(d.span - served)} days of service left in them.` : ''}`); })(),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
       d.lineage ? h('p', { class: 'hint' }, lineageText(d.lineage)) : null,
+      (() => { const ts = HN.heroTitles(meta, d); return ts.length ? h('div', { class: 'dv-card' }, h('b', {}, '🎖 Titles'), ...ts.map((t) => h('small', {}, h('b', {}, t.name), ` · ${t.why}`)), h('small', { class: 'dv-dim' }, 'Earned by their own deeds. Titles are honor only.')) : null; })(),
       heirCard(d, () => { close(); showHero(d); }),
       marksPart(d, () => { close(); showHero(d); }),
       h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
@@ -1641,6 +1644,13 @@ export function mount(view, params, ui) {
       from ? h('div', { class: 'dv-row' }, h('span', {}), btnBuy(can.ok ? `Take an apprentice · ${f(D.apprenticeCost(meta))}` : can.why, can.ok, () => { const a = D.takeApprentice(meta, d.id); if (a) { haptic(20); save(); refresh(); reopen(); toast(`${a.first} ${a.epithet} is now ${d.name}’s apprentice.`, 2600); } }))
         : h('small', { class: 'dv-dim' }, 'Apprentices come from the companies, once the Guild Hall has chartered one.'));
   }
+  // deeds and titles earned
+  function honorNews(r0) {
+    if (r0.first) { if (r0.got && r0.got.deeds) toast(`🏅 Deeds of the Hold: you have already earned ${r0.got.deeds} deed${r0.got.deeds > 1 ? 's' : ''}. See Hold › Deeds.`, 4200); save(); return; }
+    for (const x of r0.deeds) toast(`🏅 Deed of the Hold: ${x.name}${x.medal != null ? ` · ${HN.MEDAL_ICON[x.medal]} ${HN.MEDALS[x.medal]}` : ''}`, 3600);
+    for (const x of r0.titles) toast(`🎖 ${x.name} is now called ${x.title}.`, 3600);
+    if (r0.deeds.length || r0.titles.length) { haptic(20); save(); }
+  }
   // someone stepped up for a fallen hero
   function flushStepped() {
     if (!meta.stepped || !meta.stepped.length) return;
@@ -1715,9 +1725,46 @@ export function mount(view, params, ui) {
     }
     return h('div', {}, ...out);
   }
+  let chronAll = false;
   function chroniclePart() {
-    const out = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
-    return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]), h('p', { class: 'dv-motto' }, 'The Deep provides.'));
+    // great moments: the whole history, newest first, by hold
+    const ms = (meta.moments || []).slice().sort((a, b) => b.t - a.t);
+    const shown = chronAll ? ms : ms.slice(0, 25);
+    const out = [h('div', { class: 'dv-head' }, h('span', {}, 'Great moments'))];
+    let lastHold = null;
+    for (const m of shown) {
+      if (m.hold !== lastHold) { lastHold = m.hold; out.push(h('small', { class: 'dv-chold' }, `${D.holdName(meta, m.hold)}${m.hold === meta.holdNo ? ' · this hold' : ''}`)); }
+      const rec = meta.holds && meta.holds[m.hold];
+      const day = rec && rec.founded ? Math.max(1, Math.floor((m.t - rec.founded) / 86400000) + 1) : null;
+      out.push(h('div', { class: 'dv-moment' }, h('i', {}, m.icon), h('div', {}, h('small', {}, `${day != null ? `Day ${day} · ` : ''}${new Date(m.t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`), h('span', {}, m.text))));
+    }
+    if (!ms.length) out.push(h('p', { class: 'hint' }, 'The great moments of the hold will be written here.'));
+    if (ms.length > 25 && !chronAll) out.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => { chronAll = true; renderBody(); } }, `Show all ${ms.length}`)));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Recent')));
+    const log = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
+    return h('div', {}, ...out, ...(log.length ? log : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]), h('p', { class: 'dv-motto' }, 'The Deep provides.'));
+  }
+  // ----- deeds of the hold (honor only: they change nothing in the hold) -----
+  function deedsPart() {
+    HN.honorTick(meta, true);
+    const n = HN.honorOf(meta), mx = HN.maxHonor();
+    const out = [h('div', { class: 'dv-card' }, h('b', {}, `🏅 ${HN.holdTitle(meta)}`),
+      h('small', {}, `Honor ${n} of ${mx}. Deeds are the clan’s lasting record, across every hold you found. They are for honor alone: they change nothing in the hold.`),
+      h('div', { class: 'dv-bar' }, h('i', { style: { width: (n / mx * 100).toFixed(1) + '%' } })))];
+    for (const g of HN.GROUPS) {
+      const vs = HN.DEEDS.filter((x) => x.g === g).map((x) => HN.deedView(meta, x));
+      if (g === 'Hidden') { const got = vs.filter((v) => v.got); out.push(h('div', { class: 'dv-head' }, h('span', {}, `Hidden deeds · ${got.length} of ${vs.length}`))); for (const v of got) out.push(deedRow(v)); if (got.length < vs.length) out.push(h('p', { class: 'hint' }, `${vs.length - got.length} more deed${vs.length - got.length > 1 ? 's are' : ' is'} hidden until earned.`)); continue; }
+      out.push(h('div', { class: 'dv-head' }, h('span', {}, g)));
+      for (const v of vs) out.push(deedRow(v));
+    }
+    return h('div', {}, ...out);
+  }
+  function deedRow(v) {
+    const x = HN.DEED[v.id];
+    const medals = x.hidden ? h('span', { class: 'dv-medals' }, '🏅') : h('span', { class: 'dv-medals' }, ...x.tiers.map((_, k) => h('i', { class: k < v.got ? 'on' : '' }, HN.MEDAL_ICON[k])));
+    const prog = v.next != null ? `${v.what} · ${v.next >= 1e4 ? D.fmtShort(v.value) : Math.floor(v.value)} of ${v.next >= 1e4 ? D.fmtShort(v.next) : v.next}` : (x.hidden ? v.what : `All three medals · ${v.what}`);
+    return h('div', { class: 'dv-deed' + (v.got ? ' got' : '') }, h('div', { class: 'lbl' }, h('b', {}, v.name), h('small', {}, prog),
+      v.next != null ? h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (v.pct * 100).toFixed(1) + '%' } })) : null), medals);
   }
   function notifyCard() {
     const s = notifySettings();
@@ -2215,6 +2262,7 @@ export function mount(view, params, ui) {
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }
     flushStepped();
+    honorNews(HN.honorTick(meta));
   }, 500);
   const onVis = () => {
     if (document.hidden) { save(); return; }
