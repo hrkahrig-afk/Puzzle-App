@@ -132,7 +132,7 @@ export function mount(view, params, ui) {
   let digNews = [];
   function catchUp() {
     const secs = (D.now() - (meta.lastSeen || D.now())) / 1000;
-    if (secs >= 60) D.away(meta, secs);
+    if (secs >= 60) { meta.lastAway = { secs, cap: D.capHours(meta) * 3600, at: D.now() }; D.away(meta, secs); }
     else if (secs > 0) D.tick(meta, secs);
     for (;;) { const r = D.checkDig(meta); if (!r) break; digNews.push(r); }
     const rune = D.checkRune(meta);
@@ -1358,7 +1358,7 @@ export function mount(view, params, ui) {
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`),
+        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`),
           (!unlocked || (c.why && !c.ok && !c.max && !c.building)) && c.gold != null ? h('small', { class: 'dv-dim' }, `${unlocked ? 'Next' : meta.rooms[room.id] ? 'Next level' : room.grand ? 'First stage' : 'To build'}: ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
           unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
           c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
@@ -2238,34 +2238,256 @@ export function mount(view, params, ui) {
       chipEls(rep.chips),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'By pick and hammer!'))));
   }
-  // what a room would do one level up (worked out on the hold as if it were built)
-  function nextEffect(id) {
-    if (D.ROOM[id].grand) return null;
-    const L = meta.rooms[id];
-    try { meta.rooms[id] = L + 1; return roomEffect(id, D.rates(meta)); } catch (e) { return null; } finally { meta.rooms[id] = L; }
+
+  // ----- room cards: what a building does, in plain words and real numbers -----
+  // tiles: [label, value (number or text), suffix]; a number tile shows its change at the next level
+  const pctS = (v) => `${Math.round(v * 100)}%`;
+  const hrsS = (v) => (v >= 10 ? `${+v.toFixed(1)} h` : `${+v.toFixed(1)} h`);
+  const lvOf = (rid) => D.runeLv(meta, rid);
+  function roomInfo(id, r) {
+    const L = meta.rooms[id], R0 = D.ROOM[id];
+    const sumOre = r.oreH.reduce((a, b) => a + b, 0);
+    const relic = (stat) => D.relicSum(meta, stat), perk = (k) => D.perkSum(meta, k);
+    const has = (n, what) => (n ? what : 'none yet');
+    const roleN = (role) => meta.dwarves.filter((d) => d.role === role).length + ((meta.companies[role] && meta.companies[role].workers) || 0);
+    const I = { lead: R0.desc + '.', tiles: [], helps: [], grows: [], warn: null, opens: [] };
+    switch (id) {
+      case 'tavern':
+        I.lead = 'Ale, songs and company. The tavern’s cheer lifts the whole hold’s spirits, and high spirits speed up every kind of work. A merry tavern draws migrants too.';
+        I.tiles = [['Cheer', r.cheer], ['Spirits from the tavern', r.tavernBonus, '%'], ['Spirits overall', r.morale, '%']];
+        I.helps = [['🎻', 'Musicians and poets', '+3 cheer each, before bonuses', has(r.entertainers, `${f(r.entertainers)} playing`)], ['🍺', 'Enough ale', 'cheer falls with the ale supply', pctS(Math.min(1, r.aleFrac))], ['🏛', 'The Great Hall', '+5 cheer per stage', `stage ${meta.rooms.greathall}`], ['🍯', 'Honey from the farms', 'up to +30% cheer', pctS(r.farm.frac.honey)]];
+        if (r.aleFrac < 1) I.warn = `Ale is short (${pctS(r.aleFrac)} of what the clan drinks), and the tavern’s cheer is cut by as much. Build up the Brewery first.`;
+        I.opens = ['Spirits for the whole hold', 'Migrants who hear of a merry hold'];
+        break;
+      case 'brewery':
+        I.lead = 'Brews the ale every dwarf drinks. When the ale runs short, spirits sink and the tavern’s cheer with them.';
+        I.tiles = [['Ale brewed', r.aleSupply], ['Ale the clan needs', r.aleNeed], ['Spirits', r.morale, '%']];
+        I.helps = [['🍺', 'Brewers', '+6 ale each, before bonuses', has(roleN('brewer'), `${f(roleN('brewer'))}`)], ['🌾', 'Barley from the farms', 'more grain, more ale', pctS(r.farm.frac.grain)], ['✦', 'Relics', 'the Chipped Tankard, +15% ale', relic('ale') ? 'found' : 'not found'], ['⚒', 'Brewers’ company perks', 'Strong Ale, Deep Casks, Mead Halls', perk('ale') ? `+${pctS(perk('ale'))}` : 'none yet']];
+        if (r.aleSupply < r.aleNeed) I.warn = `The clan drinks ${f(r.aleNeed)} but only ${f(r.aleSupply)} is brewed: spirits suffer. Upgrade the Brewery or add brewers.`;
+        break;
+      case 'smelter': {
+        const lim = sumOre / 2;
+        I.lead = 'Turns ore into metal bars. Bars pay for digs, room upgrades, armor and the Craft Hall’s goods. Smelting costs nothing: the ore is still sold for gold as it comes up.';
+        I.tiles = [['Bars an hour', r.barsH], ['Ore coming in', sumOre, '/h'], ['Most it can use', lim, '/h']];
+        I.helps = [['🔨', 'Smiths', '6 bars an hour each, before bonuses', has(r.smiths, `${f(r.smiths)} at work`)], ['ᚱ', 'Rune of the Furnace', '+10% per level', `level ${lvOf('smelt')}`], ['✦', 'Relics', 'the Anvil Fragment and others', relic('smelt') ? `+${pctS(relic('smelt'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Hot Furnaces, Bellows Masters…', perk('smelt') ? `+${pctS(perk('smelt'))}` : 'none yet']];
+        if (L && r.barsH >= lim * 0.92) I.warn = 'At or near its limit. A smelter can only use half the ore the miners bring, so a bigger one will mostly sit idle. Deepen your shafts or add miners first.';
+        I.note = 'Bars are shared between the metals you mine, the scarcest first. The Mines tab can point the smelter at what the next dig needs.';
+        break;
+      }
+      case 'forge':
+        I.lead = 'Smiths work part of the ore into fine goods before it is sold, so every piece fetches more gold.';
+        I.tiles = [['Forge bonus', 0.03 * Math.sqrt(L) + 0.002 * Math.min(r.smiths, 100), '%'], ['Gold from ore, all bonuses', r.goldMult, '×'], ['Gold an hour', r.gold * 3600]];
+        I.helps = [['🔨', 'Smiths', '+0.2% each (up to 100)', has(r.smiths, `${f(r.smiths)}`)], ['ᚱ', 'Rune of Commerce', '+8% gold per level', `level ${lvOf('trade')}`], ['✦', 'Relics', 'the Rusted Lantern, Prism Lens…', relic('gold') ? `+${pctS(relic('gold'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Fine Work, Goldsmiths…', perk('gold') ? `+${pctS(perk('gold'))}` : 'none yet']];
+        I.note = 'Each level adds a little less than the last: the bonus grows with the square root of the level.';
+        break;
+      case 'workshop': {
+        const odds = D.qualityOdds(meta);
+        I.lead = 'Artisans turn bars and gems into goods that caravans buy. Skilled artisans make masterworks, and now and then a legendary artifact. It also makes trinkets for heroes.';
+        I.tiles = [['Benches', D.craftSlots(meta)], ['Each bench works', L ? D.craftSpeed(meta, r) : 0, '%'], ['Trinkets at once', D.commissionSlots(meta)]];
+        I.helps = [['🎨', 'Artisans', 'faster benches; the best set the odds of a masterwork', has(r.artisans, `${f(r.artisans)}`)], ['🍺', 'High spirits', 'up to +30% speed', pctS(r.morale)], ['⚒', 'Artisans’ company perks', 'Steady Hands, Workshops…', perk('craft') ? `+${pctS(perk('craft'))}` : 'none yet']];
+        I.grows = [[5, 'A second bench'], [10, 'A third bench, and a second trinket at a time'], [15, 'A fourth bench'], [25, 'Six benches, the most it holds']];
+        I.note = `Quality now: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}.`;
+        break;
+      }
+      case 'depot': {
+        const open = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).length;
+        I.lead = 'Caravans of other peoples come here to buy your goods, paying in gold and sometimes gems or bars. The more room the depot has, the more each caravan takes.';
+        I.tiles = [['Each caravan buys up to', D.depotCapacity(meta), '%'], ['Peoples trading', open], ['Caravans pay extra', D.impression(meta), '%']];
+        I.helps = [['🏰', 'The Gatehouse and Great Hall', 'impressed visitors pay more', `+${pctS(D.impression(meta))}`], ['📜', 'Poets', 'their songs win favor with traders', has(roleN('poet'), `${f(roleN('poet'))}`)], ['🎨', 'The Craft Hall', 'goods to sell', meta.rooms.workshop ? `level ${meta.rooms.workshop}` : 'not built']];
+        I.grows = [[15, 'Caravans buy up to 90% of what they want, the most they will']];
+        break;
+      }
+      case 'storeroom': {
+        const la = meta.lastAway;
+        I.lead = 'While you’re away, the hold keeps mining, smelting and crafting until the storerooms are full. After that it waits for you to come back and collect the haul.';
+        I.tiles = [['Keeps working', D.capHours(meta), ' h'], ['Your last time away', la ? D.fmtDur(la.secs) : '—'], ['Lost to full stores', la ? (la.secs > la.cap + 60 ? D.fmtDur(la.secs - la.cap) : 'None') : '—']];
+        I.helps = [['📦', 'Each level', 'half an hour more', `+${+(0.5 * Math.max(0, L - 1)).toFixed(1)} h so far`], ['ᚱ', 'Rune of Endurance', '+1 h per level', `level ${lvOf('endure')}`], ['✦', 'Relics', 'the Miner’s Charm (+1 h), the Drowned Bell (+2 h)', relic('cap') ? `+${relic('cap')} h` : 'none found'], ['⚒', 'Company perks', 'Night Shift, Root Cellars, Endless Shifts', perk('cap') ? `+${perk('cap')} h` : 'none yet']];
+        if (la && la.secs > la.cap + 60) I.warn = `Last time you were away ${D.fmtDur(la.secs)}, but the stores filled after ${D.fmtDur(la.cap)}. More levels would have kept the hold working.`;
+        I.note = 'Match it to how long you’re usually away, such as overnight or a work day. Past that, more levels add nothing.';
+        break;
+      }
+      case 'halls':
+        I.lead = 'Beds for the clan: heroes and company hands alike. Migrants only settle, and you can only hire, while there are free beds.';
+        I.tiles = [['Beds', r.beds], ['Filled', r.pop], ['Free', Math.max(0, r.beds - r.pop)]];
+        I.helps = [['🛏', 'Each level', '+2 beds, and more as the halls grow large', `${r.beds} now`], ['⚒', 'Company perks', 'some ranks add beds', perk('beds') ? `+${perk('beds')}` : 'none yet']];
+        if (r.pop >= r.beds) I.warn = 'Every bed is taken: migrants turn away and no one new can be hired.';
+        break;
+      case 'farm':
+        I.lead = 'Farm plots grow food, barley for the brewers, paper and wax for the scribes, honey for the tavern and flax for linen. A fed clan works harder.';
+        I.tiles = [['Plots', D.farmPlots(meta)], ['Food grown', r.foodSupply], ['Food needed', r.foodNeed]];
+        I.helps = [['🌾', 'Farmers', 'bigger harvests', has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['⚒', 'Farmers’ company perks', 'Rich Loam, Cavern Orchards…', perk('harvest') ? `+${pctS(perk('harvest'))}` : 'none yet']];
+        I.grows = [[3, 'A second plot'], [6, 'A third plot'], [9, 'A fourth plot'], [21, 'Eight plots, the most it holds']];
+        if (r.foodFrac < 1) I.warn = `Food is short (${pctS(r.foodFrac)} of what the clan eats): spirits fall and migrants stay away. Add farmers or plots.`;
+        I.note = 'Choose what each plot grows on the Farms page.';
+        break;
+      case 'library':
+        I.lead = 'Shelves for the scribes’ books. Knowledge kept here trains the clan: new heroes arrive already seasoned, and every dwarf learns faster.';
+        I.tiles = [['Shelves', D.shelves(meta)], ['Knowledge', D.knowledge(meta)], ['New heroes arrive at', D.libraryStartLevel(meta), ' (level)']];
+        I.helps = [['✒', 'Scribes', 'write the books', has(r.scribes, `${f(r.scribes)}`)], ['🌾', 'Paper and wax from the farms', 'the scribes need them', pctS(r.farm.frac.paper || 0)], ['⚒', 'Scribes’ company perks', 'Quick Quills, Scriptoria…', perk('books') ? `+${pctS(perk('books'))}` : 'none yet']];
+        I.opens = ['Books that train the clan', 'Seasoned new heroes', 'The Lorekeeper title for prolific scribes'];
+        break;
+      case 'guard': {
+        const o1 = D.raidOdds(r.defense, r.threat), o2 = D.raidOdds(r.defense, r.threat * D.GREAT_RAID);
+        I.lead = 'Defends the hold from raiders. Raids that are driven off leave loot behind, and sometimes a captive for the jail. Raids that break through carry off gold and wound heroes.';
+        I.tiles = [['Ordinary raids held', o1, '%'], ['Great hosts held', o2, '%'], ['Defense', r.defense]];
+        I.helps = [['🛡', 'Guards', '+15% defense each', has(r.guards, `${f(r.guards)}`)], ['🏰', 'The Gatehouse', '+30% defense per stage', `stage ${meta.rooms.gatehouse}`], ['ᚱ', 'Rune of Warding', '+15% per level', `level ${lvOf('ward')}`], ['✦', 'Relics', 'the Iron Helm of Old and others', relic('def') ? `+${pctS(relic('def'))}` : 'none found'], ['⚒', 'Guards’ company perks', 'Shield Wall, Watchful…', perk('def') ? `+${pctS(perk('def'))}` : 'none yet']];
+        if (o1 < 0.7) I.warn = `Only ${pctS(o1)} of ordinary raids are held. Every one that gets through takes gold and may wound a hero.`;
+        break;
+      }
+      case 'jail':
+        I.lead = 'Holds raiders taken in battle. Captives weaken the raids of their kin, can be questioned for secrets, or executed to lift spirits. Too many, poorly kept, and they may break out.';
+        I.tiles = [['Cells', D.jailCapacity(meta)], ['Captives', D.prisonerCount(meta)], ['Chance to take one', D.captureChance(meta, D.raidOdds(r.defense, r.threat)), '%']];
+        I.helps = [['🔑', 'Jailers', 'better questioning, fewer breaks', has(roleN('jailer'), `${f(roleN('jailer'))}`)], ['🛡', 'Guards', 'a better chance to take captives', has(r.guards, `${f(r.guards)}`)], ['⚒', 'Jailers’ company perks', 'Iron Keys, Deep Cells…', perk('cells') || perk('interro') ? 'some' : 'none yet']];
+        break;
+      case 'museum':
+        I.lead = 'Displays legendary artifacts. Each artifact on show gives its bonus to the whole hold and impresses visiting caravans. Artifacts travel with the clan to new holds.';
+        I.tiles = [['Plinths', D.museumSlots(meta)], ['Artifacts on show', D.displayed(meta).length], ['Artifacts owned', meta.artifacts.length]];
+        I.helps = [['✨', 'Legendary artifacts', 'forged now and then by skilled artisans', `${meta.artifacts.length} owned`]];
+        break;
+      case 'runehall':
+        I.lead = 'Carves runes of power, one at a time. Runes are kept forever, even when the clan founds a new hold.';
+        I.tiles = [['Carving speed', 0.1 * L, '%'], ['Carving now', meta.rune ? D.RUNE[meta.rune.id].name : 'nothing'], ['Rune levels', Object.values(meta.runes || {}).reduce((a, b) => a + b, 0)]];
+        I.helps = [['🌿', 'Favor of the elves', 'up to 30% faster carving', `favor ${D.favorLevel(meta, 'elf')}`]];
+        I.opens = ['Eight runes: ore, smelting, gold, storeroom time, defense, experience, digging and the horn'];
+        break;
+      case 'guildhall':
+        I.lead = 'Charters companies: groups of workers in one trade, each led by a hero as its master. It is how the hold grows past a handful of dwarves, because migrants arrive to join the companies.';
+        I.tiles = [['Companies', `${Object.keys(meta.companies).length} of ${D.maxCompanies(meta)}`], ['Hands per company', D.companyCap(meta)], ['Next charter', D.charterCost(meta), ' gold']];
+        I.grows = [[1, 'Band · 2 companies of up to 25 hands'], [3, 'Company · 4 companies of up to 100'], [6, 'Guild · 7 companies of up to 500'], [10, 'Great Guild · up to 2,000 hands each']];
+        I.opens = ['Company perks at each rank (more ore, faster healing, more time away…)', 'Apprentices for your heroes, and workers who step up when a hero falls', 'The hold’s growth: a settlement at 15 dwarves, a bustling hold at 50'];
+        break;
+      case 'infirmary':
+        I.lead = 'Tends the wounded. Wounds heal sooner here, and fewer grave wounds end in death.';
+        I.tiles = [['A wound heals in', D.healDays(meta, false), ' days'], ['A grave wound in', D.healDays(meta, true), ' days'], ['Grave wounds survived', D.infirmaryCare(meta), '% more']];
+        I.helps = [['🛡', 'Armor', 'fewer wounds, and fewer of them fatal', 'on each hero'], ['📿', 'Trinkets', 'the Mending Amulet and the Oath Torc', 'in the Craft Hall'], ['⚒', 'Company perks', 'some ranks speed healing', 'see Companies']];
+        I.note = 'The protection tapers off: no infirmary can save more than 80% of the gravely wounded.';
+        break;
+      case 'tomb':
+        I.lead = 'Crypts for the fallen. Honored ancestors lift the clan’s spirits, the more so for great deeds; the unburied dead weigh on them.';
+        I.tiles = [['Crypts', D.tombCapacity(meta)], ['Laid to rest', D.entombed(meta).length], ['Spirits from the dead', D.tombMorale(meta), '%']];
+        if (D.unburied(meta)) I.warn = `${D.unburied(meta)} of the fallen lie unburied, and the clan feels it. Each level adds four crypts.`;
+        break;
+      case 'greathall': {
+        const S0 = D.GRAND_STAGES.greathall;
+        I.lead = 'The heart of the hold: a vast pillared hall where the clan gathers. Each stage takes real time to build, lifts spirits and awes visitors and migrants.';
+        I.tiles = [['Stage', L ? S0[L - 1] : 'A plain hall'], ['Cheer', 5 * L], ['Caravans pay extra', 0.04 * L, '%']];
+        I.grows = S0.map((n0, k) => [k + 1, n0]);
+        break;
+      }
+      case 'gatehouse': {
+        const S0 = D.GRAND_STAGES.gatehouse;
+        I.lead = 'The great gate of the hold. Each stage takes real time to build, strengthens the defense against raids and impresses every caravan that passes through.';
+        I.tiles = [['Stage', L ? S0[L - 1] : 'A rough-cut tunnel'], ['Defense', 0.3 * L, '% more'], ['Caravans pay extra', 0.06 * L, '%']];
+        I.grows = S0.map((n0, k) => [k + 1, n0]);
+        break;
+      }
+    }
+    // every ordinary room: its walls and what its upgrades need, band by band
+    if (!R0.grand) {
+      const BANDS = [[1, 'Grey stone walls'], [10, 'Sandstone walls'], [25, 'White marble walls'], [50, 'Green marble with gold trim'], [100, 'Gold-veined marble']];
+      const MET = [0, 1, 3, 4, 5];
+      I.walls = BANDS.map(([lv, n0], b) => [lv, `${n0} · upgrades take ${D.layer(MET[b]).metal.toLowerCase()} bars and ${D.STONES[b].name.toLowerCase()}`]);
+    }
+    return I;
+  }
+  // a building's picture, from the scene itself
+  function roomPic(id) {
+    const keep = x;
+    let c0;
+    try {
+      if (id === 'greathall') {
+        const HW = HWf();
+        c0 = document.createElement('canvas'); c0.width = HW + 4; c0.height = HH + 4; x = c0.getContext('2d');
+        x.drawImage(cached(`hall:${meta.rooms.greathall}:${AW}`, AW, TOP_RAW, () => paintHall(meta.rooms.greathall)), -(HX - 2), -(HY - 2));
+      } else if (id === 'gatehouse') {
+        c0 = document.createElement('canvas'); c0.width = HX + 4; c0.height = 96; x = c0.getContext('2d');
+        const hr = new Date().getHours(), day = hr >= 6 && hr < 19;
+        x.translate(0, -84);
+        x.drawImage(cached(`mtn:${day}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(day)), 0, -UP);
+        drawGate(meta.rooms.gatehouse);
+      } else {
+        const k = ROOM_LIST.indexOf(id), rr = roomRect(Math.max(0, k));
+        const L = meta.rooms[id], locked = !D.roomUnlocked(meta, id), tier = locked ? 0 : roomTier(L);
+        c0 = document.createElement('canvas'); c0.width = rr.w; c0.height = CH; x = c0.getContext('2d');
+        x.drawImage(cached(`room:${id}:${tier}:${locked}:${rr.w}`, rr.w, CH, () => paintChamber(id, rr.w, tier, locked)), 0, 0);
+        if (!locked && L > 0) drawRoomProps(id, 0, 0, rr.w, L);
+      }
+    } catch (e) { console.warn('room picture', e); } finally { x = keep; }
+    if (c0) c0.className = 'dv-rpic' + (D.roomUnlocked(meta, id) ? '' : ' locked');
+    return c0 || null;
+  }
+  const tileEl = (t, next) => {
+    const [label, v, suf = ''] = t, num = typeof v === 'number';
+    const show = (val) => (typeof val !== 'number' ? val : suf === '%' || suf === '% more' ? `${suf === '% more' ? '+' : ''}${Math.round(val * 100)}%` : suf === '×' ? `×${val.toFixed(2)}` : suf === ' (level)' ? `level ${val}` : `${val >= 100 ? f(val) : Number.isInteger(val) ? val : +val.toFixed(1)}${suf === ' (level)' ? '' : suf}`);
+    let delta = null;
+    if (next && num && typeof next[1] === 'number') {
+      const d0 = next[1] - v;
+      if (Math.abs(d0) > 1e-6) {
+        const pctLike = suf === '%' || suf === '% more';
+        const txt = pctLike ? `${Math.round(d0 * 100) >= 0 ? '+' : ''}${Math.round(d0 * 100)}%` : suf === '×' ? `+${d0.toFixed(2)}` : `${d0 > 0 ? '+' : ''}${Math.abs(d0) >= 100 ? f(d0) : Number.isInteger(d0) ? d0 : +d0.toFixed(1)}`;
+        delta = h('i', { class: d0 > 0 === !/heal|wound heals|grave wound in/i.test(label) ? 'up' : 'down' }, txt);
+      }
+    }
+    return h('div', { class: 'dv-tile' }, h('small', {}, label), h('b', {}, show(next ? next[1] : v)), delta);
+  };
+  // what the room would be at another level (worked out on the hold as if it were built)
+  function infoAt(id, lv) {
+    const L0 = meta.rooms[id];
+    try { meta.rooms[id] = lv; return roomInfo(id, D.rates(meta)); } catch (e) { console.warn('room info', e); return null; } finally { meta.rooms[id] = L0; D.rates(meta); }
   }
   function showRoom(id) {
     const room = D.ROOM[id], r = D.rates(meta);
     const c = D.canUpgradeRoom(meta, id);
     const unlocked = D.roomUnlocked(meta, id);
+    const L = meta.rooms[id];
     const B = D.buildOf(meta, id), bp = B ? D.buildProgress(B) : null;
-    const nx = unlocked && !c.max && !B && meta.rooms[id] > 0 ? nextEffect(id) : null;
-    const nb = unlocked && !c.max && !B ? D.nextBuildNote(meta, id) : null;
     const link = ROOM_PAGE[id], linkName = link && PAGES[link[0]].secs.find(([sid]) => sid === link[1])[1];
+    const I = roomInfo(id, r) || { lead: room.desc, tiles: [], helps: [], grows: [] };
+    const built = unlocked && (L > 0 || room.grand); // the gate and the hall stand from the start, just plain
+    const nextI = unlocked && !c.max && !B ? infoAt(id, L + 1) : null;
+    const firstI = !built ? infoAt(id, 1) : null;
     selRoom = id;
-    const close = sheet(room.name, h('div', {},
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, room.desc + '.'),
-      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, room.grand ? 'Stage' : 'Level'), h('b', {}, room.grand ? `${meta.rooms[id]} of ${D.grandMax(id)}` : `${meta.rooms[id]}`)),
-        h('div', { class: 'wide' }, h('small', {}, 'Now'), h('span', {}, unlocked ? roomEffect(id, r) : c.why))),
-      nx ? h('div', { class: 'dv-next' }, h('small', {}, 'Next level'), h('span', {}, nx)) : null,
-      B ? h('div', { class: 'dv-next timed' }, h('small', {}, '⏱ Under construction'), h('span', {}, B.start == null ? 'Waiting for a free crew' : `${STAGE_NAME[bp.stage]} · ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`)) : null,
-      nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null,
-      !unlocked && c.gold != null ? h('div', { class: 'dv-next' }, h('small', {}, `🔒 ${c.why} to build it`), h('span', {}, `Costs ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)} to build` : ''}`)) : null,
-      h('div', { class: 'row' },
-        unlocked && !B ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = D.upgradeRoom(meta, id); if (done) { haptic(10); save(); refresh(); close(); if (done === 'building') toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
-          c.max ? 'Complete' : c.why && !c.ok ? `${c.why}${c.gold != null && !c.building ? ` · ${costText(c.gold, c.bc, c.sc)}` : ''}` : `${room.grand ? 'Build next stage' : meta.rooms[id] ? 'Upgrade' : 'Build'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
-        link && unlocked ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null)),
-      { onClose: () => { if (selRoom === id) selRoom = null; } });
+    const sec = (t) => h('div', { class: 'dv-rsec' }, t);
+    const out = [];
+    const pic = roomPic(id); if (pic) out.push(pic);
+    out.push(h('h2', { class: 'dv-rtitle' }, room.name, h('small', {}, !unlocked ? 'Locked' : room.grand ? `Stage ${L} of ${D.grandMax(id)}` : !L ? 'Not built' : `Level ${L}`)));
+    out.push(h('p', { class: 'dv-rlead' }, I.lead));
+    if (!unlocked) out.push(h('div', { class: 'dv-rlock' }, `🔒 Unlocks when you break into ${D.layer(room.unlock).name}${room.unlock === meta.depth ? ', the next layer down' : ''}.${meta.dig && meta.dig.layer === room.unlock ? ' Your current dig gets you there.' : ''}`));
+    if (built && I.tiles.length) { out.push(sec('Right now')); out.push(h('div', { class: 'dv-tiles' }, ...I.tiles.map((t) => tileEl(t)))); }
+    if (!built && firstI && firstI.tiles.length) { out.push(sec('Once it is built')); out.push(h('div', { class: 'dv-tiles' }, ...firstI.tiles.map((t) => tileEl(t)))); }
+    if (B) out.push(h('div', { class: 'dv-next timed' }, h('small', {}, '⏱ Under construction'), h('span', {}, B.start == null ? 'Waiting for a free crew' : `${STAGE_NAME[bp.stage]} · ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`)));
+    if (built && nextI && nextI.tiles.length) {
+      out.push(sec(room.grand ? `At stage ${L + 1}` : `At level ${L + 1}`));
+      const ch = nextI.tiles.map((t, k) => [I.tiles[k] || t, t]).filter(([a0, b0]) => a0[1] !== b0[1]);
+      out.push(ch.length ? h('div', { class: 'dv-tiles' }, ...ch.map(([a0, b0]) => tileEl(a0, b0))) : h('p', { class: 'dv-rnote' }, 'Nothing here changes with the next level on its own.'));
+      if (c.secs) out.push(h('small', { class: 'dv-timed' }, `⏱ Takes ${D.fmtDur(c.secs)} to build`));
+    }
+    if (!built && c.gold != null && !B) { out.push(sec('To build it')); out.push(h('div', { class: 'dv-tiles' }, tileEl(['Gold', c.gold]), c.bc ? tileEl([`${D.layer(c.bc.metal).metal} bars`, c.bc.bars]) : null, c.sc ? tileEl([D.STONES[c.sc.type].name, c.sc.n]) : null, tileEl(['Build time', c.secs ? D.fmtDur(c.secs) : 'Instant']))); }
+    const warn = (built ? I.warn : null) || (nextI && built && id === 'smelter' ? nextI.warn : null);
+    if (warn) out.push(h('div', { class: 'dv-rwarn' }, `⚠ ${warn}`));
+    if (I.helps.length) { out.push(sec('What helps it')); out.push(h('ul', { class: 'dv-rlist' }, ...I.helps.map(([ic, t, d, v]) => h('li', {}, h('span', { class: 'k' }, ic), h('span', {}, h('b', {}, t), ` · ${d}`), h('span', { class: 'v' }, v))))); }
+    if (I.grows.length) {
+      out.push(sec(room.grand ? 'Its stages' : 'As it grows'));
+      out.push(h('ul', { class: 'dv-rlist' }, ...I.grows.map(([lv, t], k, arr) => {
+        const nextLv = arr[k + 1] ? arr[k + 1][0] : Infinity, now = built && L >= lv && L < nextLv;
+        return h('li', { class: now ? 'now' : L >= lv ? 'done' : '' }, h('span', { class: 'k' }, now ? '▸' : String(lv)), h('span', {}, t), h('span', { class: 'v' }, now ? 'now' : L < lv && built ? `${lv - L} to go` : ''));
+      })));
+    }
+    if (I.walls) {
+      out.push(sec('Walls and materials'));
+      out.push(h('ul', { class: 'dv-rlist' }, ...I.walls.map(([lv, t], k, arr) => {
+        const nextLv = arr[k + 1] ? arr[k + 1][0] : Infinity, now = L >= lv && L < nextLv;
+        return h('li', { class: now ? 'now' : L >= lv ? 'done' : '' }, h('span', { class: 'k' }, now ? '▸' : String(lv)), h('span', {}, t), h('span', { class: 'v' }, now ? 'now' : L < lv && L > 0 ? `${lv - L} to go` : ''));
+      })));
+    }
+    if (!built && I.opens.length) { out.push(sec('It opens up')); out.push(h('ul', { class: 'dv-rlist' }, ...I.opens.map((t) => h('li', {}, h('span', { class: 'k' }, '·'), h('span', {}, t))))); }
+    if (I.note) out.push(h('p', { class: 'dv-rnote' }, I.note));
+    let close = null;
+    const buy = unlocked && !B ? h('button', { class: 'btn btn-primary dv-rbuy', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = D.upgradeRoom(meta, id); if (done) { haptic(10); save(); refresh(); close(); if (done === 'building') toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
+      c.max ? 'Complete' : `${room.grand ? 'Build the next stage' : L ? 'Upgrade' : 'Build'}`, !c.max ? h('small', {}, c.why && !c.ok ? `${c.why}${c.gold != null && !c.building ? ` · ${costText(c.gold, c.bc, c.sc)}` : ''}` : `${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null)
+      : !unlocked ? h('button', { class: 'btn dv-rbuy', disabled: true }, `🔒 Reach ${D.layer(room.unlock).name}`) : null;
+    out.push(h('div', { class: 'row dv-rbtns' }, buy, link && unlocked && built ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null));
+    close = sheet(null, h('div', { class: 'dv-rcard' }, ...out), { onClose: () => { if (selRoom === id) selRoom = null; } });
   }
   function showAway() {
     const p = meta.pending;
