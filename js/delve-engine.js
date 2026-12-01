@@ -657,8 +657,9 @@ export function shaftBulk(meta, i, n) {
 export function roomUnlocked(meta, id) { return meta.depth > ROOM[id].unlock; }
 export function canUpgradeRoom(meta, id) {
   curMeta = meta;
-  if (!roomUnlocked(meta, id)) return { ok: false, why: `Reach ${layer(ROOM[id].unlock).name}` };
   const L = meta.rooms[id];
+  // locked rooms still say what they will cost, so the player can plan for them
+  if (!roomUnlocked(meta, id)) return { ok: false, locked: true, gold: roomCost(id, L), bc: ROOM[id].grand ? grandBars(id, L) : roomBarCost(L), sc: ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L), secs: buildTime(meta, id, L), why: `Reach ${layer(ROOM[id].unlock).name}` };
   if (ROOM[id].grand && L >= grandMax(id)) return { ok: false, max: true, why: 'Complete' };
   if (buildOf(meta, id)) return { ok: false, building: true, why: 'Under construction' };
   const gold = roomCost(id, L);

@@ -1270,7 +1270,8 @@ export function mount(view, params, ui) {
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why),
+        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`),
+          (!unlocked || (c.why && !c.ok && !c.max && !c.building)) && c.gold != null ? h('small', { class: 'dv-dim' }, `${unlocked ? 'Next' : meta.rooms[room.id] ? 'Next level' : room.grand ? 'First stage' : 'To build'}: ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
           unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
           c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
         unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok ? h('small', { class: 'dv-need' }, c.why)
@@ -1382,7 +1383,7 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-row' }, roleSel, btnBuy(!heroRoom ? 'Hero roll full' : room ? `Hire · ${f(cost)}` : 'No beds', heroRoom && room && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } }, null, 'hire')))];
     // companies
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Companies')));
-    if (!meta.rooms.guildhall) out.push(h('p', { class: 'hint' }, D.roomUnlocked(meta, 'guildhall') ? 'Build the Guild Hall (Build tab) to charter companies: groups of workers in one trade, led by a hero. That is how the hold grows past a handful of dwarves.' : `Reach ${D.layer(D.ROOM.guildhall.unlock).name} to build the Guild Hall and charter companies of workers.`));
+    if (!meta.rooms.guildhall) out.push(h('p', { class: 'hint' }, D.roomUnlocked(meta, 'guildhall') ? 'Build the Guild Hall (Build tab) to charter companies: groups of workers in one trade, led by a hero. That is how the hold grows past a handful of dwarves.' : `Reach ${D.layer(D.ROOM.guildhall.unlock).name} to build the Guild Hall and charter companies of workers.`, ` The first charter costs ${f(D.charterCost(meta))} gold.`));
     else {
       const cap = D.companyCap(meta);
       for (const [rid, c] of Object.entries(meta.companies)) {
@@ -1774,11 +1775,10 @@ export function mount(view, params, ui) {
     return c;
   }
   function runesTab() {
-    if (meta.depth < 3 || !meta.rooms.runehall) {
-      return h('div', {}, h('p', { class: 'hint' }, meta.depth < 3 ? `Runes are carved in the Rune Hall, which can be built once you reach ${D.layer(2).name}.` : 'Build the Rune Hall (in the Build tab) to start carving runes.'));
-    }
+    const lockedR = meta.depth < 3 || !meta.rooms.runehall;
     const out = [];
-    if (meta.rune) {
+    if (lockedR) out.push(h('p', { class: 'hint' }, `${meta.depth < 3 ? `🔒 Runes are carved in the Rune Hall, which can be built once you reach ${D.layer(2).name}.` : '🔒 Build the Rune Hall (in the Build tab) to start carving runes.'} What each costs, for planning:`));
+    else if (meta.rune) {
       const R0 = D.RUNE[meta.rune.id];
       const p = Math.min(1, (D.now() - meta.rune.startAt) / (meta.rune.endAt - meta.rune.startAt));
       out.push(h('div', { class: 'dv-card rune' }, h('b', {}, `Carving ${R0.name} ${D.runeLv(meta, R0.id) + 1}`),
@@ -1790,7 +1790,7 @@ export function mount(view, params, ui) {
       const L = D.runeLv(meta, R0.id);
       out.push(h('div', { class: 'dv-item' },
         h('div', { class: 'lbl' }, h('b', {}, R0.name), h('span', { class: 'dv-lv' }, `Lv ${L}${R0.max ? '/' + R0.max : ''}`), h('small', {}, `${R0.desc} per level${c ? ` · takes ${D.fmtDur(D.runeTime(meta, R0.id))}` : ''}`)),
-        !c ? h('small', { class: 'dv-need' }, 'Max') : btnBuy(`${f(c.gems)} gems`, !meta.rune && meta.gems >= c.gems && meta.gold >= c.gold, () => { if (D.startRune(meta, R0.id)) { haptic(15); save(); refresh(); } }, `+${f(c.gold)} gold`)));
+        !c ? h('small', { class: 'dv-need' }, 'Max') : btnBuy(`${f(c.gems)} gems`, !lockedR && !meta.rune && meta.gems >= c.gems && meta.gold >= c.gold, () => { if (D.startRune(meta, R0.id)) { haptic(15); save(); refresh(); } }, `+${f(c.gold)} gold`)));
     }
     return h('div', {}, ...out);
   }
@@ -2172,9 +2172,10 @@ export function mount(view, params, ui) {
       nx ? h('div', { class: 'dv-next' }, h('small', {}, 'Next level'), h('span', {}, nx)) : null,
       B ? h('div', { class: 'dv-next timed' }, h('small', {}, '⏱ Under construction'), h('span', {}, B.start == null ? 'Waiting for a free crew' : `${STAGE_NAME[bp.stage]} · ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`)) : null,
       nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null,
+      !unlocked && c.gold != null ? h('div', { class: 'dv-next' }, h('small', {}, `🔒 ${c.why} to build it`), h('span', {}, `Costs ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)} to build` : ''}`)) : null,
       h('div', { class: 'row' },
         unlocked && !B ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = D.upgradeRoom(meta, id); if (done) { haptic(10); save(); refresh(); close(); if (done === 'building') toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
-          c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : meta.rooms[id] ? 'Upgrade' : 'Build'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
+          c.max ? 'Complete' : c.why && !c.ok ? `${c.why}${c.gold != null && !c.building ? ` · ${costText(c.gold, c.bc, c.sc)}` : ''}` : `${room.grand ? 'Build next stage' : meta.rooms[id] ? 'Upgrade' : 'Build'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
         link && unlocked ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null)),
       { onClose: () => { if (selRoom === id) selRoom = null; } });
   }
