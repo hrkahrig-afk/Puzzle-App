@@ -331,7 +331,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
     gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
-    fallen: [], horrors: [], buffs: [], companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
+    fallen: [], horrors: [], buffs: [], builds: [], companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -359,6 +359,7 @@ export function migrate(m) {
   if (!m.stone) m.stone = [0, 0, 0, 0, 0];
   if (!m.companies) m.companies = {};
   if (!m.fallen) m.fallen = [];
+  if (!m.builds) m.builds = [];
   if (!m.horrors) m.horrors = [];
   if (!m.motherHold) m.motherHold = randomHoldName(Math.random);
   if (!m.holdNames) m.holdNames = {};
@@ -479,6 +480,7 @@ export function tick(meta, dt, rand = Math.random) {
   farmTick(meta, r, dt);
   migrantTick(meta, r, dt, rand);
   r.peril = perilTick(meta, r, dt, rand);
+  r.built = tickBuilds(meta);
   return r;
 }
 function gainRates(meta, r, dt, into = meta) {
@@ -516,6 +518,8 @@ export function away(meta, seconds, rand = Math.random) {
   libraryTick(meta, r, worked, rand);
   farmTick(meta, r, worked);
   p.migrants += migrantTick(meta, r, seconds, rand);
+  if (!p.built) p.built = [];
+  p.built.push(...tickBuilds(meta));
   if (!p.peril) p.peril = [];
   p.peril.push(...perilTick(meta, r, seconds, rand));
   p.masterworks += (meta.stats.masterworks || 0) - before2.mw;
@@ -636,13 +640,16 @@ export function canUpgradeRoom(meta, id) {
   if (!roomUnlocked(meta, id)) return { ok: false, why: `Reach ${layer(ROOM[id].unlock).name}` };
   const L = meta.rooms[id];
   if (ROOM[id].grand && L >= grandMax(id)) return { ok: false, max: true, why: 'Complete' };
+  if (buildOf(meta, id)) return { ok: false, building: true, why: 'Under construction' };
   const gold = roomCost(id, L);
   const bc = ROOM[id].grand ? grandBars(id, L) : roomBarCost(L);
   const sc = ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L);
   if (bc && bc.metal >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${layer(bc.metal).metal} bars: dig deeper` };
   if (sc && stoneSource(sc.type) >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${STONES[sc.type].name}: dig deeper` };
+  const secs = buildTime(meta, id, L);
+  if (secs && (meta.builds || []).length >= BUILD_CREWS + BUILD_QUEUE) return { ok: false, gold, bc, sc, secs, why: 'The builders are fully booked' };
   const ok = meta.gold >= gold && (!bc || meta.bars[bc.metal] >= bc.bars) && (!sc || meta.stone[sc.type] >= sc.n);
-  return { ok, gold, bc, sc };
+  return { ok, gold, bc, sc, secs };
 }
 // the first layer that yields each stone
 export const stoneSource = (k) => [0, 1, 3, 4, 5][k];
@@ -652,6 +659,7 @@ export function upgradeRoom(meta, id) {
   meta.gold -= c.gold;
   if (c.bc) meta.bars[c.bc.metal] -= c.bc.bars;
   if (c.sc) meta.stone[c.sc.type] -= c.sc.n;
+  if (c.secs) { orderBuild(meta, id, c.secs); return 'building'; }
   meta.rooms[id]++;
   return true;
 }
@@ -665,6 +673,8 @@ export function roomBulk(meta, id, n) {
   const bars = Array(NAMED_LAYERS).fill(0), stone = [0, 0, 0, 0, 0];
   while (k < lim) {
     if (room.grand && L >= grandMax(id)) break;
+    if (k > 0 && buildTime(meta, id, L)) break; // a timed level is bought on its own
+    if (buildOf(meta, id)) break;
     const g = roomCost(id, L);
     const bc = room.grand ? grandBars(id, L) : roomBarCost(L);
     const sc = room.grand ? grandStone(id, L) : roomStoneCost(L);
@@ -673,13 +683,14 @@ export function roomBulk(meta, id, n) {
     if (n === 'max' && (gold + g > meta.gold || (bc && bars[bc.metal] + bc.bars > meta.bars[bc.metal]) || (sc && stone[sc.type] + sc.n > meta.stone[sc.type]))) break;
     gold += g; if (bc) bars[bc.metal] += bc.bars; if (sc) stone[sc.type] += sc.n;
     L++; k++;
+    if (buildTime(meta, id, L - 1)) break;
   }
   return { n: k, gold, bars, stone };
 }
 export function upgradeRoomN(meta, id, n) {
   let k = 0;
   const lim = ROOM[id].grand ? 1 : n === 'max' ? 500 : n;
-  while (k < lim && upgradeRoom(meta, id)) k++;
+  while (k < lim) { const done = upgradeRoom(meta, id); if (!done) break; k++; if (done === 'building') break; }
   return k;
 }
 export function hire(meta, role, rand = Math.random) {
@@ -763,6 +774,7 @@ export function soundHorn(meta) {
   meta.stats.goldEarned += haul.gold; meta.stats.goldHold += haul.gold;
   meta.horn.readyAt = now() + hornCooldown(meta);
   meta.stats.horns++;
+  haul.hurried = hurryBuild(meta);
   addLedger(meta, `The war horn sounds! A double shift brings in ${fmtShort(haul.gold)} gold.`);
   return haul;
 }
@@ -792,7 +804,7 @@ export function foundHold(meta, mountain, founder = null) {
   meta.companies = {}; // the companies stay behind; the heroes come along
   meta.depth = 1; meta.shafts = [1]; meta.dig = null; meta.pending = null;
   meta.rooms = Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0]));
-  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = [];
+  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = []; meta.builds = [];
   for (const d of meta.dwarves) d.hurt = null;
   meta.horn.readyAt = t;
   meta.stats.goldHold = 0;
@@ -1887,3 +1899,76 @@ function fatalTail(rec) {
   return t ? ` ${t}` : '';
 }
 export const markInfo = (id) => W.MARK[id];
+
+// =====================================================================
+// The builders' yard: some upgrades take real time
+// =====================================================================
+export const BUILD_CREWS = 2, BUILD_QUEUE = 2;
+// first construction of the later rooms (the guide's rooms are built at once)
+export const NEW_ROOM_SECS = { infirmary: 1800, jail: 1800, guildhall: 7200, runehall: 10800, tomb: 10800, library: 21600, museum: 43200 };
+// re-facing the hall in finer stone
+export const REFACE = { 24: { secs: 43200, stone: 'white marble' }, 49: { secs: 86400, stone: 'green marble' }, 99: { secs: 172800, stone: 'gold-veined marble' } };
+export const GRAND_SECS = [7200, 28800, 86400, 259200, 604800];
+// how long the upgrade from level L takes, before masons speed it (0 = at once)
+export function baseBuildTime(id, L) {
+  if (ROOM[id].grand) return GRAND_SECS[L] || 0;
+  if (L === 0 && NEW_ROOM_SECS[id]) return NEW_ROOM_SECS[id];
+  return REFACE[L] ? REFACE[L].secs : 0;
+}
+// masons speed the work: up to half the time with a great many of them
+export const masonSpeed = (meta) => Math.max(0.5, 1 / (1 + 0.02 * rolePower(meta, 'mason', 1)));
+export const buildTime = (meta, id, L) => { const b = baseBuildTime(id, L); return b ? Math.round(b * masonSpeed(meta)) : 0; };
+export const buildKind = (id, L) => (ROOM[id].grand ? 'grand' : L === 0 ? 'new' : 'reface');
+export const buildOf = (meta, id) => (meta.builds || []).find((b) => b.room === id);
+function orderBuild(meta, id, secs) {
+  meta.builds = meta.builds || [];
+  const from = meta.rooms[id];
+  meta.builds.push({ room: id, from, kind: buildKind(id, from), secs, start: null, end: null });
+  startBuilds(meta);
+  const b = buildOf(meta, id);
+  addLedger(meta, `The builders ${b.start ? 'begin' : 'will begin'} ${b.kind === 'new' ? `cutting the ${ROOM[id].name}` : b.kind === 'reface' ? `re-facing the ${ROOM[id].name} in ${REFACE[from].stone}` : `the next stage of the ${ROOM[id].name}`}${b.start ? '' : ' when a crew is free'}.`);
+}
+function startBuilds(meta) {
+  let busy = meta.builds.filter((b) => b.start != null).length;
+  for (const b of meta.builds) if (b.start == null && busy < BUILD_CREWS) { b.start = now(); b.end = now() + b.secs * 1000; busy++; }
+}
+// finish what is done (in order) and start the queue; returns what was finished
+export function tickBuilds(meta) {
+  const done = [];
+  if (!meta.builds || !meta.builds.length) return done;
+  for (let guard = 0; guard < 8; guard++) {
+    const fin = meta.builds.filter((b) => b.end != null && b.end <= now()).sort((a, b) => a.end - b.end)[0];
+    if (!fin) break;
+    meta.builds = meta.builds.filter((b) => b !== fin);
+    meta.rooms[fin.room] = fin.from + 1;
+    done.push({ room: fin.room, kind: fin.kind, level: fin.from + 1 });
+    addLedger(meta, fin.kind === 'new' ? `The ${ROOM[fin.room].name} is raised! By pick and hammer!` : fin.kind === 'reface' ? `The ${ROOM[fin.room].name} gleams in ${REFACE[fin.from].stone}.` : `The ${ROOM[fin.room].name} is raised to its next stage: ${GRAND_STAGES[fin.room][fin.from]}!`);
+    // the next job starts when this one ended, not later
+    const t0 = fin.end;
+    for (const b of meta.builds) if (b.start == null && meta.builds.filter((x) => x.start != null).length < BUILD_CREWS) { b.start = t0; b.end = t0 + b.secs * 1000; }
+  }
+  startBuilds(meta);
+  return done;
+}
+// progress of a build (0..1) and its stage
+export function buildProgress(b) {
+  if (!b || b.start == null) return { pct: 0, stage: 'queued', left: b ? b.secs : 0 };
+  const pct = Math.max(0, Math.min(1, (now() - b.start) / Math.max(1, b.end - b.start)));
+  const stage = b.kind === 'reface' ? (pct < 0.15 ? 'survey' : pct < 0.9 ? 'raising' : 'finishing') : pct < 0.25 ? 'survey' : pct < 0.5 ? 'framing' : pct < 0.9 ? (b.kind === 'grand' ? 'carving' : 'raising') : 'finishing';
+  return { pct, stage, left: Math.max(0, (b.end - now()) / 1000) };
+}
+// the war horn calls every hand to the builders too: a chunk off the job nearest done
+function hurryBuild(meta) {
+  const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end)[0];
+  if (!act) return 0;
+  const cut = Math.min(Math.max(0, act.end - now()), Math.max(1800, 0.1 * act.secs) * 1000);
+  act.end -= cut;
+  return cut / 1000;
+}
+export const nextBuildNote = (meta, id) => {
+  const L = meta.rooms[id];
+  const s0 = buildTime(meta, id, L);
+  if (!s0) return null;
+  const k = buildKind(id, L);
+  return { secs: s0, text: k === 'new' ? `Building it takes ${fmtDur(s0)}` : k === 'reface' ? `Level ${L + 1} re-faces it in ${REFACE[L].stone}: takes ${fmtDur(s0)}` : `This stage takes ${fmtDur(s0)} to build` };
+};

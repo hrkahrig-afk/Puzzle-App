@@ -802,3 +802,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-mark.bad b { color: #b0472f; }
 .dv-mark.eased b { color: var(--muted); }
 .dv-mark .dv-buy { flex: none; max-width: 46%; }
+
+.dv-yard { border-left: 3px solid #e39a3b; display: flex; flex-direction: column; gap: 6px; }
+.dv-build small { display: block; margin-bottom: 3px; }
+.dv-timed { display: block; color: #c77a1f; font-weight: 600; }

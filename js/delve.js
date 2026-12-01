@@ -343,6 +343,58 @@ export function mount(view, params, ui) {
     px(1, fy - 1, w - 2, 1, P.ink);
     if (mat.trim) { px(1, 1, w - 2, 1, mat.trim); px(1, fy - 2, w - 2, 1, mat.trim); }
   }
+  // ---------- construction ----------
+  const STAGE_NAME = { survey: 'Survey', framing: 'Framing', raising: 'Raising', carving: 'Carving', finishing: 'Finishing', queued: 'Queued' };
+  function scaffold(X, Y, w, h0, levels) {
+    for (let k = 0; k <= 2; k++) { const sx = X + Math.round(k * (w - 2) / 2); px(sx, Y, 2, h0, P.wood2); px(sx, Y, 1, h0, P.wood1); }
+    for (let l = 1; l <= levels; l++) { const by = Y + h0 - Math.round(l * h0 / (levels + 0.6)); px(X - 1, by, w + 2, 2, P.wood0); px(X - 1, by + 2, w + 2, 1, P.wood3); }
+    for (let k = 0; k < 2; k++) { const sx = X + Math.round(k * (w - 2) / 2); for (let j = 0; j < h0 - 4; j += 2) px(sx + 2 + Math.round(j * ((w - 2) / 2 - 2) / (h0 - 4)), Y + 2 + j, 1, 1, P.wood3); }
+  }
+  function crane(X, Y, h0, by) { const sw = Math.round(Math.sin(clock * 1.2) * 2); px(X, Y, 2, h0, P.wood2); px(X, Y, 14, 2, P.wood2); px(X + 13, Y + 2, 1, by + sw - Y - 2, '#c9b89c'); px(X + 10, by + sw, 8, 5, MATS[1].b[0]); px(X + 10, by + sw, 8, 1, MATS[1].hi); }
+  function stonePile(X, Y, mat) { for (const [dx, dy] of [[0, 0], [9, 0], [4, -5]]) { px(X + dx, Y + dy, 8, 5, mat.b[1]); px(X + dx, Y + dy, 8, 1, mat.hi); px(X + dx, Y + dy + 4, 8, 1, mat.m); } }
+  function stakes(X, Y, w) { const step = Math.max(4, Math.floor(w / 3)); for (let i = 0; i <= w; i += step) { px(X + i, Y - 4, 1, 5, P.wood0); px(X + i - 1, Y - 5, 3, 1, P.red); } for (let i = 0; i < w; i += 2) px(X + i, Y - 2, 1, 1, '#e9e4d8'); }
+  function dustPuff(X, Y, n, seed) { for (let k = 0; k < n; k++) { const a = (hash(k, seed) + clock * 0.3) % 1; px(X + hash(seed, k) * 30 - 15, Y - a * 10, 2, 2, `rgba(230,225,215,${0.5 - a * 0.45})`); } }
+  function plan(X, Y) { px(X - 4, Y + 7, 6, 5, P.cream); px(X - 4, Y + 7, 6, 1, P.blue); px(X - 3, Y + 9, 4, 1, P.blue); }
+  // builders on a scaffold and a block being hauled (re-facing)
+  function buildCrew(X, Y, w, bp, rise, nt) {
+    const fy = Y + CH - 13;
+    if (bp.stage === 'survey') { stakes(X + w / 2 - 10, fy, 36); stonePile(X + w - 26, fy - 5, MATS[nt] || MATS[3]); dwarf(X + w / 2 - 6, fy - 13, anon(0), { flip: true }); plan(X + w / 2 - 6, fy - 13); }
+    else if (bp.stage === 'raising') { scaffold(X + w - 44, Y + 6, 40, CH - 19, 3); dwarf(X + w - 34, Math.min(fy - 13, fy - rise - 14), anon(2), { hammer: true }); dustPuff(X + w - 30, fy - rise + 2, 6, 11); }
+    else { scaffold(X + w - 22, Y + 14, 18, CH - 27, 1); }
+  }
+  // a new chamber cut from the rock, stage by stage
+  function drawNewBuild(id, X, Y, w, bp) {
+    const fy = Y + CH - 13, wallH = CH - 13;
+    px(X, Y, w, CH, P.ink);
+    if (bp.stage === 'survey') {
+      rockFill(X + 1, Y + 1, w - 2, CH - 2, P.rock2, P.rock3, P.rock4, id.length * 7);
+      const tTop = fy - 21;
+      px(X + 1, tTop, w - 2, 22, '#2a2120');
+      for (let i = 1; i < w - 1; i += 3) { const bump = Math.floor(hash(i, 4) * 4); px(X + i, tTop, 3, bump, P.rock3); px(X + i, tTop + bump, 3, 1, P.rock4); }
+      px(X + 1, fy + 1, w - 2, 10, P.rock3); for (let i = 2; i < w - 2; i += 4) px(X + i, fy + 2 + Math.floor(hash(i, 6) * 3), 3, 1, P.rock2);
+      px(X + 4, tTop, 2, 22, P.wood2); px(X + 2, tTop - 1, 16, 2, P.wood1); px(X + 14, tTop, 2, 22, P.wood2);
+      for (let i = 22; i < w - 8; i += 2) { px(X + i, Y + 4, 1, 1, '#e9e4d8'); px(X + i, tTop - 2, 1, 1, '#e9e4d8'); }
+      for (let j = Y + 4; j < tTop - 2; j += 2) { px(X + 22, j, 1, 1, '#e9e4d8'); px(X + w - 9, j, 1, 1, '#e9e4d8'); }
+      stakes(X + 24, fy + 1, Math.max(12, w - 40)); stonePile(X + w - 28, fy - 4, MATS[1]);
+      dwarf(X + 26, fy - 12, anon(0), {}); plan(X + 26, fy - 12);
+      lantern(X + Math.round(w * 0.55), tTop + 1);
+    } else if (bp.stage === 'framing') {
+      rockFill(X + 1, Y + 1, w - 2, CH - 2, P.rock2, P.rock3, P.rock4, id.length * 7);
+      px(X + 6, Y + 8, w - 12, fy - Y - 8, '#2a2120'); tiles(X + 1, fy, w - 2, 11, MATS[1]); px(X + 1, fy - 1, w - 2, 1, P.ink);
+      scaffold(X + 10, Y + 10, Math.round(w * 0.5), fy - Y - 10, 2); crane(X + w - 26, Y + 6, fy - Y - 6, Y + 20); stonePile(X + w - 24, fy - 5, MATS[1]);
+      dwarf(X + 20, fy - 13, anon(1), { hammer: true }); dustPuff(X + w / 2, fy - 4, 6, 3); lantern(X + Math.round(w * 0.4), Y + 5);
+    } else {
+      // raising and finishing: the walls climb from the floor up
+      const rise = bp.stage === 'finishing' ? wallH : Math.round(wallH * Math.min(1, (bp.pct - 0.5) / 0.4));
+      rockFill(X + 1, Y + 1, w - 2, CH - 2, P.rock2, P.rock3, P.rock4, id.length * 7);
+      x.save(); x.beginPath(); x.rect(X, Y + wallH - rise, w, rise + 13); x.clip();
+      x.drawImage(cached(`room:${id}:1:false:${w}`, w, CH, () => paintChamber(id, w, 1, false)), X, Y); x.restore();
+      if (rise < wallH) { tiles(X + 1, fy, w - 2, 11, MATS[1]); px(X + 1, Y + wallH - rise, w - 2, 1, P.ink); }
+      if (bp.stage === 'raising') { scaffold(X + 8, Y + 6, Math.round(w * 0.6), fy - Y - 6, 3); crane(X + w - 22, Y + 4, fy - Y - 4, Y + 10); dwarf(X + 18, Math.max(Y + 2, fy - rise - 13), anon(2), { hammer: true }); dwarf(X + Math.round(w * 0.5), fy - 13, anon(3), {}); dustPuff(X + w / 2, Y + wallH - rise + 3, 8, 9); }
+      else { scaffold(X + w - 24, Y + 12, 20, fy - Y - 12, 2); for (const bx of [X + 10, X + Math.round(w / 2)]) { px(bx, Y + 4, 6, 1, P.wood2); px(bx + 1, Y + 5, 4, 8, P.purple); px(bx + 2, Y + 8, 2, 2, P.gold); } dwarf(X + Math.round(w * 0.45), fy - 13, anon(4), { flip: true }); }
+      lantern(X + Math.round(w * 0.5), Y + 3);
+    }
+  }
   function drawRoomProps(id, X, Y, w, L) {
     const fy = Y + CH - 13; // feet line
     const byRole = (role) => meta.dwarves.filter((d) => d.role === role);
@@ -572,7 +624,11 @@ export function mount(view, params, ui) {
       for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(AW * 0.75 + Math.sin(p0 * 6 + k) * 3 + p0 * 10, 50 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); }
       const hs = meta.rooms.greathall;
       x.drawImage(cached(`hall:${hs}:${AW}`, AW, TOP_RAW, () => paintHall(hs)), 0, 0);
+      const hb = D.buildOf(meta, 'greathall'), hbp = hb && hb.start != null ? D.buildProgress(hb) : null;
+      if (hbp) { const cut = Math.round((HH + 4) * hbp.pct); x.save(); x.beginPath(); x.rect(HX - 2, HY - 2, HWf() + 4, cut); x.clip(); x.drawImage(cached(`hall:${hs + 1}:${AW}`, AW, TOP_RAW, () => paintHall(hs + 1)), 0, 0); x.restore(); }
       drawGate(meta.rooms.gatehouse);
+      const gb = D.buildOf(meta, 'gatehouse'), gbp = gb && gb.start != null ? D.buildProgress(gb) : null;
+      if (gbp) { const top = 86, bot = GB + 2, cut = Math.round((bot - top) * gbp.pct); x.save(); x.beginPath(); x.rect(0, top, HX - 3, cut); x.clip(); drawGate(meta.rooms.gatehouse + 1); x.restore(); scaffold(GX - 24, top + cut, 48, Math.max(6, bot - top - cut), 2); dustPuff(GX, top + cut + 2, 6, 5); }
       // hall life: braziers, chandeliers, dwarves
       const HW = HWf(), FLOOR = HY + HH - 6, nCol = 2 + hs;
       if (hs >= 3) for (let k = 0; k < nCol; k++) { const bx = HX + Math.round(((k + 0.5) / nCol) * HW) + 6; if (bx > HX + HW - 4) continue; px(bx - 2, FLOOR - 6, 5, 6, P.ink); px(bx - 1, FLOOR - 5, 3, 4, P.steel2); fire(bx - 1, FLOOR - 9, 3); glow(bx, FLOOR - 8, 12); }
@@ -588,7 +644,9 @@ export function mount(view, params, ui) {
         spr(['....oooooo....', '...oCCCCCCo...', '..oCCCCCCCCo..', '.oWWWWWWWWWWo.', '.oWwwwwwwwwWo.', '.oooooooooooo.', '..oKo....oKo..'], wx, 160, { o: P.ink, C: Pp.color, W: P.wood1, w: P.wood0, K: P.ink2 });
       });
       label(D.holdName(meta), 6, 12, 13, '#fff3d6');
-      label(hs ? `Great Hall · ${D.GRAND_STAGES.greathall[hs - 1]}` : 'Great Hall', HX + 3, HY + 6 - CUT, 10, '#f5e6c8');
+      if (hbp) { const HW0 = HWf(), cut = Math.round((HH + 4) * hbp.pct); scaffold(HX + 6, HY - 2 + cut, HW0 - 12, Math.max(8, HH - cut - 4), 3); dwarf(HX + Math.round(HW0 * 0.35), Math.min(HY + HH - 20, HY + cut - 12), anon(2), { hammer: true }); dustPuff(HX + HW0 / 2, HY + cut, 9, 4); }
+      label(hbp ? `Great Hall · ${STAGE_NAME[hbp.stage]} ${Math.round(hbp.pct * 100)}% · ${D.fmtDur(hbp.left)}` : hs ? `Great Hall · ${D.GRAND_STAGES.greathall[hs - 1]}` : 'Great Hall', HX + 3, HY + 6 - CUT, 10, hbp ? '#ffbf3a' : '#f5e6c8');
+      if (gbp) label(`Gatehouse · ${STAGE_NAME[gbp.stage]} ${Math.round(gbp.pct * 100)}% · ${D.fmtDur(gbp.left)}`, 3, 84 - CUT, 9, '#ffbf3a');
       x.restore(); lyOff = 0;
     }
     // rooms
@@ -596,11 +654,20 @@ export function mount(view, params, ui) {
       const r = roomRect(k);
       if (!vis(r.y, r.h)) return;
       const L = meta.rooms[id], locked = !D.roomUnlocked(meta, id), tier = locked ? 0 : roomTier(L);
-      x.drawImage(cached(`room:${id}:${tier}:${locked}:${r.w}`, r.w, CH, () => paintChamber(id, r.w, tier, locked)), r.x, r.y);
-      if (!locked && L > 0) drawRoomProps(id, r.x, r.y, r.w, L);
-      else if (!locked) { label('Not built yet', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.65)', 'center'); }
+      const B = !locked && D.buildOf(meta, id), bp = B && B.start != null ? D.buildProgress(B) : null;
+      if (bp && B.kind === 'new') drawNewBuild(id, r.x, r.y, r.w, bp);
+      else {
+        x.drawImage(cached(`room:${id}:${tier}:${locked}:${r.w}`, r.w, CH, () => paintChamber(id, r.w, tier, locked)), r.x, r.y);
+        // re-facing: the new stone climbs the wall from the floor up
+        if (bp && B.kind === 'reface') { const nt = roomTier(L + 1), rise = Math.round((CH - 13) * bp.pct); x.save(); x.beginPath(); x.rect(r.x, r.y + CH - 13 - rise, r.w, rise + 13); x.clip(); x.drawImage(cached(`room:${id}:${nt}:false:${r.w}`, r.w, CH, () => paintChamber(id, r.w, nt, false)), r.x, r.y); x.restore(); if (rise > 0 && rise < CH - 13) px(r.x + 1, r.y + CH - 13 - rise, r.w - 2, 1, P.ink); }
+        if (!locked && L > 0) drawRoomProps(id, r.x, r.y, r.w, L);
+        else if (!locked && !B) { label('Not built yet', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.65)', 'center'); }
+        if (bp && B.kind === 'reface') buildCrew(r.x, r.y, r.w, bp, (CH - 13) * bp.pct, roomTier(L + 1));
+      }
+      if (B && !bp && !locked) label('Waiting for builders', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.75)', 'center');
       label(D.ROOM[id].name, r.x + 4, r.y + 9, 10, locked ? 'rgba(255,255,255,.45)' : '#f5e6c8');
-      if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - 4, r.y + 9, 10, '#ffd34d', 'right');
+      if (bp) label(`${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)}`, r.x + r.w - 4, r.y + 9, 9, '#ffbf3a', 'right');
+      else if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - 4, r.y + 9, 10, '#ffd34d', 'right');
       if (locked) label(`🔒 ${D.layer(D.ROOM[id].unlock).name}`, r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.55)', 'center');
     });
     // mine layers
@@ -839,6 +906,13 @@ export function mount(view, params, ui) {
     const hurt = meta.dwarves.filter(D.isHurt);
     if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
+    // the builders' yard
+    if ((meta.builds || []).length) {
+      out.push(h('div', { class: 'dv-card dv-yard' }, h('b', {}, `Builders’ yard · ${Math.min(D.BUILD_CREWS, meta.builds.filter((b) => b.start != null).length)}/${D.BUILD_CREWS} crews at work`),
+        ...meta.builds.map((b) => { const bp = D.buildProgress(b); const what = b.kind === 'new' ? `Building the ${D.ROOM[b.room].name}` : b.kind === 'reface' ? `Re-facing the ${D.ROOM[b.room].name} in ${D.REFACE[b.from].stone}` : `${D.ROOM[b.room].name}: ${D.GRAND_STAGES[b.room][b.from]}`;
+          return h('div', { class: 'dv-build' }, h('small', {}, b.start == null ? `${what} · queued (${D.fmtDur(b.secs)})` : `${what} · ${STAGE_NAME[bp.stage]} · ${D.fmtDur(bp.left)} left`), h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (bp.pct * 100).toFixed(1) + '%' } }))); }),
+        h('small', { class: 'dv-dim' }, `Masons speed the work (now ${Math.round((1 - D.masonSpeed(meta)) * 100)}% faster). The war horn hurries the job nearest done.`)));
+    }
     // dig
     if (meta.dig) {
       const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
@@ -872,7 +946,9 @@ export function mount(view, params, ui) {
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why)),
+        h('div', { class: 'lbl' }, h('b', {}, room.name), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : c.why),
+          unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
+          c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
         unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok ? h('small', { class: 'dv-need' }, c.why)
           : roomBuyBtn(room, c)) : null));
     }
@@ -895,7 +971,8 @@ export function mount(view, params, ui) {
     const sub0 = one ? [c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : '', c.sc ? `+${f(c.sc.n)} ${STONE_SHORT[c.sc.type].toLowerCase()}` : ''].filter(Boolean).join(' ') || null
       : `×${b.n}${metals === 1 ? ' ' + barsTxt(b.bars) : metals > 1 ? ' + bars' : ''} ${stoneTxt(b.stone || [])}`;
     const can = one ? c.ok : b.n > 0 && meta.gold >= b.gold && b.bars.every((v, i) => meta.bars[i] >= v) && (b.stone || []).every((v, k) => meta.stone[k] >= v);
-    return btnBuy(f(gold), can, () => { const k = D.upgradeRoomN(meta, room.id, one ? 1 : b.n); if (k) { haptic(10); save(); refresh(); if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
+    const timed = one && c.secs;
+    return btnBuy(timed ? `${f(gold)} · ⏱ ${D.fmtDur(c.secs)}` : f(gold), can, () => { const k = D.upgradeRoomN(meta, room.id, one ? 1 : b.n); if (k) { haptic(10); save(); refresh(); if (D.buildOf(meta, room.id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs || D.buildOf(meta, room.id).secs)}.`, 2600); else if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
   }
   const stat = (l, v, cls = '') => h('div', { class: 'dv-stat ' + cls }, h('small', {}, l), h('b', {}, v));
   function roomEffect(id, r) {
@@ -1169,6 +1246,7 @@ export function mount(view, params, ui) {
     if (e.dead) return e.cause === 'old age' ? `${e.name} has died of old age, full of years.` : `${e.name} has fallen to ${e.cause}. The Deep demands its due.`;
     return `${e.name} was ${e.grave ? 'gravely ' : ''}hurt${e.wound ? `: ${e.wound}` : ` by ${e.cause}`}.`;
   }
+  function buildText(e) { return e.kind === 'new' ? `The ${D.ROOM[e.room].name} is raised! By pick and hammer!` : e.kind === 'reface' ? `The ${D.ROOM[e.room].name} now gleams in ${D.REFACE[e.level - 1].stone}.` : `The ${D.ROOM[e.room].name} is raised: ${D.GRAND_STAGES[e.room][e.level - 1]}!`; }
   function askPrisoner(p0, k) {
     const res = D.interrogate(meta, p0.id, k);
     if (!res) return;
@@ -1431,7 +1509,7 @@ export function mount(view, params, ui) {
       h('p', { class: 'hint', style: { textAlign: 'left' } }, room.desc + '.'),
       h('div', { class: 'big-result' }, unlocked ? roomEffect(id, r) : c.why, h('b', {}, room.grand ? `Stage ${meta.rooms[id]} of ${D.grandMax(id)}` : `Lv ${meta.rooms[id]}`)),
       unlocked ? h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { if (D.upgradeRoom(meta, id)) { haptic(10); save(); refresh(); close(); showRoom(id); } } },
-        c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc, c.sc)}`)) : null));
+        c.max ? 'Complete' : c.why && !c.ok ? c.why : `${room.grand ? 'Build next stage' : 'Upgrade'} · ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`)) : null));
   }
   function showAway() {
     const p = meta.pending;
@@ -1453,6 +1531,7 @@ export function mount(view, params, ui) {
     const caps = won.reduce((a, x) => a + (x.captured || 0), 0);
     if (caps) list.push(line('Captives taken', `${caps} (see the Watch tab)`));
     if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
+    for (const e of (p.built || [])) list.push(line(buildText(e), '🏗'));
     for (const e of (p.peril || [])) list.push(line(perilText(e), e.dead ? '✝' : e.name && !e.old ? 'resting' : ''));
     for (const r0 of p.raids) for (const n of (r0.dead || [])) list.push(line(`${n} fell in battle`, '✝'));
     for (const r0 of p.raids) for (const n of (r0.hurt || [])) list.push(line(`${n} wounded in battle`, 'resting'));
@@ -1537,7 +1616,7 @@ export function mount(view, params, ui) {
     if (!haul) return;
     shake = 8; haptic(40);
     floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.35, text: `+${f(haul.gold)}`, col: '#ffd34d', t: 0 });
-    toast('By pick and hammer! The war horn sounds and a double shift of work pours in.', 2600);
+    toast(`By pick and hammer! The war horn sounds and a double shift of work pours in${haul.hurried ? `, and the builders gain ${D.fmtDur(haul.hurried)}` : ''}.`, 2800);
     save(); refresh();
   }
 
@@ -1555,6 +1634,7 @@ export function mount(view, params, ui) {
     const dt = Math.min(5, (t - lastTick) / 1000); lastTick = t;
     const tr = D.tick(meta, dt);
     for (const e of (tr.peril || [])) toast(perilText(e), 3400);
+    for (const e of (tr.built || [])) { toast(buildText(e), 3200); haptic(30); fit(); }
     meta.lastSeen = D.now();
     const dug = D.checkDig(meta);
     if (dug) { digNews.push(dug); fit(); showNews(); }
