@@ -395,12 +395,17 @@ export function mount(view, params, ui) {
     // carved windows: more of them as the hold grows, lit warm at night
     const spots = winSpots(g);
     spots.forEach(([wx, wy], k) => {
-      const big = g >= 3 && k % 3 === 0, w = big ? 5 : 3, h0 = big ? 6 : 4;
-      px(wx - 1, wy - 1, w + 2, h0 + 2, P.ink);
-      const lit = !day || hash(k, 5) < 0.3;
-      px(wx, wy, w, h0, lit ? (day ? '#d9962e' : P.fire1) : '#2a1f28');
-      if (lit) { px(wx, wy, w, 1, day ? P.gold : P.fire0); if (!day) glow(wx + w / 2, wy + h0 / 2, 7); }
-      if (big) { px(wx + 2, wy, 1, h0, P.ink); px(wx - 2, wy + h0 + 1, w + 4, 1, P.rock4); px(wx - 2, wy + h0, w + 4, 1, P.rock0); } // a balcony ledge
+      const big = g >= 3 && k % 3 === 0, lit = !day || hash(k, 5) < 0.3;
+      if (big) { // a balcony: an arched alcove cut into the rock, with a stone rail
+        px(wx - 1, wy - 2, 7, 10, P.ink); px(wx, wy - 3, 5, 1, P.ink);
+        px(wx, wy - 2, 5, 8, lit ? (day ? '#a8682e' : '#c9732e') : '#2a1f28');
+        px(wx - 2, wy + 6, 9, 1, P.rock0); px(wx - 2, wy + 7, 9, 1, P.rock3); for (let i = 0; i < 9; i += 2) px(wx - 2 + i, wy + 4, 1, 2, P.rock0);
+        if (lit && !day) glow(wx + 2, wy + 1, 8);
+        return;
+      }
+      px(wx - 1, wy - 1, 5, 6, P.ink);
+      px(wx, wy, 3, 4, lit ? (day ? '#d9962e' : P.fire1) : '#2a1f28');
+      if (lit) { px(wx, wy, 3, 1, day ? P.gold : P.fire0); if (!day) glow(wx + 1.5, wy + 2, 7); }
     });
     // banners in the clan's colors
     if (g >= 2) for (const f0 of g >= 4 ? [0.15, 0.38, 0.62, 0.85] : [0.25, 0.75]) {
@@ -755,7 +760,12 @@ export function mount(view, params, ui) {
       const g = growStage(), clanHood = (meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId) || meta.dwarves[0] || { hood: P.red }).hood || P.red;
       x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, UP + TOP_RAW, () => paintFace(g, day, clanHood)), 0, -UP);
       // a dwarf steps out on a balcony now and then
-      if (g >= 3) winSpots(g).filter((_, k) => k % 3 === 0).slice(0, 3).forEach(([wx, wy], k) => { if (Math.sin(clock * 0.35 + k * 2.1) < 0.2) return; x.save(); x.beginPath(); x.rect(wx - 1, wy - 6, 7, 12); x.clip(); dwarf(wx - 2, wy - 3, anon(k + 5)); x.restore(); });
+      if (g >= 3) winSpots(g).filter((_, k) => k % 3 === 0).slice(0, 4).forEach(([wx, wy], k) => {
+        if (Math.sin(clock * 0.35 + k * 2.1) < 0.1) return;
+        const d = anon(k + 5), bx = wx + 1, by = wy - 1; // a small figure at the rail: helm, face, beard, hood
+        px(bx, by, 3, 1, P.steel1); px(bx, by + 1, 3, 1, P.skin); px(bx, by + 2, 3, 2, d.beard); px(bx - (k % 2 ? 0 : 0), by + 4, 3, 1, d.hood);
+        px(wx - 2, wy + 4, 9, 1, P.rock0); for (let i = 0; i < 9; i += 2) px(wx - 2 + i, wy + 5, 1, 1, P.rock0); // the rail in front
+      });
       // the peak: a flag once the hold is known, a beacon fire for a great one
       { const pk = M().slice(0, -2).reduce((a, b) => (b[1] < a[1] ? b : a)), pkx = Math.round(pk[0]), pky = Math.round(pk[1]);
         if (g >= 4) { px(pkx - 3, pky - 3, 7, 3, P.ink); px(pkx - 2, pky - 3, 5, 2, P.rock2); fire(pkx - 2, pky - 7, 5); for (let k = 0; k < 3; k++) { const p0 = (clock * 0.25 + k / 3) % 1; px(pkx + p0 * 8, pky - 10 - p0 * 16, 2 + p0 * 2, 2 + p0 * 2, `rgba(200,200,210,${0.5 * (1 - p0)})`); } glow(pkx, pky - 6, 16); }
