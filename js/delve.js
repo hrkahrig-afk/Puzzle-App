@@ -165,8 +165,11 @@ export function mount(view, params, ui) {
     pix.width = AW; pix.height = AH;
     x = pix.getContext('2d');
     bgCache.clear();
-    spacer.style.height = Math.max(0, totalH() + SCENE_PAD - VH) + 'px';
+    spacer.style.height = Math.max(0, totalH() + UP * U + SCENE_PAD - VH) + 'px';
+    // open at the hall, with the mountain rising above
+    if (!fitted) { fitted = true; scroller.scrollTop = Math.round(UP * U); }
   }
+  let fitted = false;
 
   // ---------- palette and materials ----------
   const P = {
@@ -281,24 +284,81 @@ export function mount(view, params, ui) {
   }
   const veinCache = bgCache; // cleared on new holds too
 
-  // ---------- the mountain top: sky, the gate on the left slope, the Great Hall in its heart ----------
-  const M = () => [[0, 132], [14, 100], [34, 78], [56, 62], [AW * 0.49, 52], [AW * 0.61, 40], [AW * 0.72, 50], [AW * 0.82, 46], [AW, 64], [AW, TOP_RAW], [0, TOP_RAW]];
+  // ---------- the mountain: the hold is cut into the foot of a great peak that rises far above ----------
+  // UP art pixels of mountain lie above the usual view; the scene opens at the hall and scrolls up to the summit
+  const UP = 300;
+  // the ridge: x as a share of the width, y in art pixels (negative is above the usual view)
+  const RIDGE = [[0, 120], [0.04, 108], [0.07, 113], [0.1, 92], [0.13, 98], [0.17, 74], [0.2, 80], [0.24, 50], [0.27, 58], [0.3, 22], [0.33, 30], [0.36, -14], [0.39, -6],
+    [0.42, -52], [0.45, -44], [0.48, -92], [0.51, -84], [0.54, -126], [0.57, -118], [0.6, -164], [0.63, -156], [0.66, -198], [0.69, -190], [0.72, -212], [0.75, -194],
+    [0.78, -200], [0.81, -160], [0.84, -166], [0.88, -122], [0.91, -128], [0.95, -88], [1, -96]];
+  let mShape = null, mKey = 0;
+  const M = () => { if (mKey !== AW) { mKey = AW; mShape = RIDGE.map(([a, b]) => [a * AW, b]).concat([[AW, TOP_RAW], [0, TOP_RAW]]); } return mShape; };
   function ridgeY(X) { const m = M(); for (let i = 0; i + 1 < m.length - 2; i++) { const [a, b] = m[i], [c2, d] = m[i + 1]; if (X >= a && X <= c2) return b + ((X - a) / (c2 - a)) * (d - b); } return TOP_RAW; }
   const GX = 30, GB = 168;
   const HX = 52, HY = 92, HH = 84;
   const HWf = () => AW - HX - 2;
+  // painted into a canvas UP + TOP_RAW tall (the painter shifts down by UP itself)
   function paintMountain(day) {
-    const sky = day ? P.sky : P.night;
-    for (let k = 0; k < 4; k++) { px(0, k * 40, AW, 40, sky[k]); for (let i = 0; i < AW; i++) if ((i + k) % 2 === 0 && k < 3) px(i, k * 40 + 38, 1, 2, sky[k + 1]); }
-    if (!day) for (let k = 0; k < 40; k++) px(hash(k, 1) * AW, CUT + hash(1, k) * 60, 1, 1, '#fff');
-    x.fillStyle = day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 84); [[AW * 0.14, 62], [AW * 0.3, 76], [AW * 0.47, 56], [AW * 0.64, 72], [AW * 0.8, 58], [AW, 74], [AW, TOP_RAW], [0, TOP_RAW]].forEach(([a, b]) => x.lineTo(a, b)); x.fill();
+    x.translate(0, UP);
+    const sky = day ? ['#3f6fc0', '#4f80cc', ...P.sky] : ['#080b24', '#0b0f2c', ...P.night];
+    const band = (UP + TOP_RAW) / sky.length;
+    for (let k = 0; k < sky.length; k++) { const y0 = -UP + k * band; px(0, y0, AW, band + 1, sky[k]); if (k + 1 < sky.length) for (let i = 0; i < AW; i++) if ((i + k) % 2 === 0) px(i, y0 + band - 2, 1, 2, sky[k + 1]); }
+    if (!day) for (let k = 0; k < 90; k++) px(hash(k, 1) * AW, -UP + hash(1, k) * (UP + 60), 1, 1, k % 7 ? '#ffffff' : '#ffe9a8');
+    // a far range behind, jagged and pale
+    x.fillStyle = day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 60);
+    [[0.05, 30], [0.09, 40], [0.14, 6], [0.19, 20], [0.24, -8], [0.3, 12], [0.36, -20], [0.4, -10], [0.5, -40], [0.58, -24], [0.66, -50], [0.72, -36], [0.8, -62], [0.86, -40], [0.93, -56], [1, -30]].forEach(([a, b]) => x.lineTo(a * AW, b));
+    x.lineTo(AW, TOP_RAW); x.lineTo(0, TOP_RAW); x.fill();
     const m = M();
-    x.fillStyle = day ? P.rock1 : '#4a4152'; x.beginPath(); m.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.fill();
-    for (let X = 0; X < AW; X++) px(X, Math.ceil(ridgeY(X)), 1, 1, P.ink2);
-    for (let k = 0; k < 30; k++) { const sy = 20 + k * 5; for (let X = 0; X < AW; X++) if (sy > ridgeY(X) + 1) px(X, sy, 1, 1, k % 3 ? (day ? P.rock2 : '#3d3442') : (day ? P.rock0 : '#5a4f62')); }
-    for (let X = Math.round(AW * 0.61); X < AW; X++) for (let Y = Math.ceil(ridgeY(X)) + 1; Y < TOP_RAW; Y++) if ((X + Y) % 2 === 0) px(X, Y, 1, 1, 'rgba(36,26,36,0.14)');
-    const sx = AW * 0.61;
-    x.fillStyle = day ? P.snow : '#c9d3f0'; x.beginPath(); [[sx - 12, 52], [sx, 40], [sx + 12, 49], [sx + 8, 51], [sx + 4, 48], [sx + 1, 53], [sx - 4, 49], [sx - 8, 54]].forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.fill();
+    const R = day ? [P.rock0, P.rock1, P.rock2, P.rock3, P.rock4] : ['#6a5f74', '#4a4152', '#3d3442', '#2e2733', '#231d27'];
+    x.fillStyle = R[1]; x.beginPath(); m.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.fill();
+    // the far side of the summit lies in shadow
+    const pk = m.slice(0, -2).reduce((a, b) => (b[1] < a[1] ? b : a));
+    for (let X = Math.round(pk[0]) - 30; X < AW; X++) { const fade = Math.min(0.55, Math.max(0, (X - pk[0] + 30) / 70)); for (let Y = Math.ceil(ridgeY(X)) + 1; Y < HY - 4; Y++) if (hash(X, Y) < fade) px(X, Y, 1, 1, 'rgba(36,26,36,0.22)'); }
+    // light from the left: faces that climb to the right catch it, faces that fall away are in shadow
+    for (let X = 0; X < AW; X++) {
+      const ry = Math.ceil(ridgeY(X)), sl = ridgeY(Math.min(AW, X + 2)) - ridgeY(Math.max(0, X - 2));
+      const lit = sl < -1, dark = sl > 1, bd = 12 + Math.round(hash(X, 3) * 10);
+      for (let Y = ry + 1; Y < Math.min(TOP_RAW, ry + bd + 16); Y++) {
+        const dpt = Y - ry;
+        if (lit && (dpt < bd || (dpt < bd + 8 && (X + Y) % 2 === 0))) px(X, Y, 1, 1, R[0]);
+        else if (dark && (dpt < bd + 4 || (dpt < bd + 14 && (X + Y) % 2 === 0))) px(X, Y, 1, 1, R[2]);
+      }
+      px(X, ry, 1, 1, P.ink2);
+    }
+    // great cliffs: tall dark buttresses and ledges down the face
+    for (let k = 0; k < 9; k++) {
+      const bx = Math.round(AW * (0.32 + 0.07 * k + 0.03 * hash(k, 41))), by = Math.ceil(ridgeY(bx)) + 14 + Math.round(hash(41, k) * 20), bh = 30 + Math.round(hash(k, 42) * 50);
+      for (let j = 0; j < bh && by + j < HY - 6; j++) { const w0 = 2 + ((j >> 3) % 2); px(bx, by + j, 1, 1, R[3]); px(bx + 1, by + j, w0 - 1, 1, R[2]); px(bx - 1, by + j, 1, 1, R[0]); }
+    }
+    for (let k = 0; k < 14; k++) {
+      const lx = Math.round(hash(k, 51) * AW), ly = Math.ceil(ridgeY(lx)) + 10 + Math.round(hash(51, k) * 90), lw = 6 + Math.round(hash(k, 52) * 12);
+      if (ly > HY - 8) continue;
+      px(lx, ly, lw, 1, R[0]); px(lx + 1, ly + 1, lw - 1, 1, R[3]);
+    }
+    // cracks
+    for (let k = 0; k < Math.round(AW / 2); k++) {
+      const cx = Math.round(hash(k, 21) * AW), top = Math.ceil(ridgeY(cx)) + 4 + Math.round(hash(21, k) * 120), len = 4 + Math.round(hash(k, 22) * 10);
+      if (top + len > HY - 4 && cx > HX - 4) continue;
+      if (top + len > TOP_RAW) continue;
+      for (let j = 0; j < len; j++) px(cx + (j % 4 === 3 ? 1 : 0) * Math.sign(hash(k, 23) - 0.5), top + j, 1, 1, R[3]);
+      px(cx - 1, top, 1, Math.min(3, len), R[0]);
+    }
+    // snow: a heavy cap on the summit, lighter on the high crags
+    for (let i = 1; i < m.length - 3; i++) {
+      const [pxx, py] = m[i];
+      if (py > -100 || !(py < m[i - 1][1] && py < m[i + 1][1])) continue;
+      const depth = 7 + Math.round((-100 - py) / 11);
+      for (let X = Math.round(pxx - 26); X <= Math.round(pxx + 26); X++) {
+        if (X < 0 || X >= AW) continue;
+        const ry = Math.ceil(ridgeY(X)), bot = Math.round(py + depth + 3 * Math.sin(X * 0.7 + i) + 2 * Math.sin(X * 1.9) - Math.abs(X - pxx) * 0.45);
+        if (ry >= bot) continue;
+        const sl = ridgeY(Math.min(AW, X + 2)) - ridgeY(Math.max(0, X - 2));
+        for (let Y = ry; Y < bot; Y++) px(X, Y, 1, 1, X > pk[0] + 2 || (sl > 1 && Y - ry > 2) ? (day ? P.snow1 : '#9aa6c8') : (day ? P.snow : '#c9d3f0'));
+        if (hash(X, 33) < 0.12) px(X, bot, 1, 2 + Math.round(hash(33, X) * 4), day ? P.snow1 : '#9aa6c8'); // snow in the gullies
+      }
+    }
+    // pines on the lower left slopes
+    for (const [tx, ty] of [[0.02, 118], [0.09, 104], [0.15, 92]]) { const X0 = Math.round(tx * AW); if (ty > ridgeY(X0 + 5) + 2) spr(PINE, X0, ty, { o: P.ink, L: day ? P.leaf0 : '#2a4a2e', l: P.leaf1, T: P.wood2 }); }
     // grass by the gate
     px(0, 168, HX, 12, day ? P.grass1 : '#2f4a22'); for (let i = 0; i < HX; i += 2) px(i, 168, 1, 1, day ? P.grass0 : '#3f5f2c'); px(0, 178, HX, 2, P.grass2);
     for (let k = 0; k < 6; k++) px(2 + hash(k, 9) * 40, 171 + hash(9, k) * 6, 1, 1, [P.red, P.gold, P.cream][k % 3]);
@@ -313,9 +373,9 @@ export function mount(view, params, ui) {
   function winSpots(g) {
     const key = `${g}:${AW}`;
     if (spotMemo.has(key)) return spotMemo.get(key);
-    const HW = HWf(), nWin = [0, 4, 8, 13, 18][g], spots = [];
+    const HW = HWf(), nWin = [0, 5, 10, 16, 24][g], spots = [];
     for (let k = 0, tries = 0; spots.length < nWin && tries < 400; tries++, k++) {
-      const wx = Math.round(HX + 6 + hash(k, 77) * (HW - 14)), top = Math.ceil(ridgeY(wx)) + 7, bot = HY - 8;
+      const wx = Math.round(HX + 6 + hash(k, 77) * (HW - 14)), top = Math.max(Math.ceil(ridgeY(wx)) + 7, HY - [0, 40, 70, 110, 160][g]), bot = HY - 8;
       if (bot - top < 6) continue;
       const wy = Math.round(top + hash(77, k) * (bot - top - 5));
       if (spots.some(([a, b]) => Math.abs(a - wx) < 8 && Math.abs(b - wy) < 8)) continue;
@@ -326,6 +386,7 @@ export function mount(view, params, ui) {
     return spots;
   }
   function paintFace(g, day, hood) {
+    x.translate(0, UP);
     const HW = HWf();
     // the road to the gate
     if (g >= 1) { for (let X = 0; X < GX + 6; X++) { px(X, 174, 1, 3, (X % 4) ? '#9a8a78' : '#7d6e60'); if (X % 4 === 0) px(X, 174, 1, 1, '#b5a592'); } px(0, 177, GX + 6, 1, P.rock3); }
@@ -667,7 +728,7 @@ export function mount(view, params, ui) {
     const dt = Math.min(0.1, (nowp - last) / 1000); last = nowp; clock += dt;
     if (page) { raf = requestAnimationFrame(draw); return; }
     R0 = D.rates(meta);
-    const top = Math.round(scroller.scrollTop / U);
+    const top = Math.round(scroller.scrollTop / U) - UP; // in scene pixels: negative while looking up the mountain
     labels = []; lights = [];
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, AW, AH);
@@ -678,23 +739,24 @@ export function mount(view, params, ui) {
     const day = hr >= 6 && hr < 19;
     const vis = (y0, h0) => y0 < top + AH && y0 + h0 > top;
     // mountain and hall
-    if (vis(0, TOP_H)) {
+    if (vis(-UP, TOP_H + UP)) {
       x.save(); x.translate(0, -CUT); lyOff = -CUT;
-      x.drawImage(cached(`mtn:${day}:${AW}`, AW, TOP_RAW, () => paintMountain(day)), 0, 0);
+      x.drawImage(cached(`mtn:${day}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(day)), 0, -UP);
       // clouds
-      if (day) for (const [cx, cy] of [[AW * 0.3, CUT + 10], [AW * 0.8, CUT + 22]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, '#fff'); px(cx2 + 4, cy - 3, 9, 3, '#fff'); px(cx2 + 1, cy + 3, 16, 1, '#dfe9f2'); }
+      if (day) for (const [cx, cy] of [[AW * 0.04, 50], [AW * 0.1, -70], [AW * 0.8, -205], [AW * 0.2, -170]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, '#fff'); px(cx2 + 4, cy - 3, 9, 3, '#fff'); px(cx2 + 1, cy + 3, 16, 1, '#dfe9f2'); }
       else { px(14, CUT + 8, 7, 7, '#e9eefc'); px(16, CUT + 7, 3, 1, '#e9eefc'); }
+      for (let k = 0; k < 3; k++) { const my = -40 - k * 9, mx = ((clock * (3 + k) + k * 70) % (AW + 80)) - 60; px(mx, my, 50 + k * 10, 3, `rgba(255,255,255,${day ? 0.32 : 0.12})`); px(mx + 8, my - 2, 30, 2, `rgba(255,255,255,${day ? 0.22 : 0.08})`); }
       if (day) { px(14, CUT + 6, 9, 9, '#f6c66a'); px(15, CUT + 7, 7, 7, '#fff1b0'); }
       // forge smoke from the peak vents
-      px(AW * 0.75, 52, 3, 4, P.ink);
-      for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(AW * 0.75 + Math.sin(p0 * 6 + k) * 3 + p0 * 10, 50 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); }
+      { const vx = Math.round(AW * 0.8), vy = Math.ceil(ridgeY(vx)) + 2; px(vx, vy, 3, 4, P.ink);
+        for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(vx + Math.sin(p0 * 6 + k) * 3 + p0 * 10, vy - 2 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); } }
       // the hold grows: windows, balconies, banners, road
       const g = growStage(), clanHood = (meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId) || meta.dwarves[0] || { hood: P.red }).hood || P.red;
-      x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, TOP_RAW, () => paintFace(g, day, clanHood)), 0, 0);
+      x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, UP + TOP_RAW, () => paintFace(g, day, clanHood)), 0, -UP);
       // a dwarf steps out on a balcony now and then
       if (g >= 3) winSpots(g).filter((_, k) => k % 3 === 0).slice(0, 3).forEach(([wx, wy], k) => { if (Math.sin(clock * 0.35 + k * 2.1) < 0.2) return; x.save(); x.beginPath(); x.rect(wx - 1, wy - 6, 7, 12); x.clip(); dwarf(wx - 2, wy - 3, anon(k + 5)); x.restore(); });
       // the peak: a flag once the hold is known, a beacon fire for a great one
-      { const pkx = Math.round(AW * 0.61), pky = 40;
+      { const pk = M().slice(0, -2).reduce((a, b) => (b[1] < a[1] ? b : a)), pkx = Math.round(pk[0]), pky = Math.round(pk[1]);
         if (g >= 4) { px(pkx - 3, pky - 3, 7, 3, P.ink); px(pkx - 2, pky - 3, 5, 2, P.rock2); fire(pkx - 2, pky - 7, 5); for (let k = 0; k < 3; k++) { const p0 = (clock * 0.25 + k / 3) % 1; px(pkx + p0 * 8, pky - 10 - p0 * 16, 2 + p0 * 2, 2 + p0 * 2, `rgba(200,200,210,${0.5 * (1 - p0)})`); } glow(pkx, pky - 6, 16); }
         else if (g >= 2) { px(pkx, pky - 12, 1, 12, P.ink2); const wv = Math.sin(clock * 4) > 0 ? 1 : 0; px(pkx + 1, pky - 12, 7, 4, clanHood); px(pkx + 1, pky - 12, 7, 1, P.gold); px(pkx + 8, pky - 11 + wv, 1, 2, clanHood); } }
       // ravens on the wing while parties are out on the road
@@ -899,7 +961,7 @@ export function mount(view, params, ui) {
   // ---------- taps on the scene ----------
   canvas.addEventListener('click', (e) => {
     const rect0 = canvas.getBoundingClientRect();
-    const ax = (e.clientX - rect0.left) / U, ay = (e.clientY - rect0.top + scroller.scrollTop) / U;
+    const ax = (e.clientX - rect0.left) / U, ay = (e.clientY - rect0.top + scroller.scrollTop) / U - UP;
     if (vein) {
       const vy = LAYERS_Y + vein.layer * LAYER_H + 30;
       if (Math.hypot(ax - vein.x * AW, ay - vy) < 16) {
@@ -910,6 +972,7 @@ export function mount(view, params, ui) {
         haptic(20); vein = null; save(); refresh(); return;
       }
     }
+    if (ay < 0) return; // up the mountain
     if (ay < TOP_H) {
       const ry = ay + CUT;
       if (ax >= HX && ry >= HY - 4) return showRoom('greathall');
@@ -2258,7 +2321,7 @@ export function mount(view, params, ui) {
             h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
               c2();
               const c3 = sheet(`A new hold beneath ${m.name}`, founderForm({ askHold: true, holdNot: Object.values(meta.holdNames || {}), intro: 'Name the new hold and choose its founder. Their specialty shapes this hold; your old founders stay on as veterans of the clan.', confirm: 'Set out', onDone: (f0) => {
-                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = 0; toast(`By pick and hammer! ${meta.founder.name} founds ${D.holdName(meta)} beneath ${m.name}.`, 3000);
+                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = Math.round(UP * U); toast(`By pick and hammer! ${meta.founder.name} founds ${D.holdName(meta)} beneath ${m.name}.`, 3000);
               } }));
             } }, 'Choose a founder'))));
       } }, h('b', {}, m.name), h('small', {}, m.desc)))));
@@ -2302,7 +2365,7 @@ export function mount(view, params, ui) {
   function refresh() {
     if ((meta.banishNews || []).length && !document.querySelector('.sheet')) showBanish();
     renderRes(); renderHorn(); renderBody();
-    spacer.style.height = Math.max(0, totalH() + SCENE_PAD - VH) + 'px';
+    spacer.style.height = Math.max(0, totalH() + UP * U + SCENE_PAD - VH) + 'px';
   }
   let lastTick = performance.now(), saveT = 0, bodyT = 0;
   const iv = setInterval(() => {
