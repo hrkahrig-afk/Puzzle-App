@@ -127,7 +127,7 @@ function buyLoop(horizonH) {
 }
 // events and expeditions: the sim player picks what looks best, and sends parties when the odds are good
 if (process.env.NOTALES) D.setTalesOn(false);
-const TL = { answered: 0, worth: 0, sent: 0, win: 0, part: 0, fail: 0, dead: 0 };
+const TL = { answered: 0, worth: 0, sent: 0, win: 0, part: 0, fail: 0, lost: 0, dead: 0 };
 function tales() {
   for (const ev of D.pendingEvents(meta).slice()) {
     const v = D.eventView(meta, ev);

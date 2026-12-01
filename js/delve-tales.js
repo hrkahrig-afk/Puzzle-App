@@ -447,4 +447,35 @@ export const DISPATCH = {
     'The party turns for home.',
     '{a} sends word: they are coming home.',
   ],
+  // the last word from a party that will not come home
+  last: [
+    '{a} writes in a shaking hand: {foe} on every side. We will try for the high pass tonight.',
+    'The note is short and spattered: the tunnel fell behind us. We go on, for there is no going back.',
+    '{b} is hurt. {a} writes that they will rest a day in a cave they do not like.',
+    'Water is rising in the lower roads. {a} means to climb, and hopes the ropes hold.',
+    'Something has followed them three nights now. {a} says they will turn and face it at dawn.',
+    'They have lost the road. {a} writes that the old marks lead somewhere none of them knows.',
+  ],
+  // the answer when a raven calling them home finds them
+  recall: [
+    'Your word reached us. We turn for home.',
+    '{a} has your message. They are packing up and coming home.',
+    'We read your word by the fire. {a} says the hold knows best. Home, then.',
+    'Your raven found us in time. We are coming back.',
+  ],
 };
+// how a raven's message opens (a party sends news home by raven)
+export const RAVEN_OPEN = [
+  'A raven comes to the gate tower with word from the party:',
+  'A raven lands on the sill, a note tied to its leg:',
+  'A tired raven comes in from the road. The note is in {a}’s hand:',
+  'A raven arrives, wet and cross, with news:',
+  'The rookery keeper brings a note a raven carried home:',
+  'A raven drops out of the dark with a message from {a}:',
+];
+// what the party found when they turned back early
+export const RECALLED = [
+  'They came home early at your call, with little to show but their lives.',
+  'They turned back as you asked. They found a little on the way, and nothing more.',
+  'Home ahead of time and footsore. The road will keep its secrets for now.',
+];

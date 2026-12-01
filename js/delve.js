@@ -925,6 +925,7 @@ export function mount(view, params, ui) {
   function advisorNeeds() {
     const r = D.rates(meta), out = [], pc = (v) => `${Math.round(v * 100)}%`;
     for (const ev of D.pendingEvents(meta)) { const v = D.eventView(meta, ev); if (v) out.push({ key: 'ev:' + ev.uid, ic: '📜', t: v.title, s: `A matter for the hold. It waits ${D.fmtDur(Math.max(0, (v.until - D.now()) / 1000))} for an answer.`, go: 'Decide', fn: () => showEvent(ev.uid) }); }
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const pv = D.partyView(meta, p0); if (pv.overdue) out.push({ key: 'over:' + p0.uid, tab: 'clan', ic: '🐦', t: `No word from ${pv.names.join(', ')}`, s: `${pv.name} · overdue, last word ${D.fmtDur(pv.quiet)} ago`, go: 'See', fn: () => openPage('clan', 'exped') }); }
     for (const rep of D.unseenReports(meta)) out.push({ key: 'rep:' + rep.uid, ic: '🧭', t: `${rep.names.join(', ')} ${rep.names.length > 1 ? 'are' : 'is'} back`, s: rep.name, go: 'Read', fn: () => showReport(rep.uid) });
     { const ex = meta.exped; if (ex && D.expedUnlocked(meta) && ex.leads.length && ex.parties.length < D.maxParties(meta)) out.push({ key: 'lead:' + ex.leads.map((l) => l.uid).join(','), tab: 'clan', ic: '🧭', t: ex.leads.length > 1 ? `Word of ${ex.leads.length} expeditions` : 'Word of an expedition', s: ex.leads.map((l) => D.leadView(meta, l).name).join(' · '), go: 'See', fn: () => openPage('clan', 'exped') }); }
     const odds = D.raidOdds(r.defense, r.threat);
@@ -978,7 +979,7 @@ export function mount(view, params, ui) {
     if (meta.dig) bits.push(`⛏ ${D.layer(meta.dig.layer).name} · ${D.fmtDur(Math.max(0, (meta.dig.endAt - D.now()) / 1000))} left`);
     const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end);
     if (act.length) { const bp = D.buildProgress(act[0]); bits.push(`🏗 ${D.ROOM[act[0].room].name} · ${D.fmtDur(bp.left)}${meta.builds.length > 1 ? ` · +${meta.builds.length - 1} more` : ''}`); }
-    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${D.fmtDur(Math.max(0, (p0.end - D.now()) / 1000))}`);
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${p0.end <= D.now() ? 'overdue' : D.fmtDur((p0.end - D.now()) / 1000)}`);
     const evs = D.pendingEvents(meta);
     evPill.hidden = !evs.length;
     if (evs.length) { const v0 = D.eventView(meta, evs[0]); evPill.textContent = `📜 ${v0 ? v0.title : 'A matter for the hold'}${evs.length > 1 ? `  +${evs.length - 1}` : ''}`; }
@@ -1513,6 +1514,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
         e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
+        e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
         e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
@@ -1771,6 +1773,7 @@ export function mount(view, params, ui) {
     close = sheet(null, h('div', { class: 'dv-ev' },
       h('div', { class: 'dv-kicker' }, `${v.chain ? 'The story continues' : 'A matter for the hold'} · decide within ${left}`),
       h('h3', { class: 'dv-ev-title' }, v.title),
+      v.from ? h('div', { class: 'dv-from' }, h('small', {}, `Follows “${v.from.title}” · ${ago(v.from.at)}`), h('span', {}, `You chose: ${v.from.choice}. ${v.from.text}`)) : null,
       h('p', { class: 'dv-story' }, v.text),
       ...v.choices.map((c) => h('button', { class: 'dv-choice' + (c.ok ? '' : ' locked'), disabled: !c.ok, onclick: () => {
         const res = D.answerEvent(meta, ev.uid, c.k);
@@ -1792,6 +1795,23 @@ export function mount(view, params, ui) {
   }
   // ----- expeditions -----
   const DANGER_CLS = ['good', '', 'risk', 'bad'];
+  const RESULT_WORD = { win: 'a triumph', part: 'some success', fail: 'a hard road', recalled: 'called home early', lost: 'lost on the road' };
+  // a line from the road; news sent home comes by raven
+  const dispEls = (l) => (l.kind === 'raven' || (!l.kind && l.open)) ? h('span', {}, h('em', { class: 'dv-raven' }, `🐦 ${l.open || 'A raven brings word:'} `), l.text) : l.kind === 'sent' ? h('em', { class: 'dv-raven' }, `🐦 ${l.text}`) : l.kind === 'silence' ? h('em', { class: 'dv-dim' }, l.text) : h('span', {}, l.text);
+  function showRecall(uid) {
+    const p0 = D.expedOf(meta).parties.find((x) => x.uid === uid);
+    if (!p0) return;
+    const pv = D.partyView(meta, p0);
+    let close = null;
+    close = sheet(null, h('div', { class: 'dv-ev' },
+      h('div', { class: 'dv-kicker' }, `${pv.name} · ${pv.names.join(', ')}`),
+      h('h3', { class: 'dv-ev-title' }, 'Call them home?'),
+      h('p', { class: 'dv-story' }, `A raven will fly out with your word. If it finds them, they turn back at once and come home with whatever they have found so far: little or nothing, but most of the harm ahead is spared.`),
+      h('div', { class: 'dv-now' }, h('div', { class: 'wide' }, h('small', {}, 'Raven finds them'), h('b', {}, `${Math.round(pv.ravenOdds * 100)}%`)), h('div', { class: 'wide' }, h('small', {}, 'Answer in'), h('b', {}, 'a few hours'))),
+      h('p', { class: 'hint' }, 'The roads are dangerous and ravens go astray. If no answer comes back, you can send another.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => close() }, 'Let them go on'),
+        h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { if (D.recallParty(meta, uid)) { haptic(15); save(); refresh(); close(); toast('🐦 The raven is away.', 2400); } } }, 'Send the raven'))));
+  }
   const dayOf = (at, start) => `Day ${Math.floor((at - start) / 86400000) + 1}`;
   function expedPart() {
     const ex = D.expedOf(meta);
@@ -1800,10 +1820,13 @@ export function mount(view, params, ui) {
     if (!ex.parties.length) out.push(h('p', { class: 'hint' }, 'No party is out. Heroes on the road stop their work at home until they return.'));
     for (const p0 of ex.parties) {
       const pv = D.partyView(meta, p0);
-      out.push(h('div', { class: 'dv-card dv-party' }, h('div', { class: 'dv-row' }, h('b', {}, pv.name), h('small', {}, `${D.fmtDur(pv.left)} left`)),
+      out.push(h('div', { class: 'dv-card dv-party' }, h('div', { class: 'dv-row' }, h('b', {}, pv.name), h('small', { class: pv.overdue ? 'dv-warn-txt' : '' }, pv.overdue ? 'Overdue' : `${pv.recalled ? 'home in ' : ''}${D.fmtDur(pv.left)}${pv.recalled ? '' : ' left'}`)),
         h('div', { class: 'dv-bar' }, h('i', { style: { width: (pv.pct * 100).toFixed(1) + '%' } })),
         h('small', {}, pv.names.join(', ')),
-        ...pv.log.slice(-2).map((l) => h('small', { class: 'dv-disp' }, h('i', {}, `${dayOf(l.at, p0.start)} · `), l.text))));
+        ...pv.log.slice(-2).map((l) => h('small', { class: 'dv-disp' }, h('i', {}, `${dayOf(l.at, p0.start)} · `), dispEls(l))),
+        pv.overdue ? h('small', { class: 'dv-dim' }, `No raven for ${D.fmtDur(pv.quiet)}. If none comes within ${D.LOST_WAIT / 24} days of the day they were due, the clan will count them lost.`) : null,
+        pv.raven ? h('small', { class: 'dv-dim' }, `🐦 Your raven is on the wing. Answer expected in about ${D.fmtDur(pv.raven.left)}.`) : null,
+        pv.recall.ok ? h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => showRecall(p0.uid) }, '🐦 Send a raven: come home')) : null));
     }
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Word has come of')));
     if (!ex.leads.length) out.push(h('p', { class: 'hint' }, 'No leads just now. New ones come every few days.'));
@@ -1819,7 +1842,7 @@ export function mount(view, params, ui) {
     const reps = ex.reports || [];
     if (reps.length) {
       out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Came home')));
-      for (const rp of reps) out.push(h('button', { class: 'dv-item dv-rep', onclick: () => showReport(rp.uid) }, h('div', { class: 'lbl' }, h('b', {}, rp.name), h('small', {}, `${rp.names.join(', ')} · ${rp.result === 'win' ? 'a triumph' : rp.result === 'part' ? 'some success' : 'a hard road'} · ${ago(rp.at)}`)), rp.seen ? null : h('i', { class: 'dv-newdot' })));
+      for (const rp of reps) out.push(h('button', { class: 'dv-item dv-rep', onclick: () => showReport(rp.uid) }, h('div', { class: 'lbl' }, h('b', {}, rp.name), h('small', {}, `${rp.names.join(', ')} · ${RESULT_WORD[rp.result] || 'a hard road'} · ${ago(rp.at)}`)), rp.seen ? null : h('i', { class: 'dv-newdot' })));
     }
     return h('div', {}, ...out);
   }
@@ -1841,6 +1864,7 @@ export function mount(view, params, ui) {
         h('p', { class: 'hint', style: { textAlign: 'left' } }, lv.text),
         h('small', { class: 'dv-dim' }, `Up to ${lv.size} heroes · away ${D.fmtDur(lv.hours * 3600)} · danger: ${lv.danger}. Suits ${lv.roles.map((x) => roleN(x) + 's').join(', ')}${lv.traits.length ? ` and the ${lv.traits.map((x) => D.TRAITS[x].name.toLowerCase()).join(' or ')}` : ''}. Heroes away stop their work at home.`),
         h('div', { class: 'dv-now' }, h('div', { class: 'wide' }, h('small', {}, 'Success'), h('b', {}, sel.length ? pct(o.win) : '—')), h('div', { class: 'wide' }, h('small', {}, 'Someone hurt'), h('b', {}, sel.length ? pct(o.hurt) : '—')), h('div', { class: 'wide' }, h('small', {}, 'Someone dies'), h('b', {}, sel.length ? pct(o.death) : '—'))),
+        sel.length && o.lost >= 0.005 ? h('small', { class: 'dv-dim' }, `That includes a ${pct(o.lost)} chance the whole party is lost on the road. You can send a raven to call them home if the news turns bad.`) : null,
         h('div', { class: 'dv-head' }, h('span', {}, `Choose up to ${lead.size}`)),
         ...meta.dwarves.map((d) => {
           const ok = D.atHome(d), on = sel.includes(d.id);
@@ -1866,9 +1890,9 @@ export function mount(view, params, ui) {
     const start = rep.log.length ? rep.log[0].at : rep.at;
     let close = null;
     close = sheet(null, h('div', { class: 'dv-ev' },
-      h('div', { class: 'dv-kicker' }, `The party returns · ${rep.name}`),
-      h('h3', { class: 'dv-ev-title' }, rep.result === 'win' ? 'They came home in triumph' : rep.result === 'part' ? 'Some success, at a price' : 'A hard road home'),
-      h('div', { class: 'dv-log' }, ...rep.log.map((l, k) => h('p', {}, h('span', {}, k === rep.log.length - 1 ? 'The return' : dayOf(l.at, start)), l.text))),
+      h('div', { class: 'dv-kicker' }, `${rep.result === 'lost' ? 'The party is lost' : 'The party returns'} · ${rep.name}`),
+      h('h3', { class: 'dv-ev-title' }, { win: 'They came home in triumph', part: 'Some success, at a price', recalled: 'Home early, at your call', lost: 'They never came home' }[rep.result] || 'A hard road home'),
+      h('div', { class: 'dv-log' }, ...rep.log.map((l, k) => h('p', {}, h('span', { class: 'dv-day' }, k === rep.log.length - 1 ? (rep.result === 'lost' ? 'The reckoning' : 'The return') : dayOf(l.at, start)), dispEls(l)))),
       chipEls(rep.chips),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'By pick and hammer!'))));
   }
@@ -1934,7 +1958,8 @@ export function mount(view, params, ui) {
     if (books > 0) list.push(line('Books written by the scribes', f(books)));
     if (p.tales) {
       for (const a of p.tales.auto || []) list.push(line(`${a.title}: decided without you`, '📜'));
-      for (const rp of p.tales.returned || []) list.push(line(`${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, rp.result === 'win' ? 'a triumph' : rp.result === 'part' ? 'some success' : 'a hard road'));
+      for (const rp of p.tales.returned || []) list.push(line(rp.result === 'lost' ? `${rp.names.join(', ')}: lost on the road` : `${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, RESULT_WORD[rp.result] || 'a hard road'));
+      for (const rv of p.tales.ravens || []) list.push(line(rv.ok ? `🐦 ${rv.name}: your raven found them, they are coming home` : `🐦 ${rv.name}: your raven did not come back`, ''));
     }
     { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
     for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
@@ -2032,7 +2057,8 @@ export function mount(view, params, ui) {
     if (tr.tales) {
       for (const ev of tr.tales.events) { const v = D.eventView(meta, ev); if (v) { toast(`📜 ${v.title}`, 3000); haptic(15); } }
       for (const a of tr.tales.auto) toast(`📜 ${a.title}: decided without you.`, 3000);
-      for (const rp of tr.tales.returned) { toast(`🧭 ${rp.names.join(', ')} ${rp.names.length > 1 ? 'are' : 'is'} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}.`, 3600); haptic(30); }
+      for (const rp of tr.tales.returned) { toast(rp.result === 'lost' ? `🕯 ${rp.names.join(', ')} never came home. The clan counts them lost.` : `🧭 ${rp.names.join(', ')} ${rp.names.length > 1 ? 'are' : 'is'} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}.`, 3600); haptic(30); }
+      for (const rv of tr.tales.ravens || []) toast(rv.ok ? `🐦 Your raven found ${rv.name.charAt(0).toLowerCase() + rv.name.slice(1)}. They are coming home.` : '🐦 Your raven did not come back.', 3600);
     }
     meta.lastSeen = D.now();
     const dug = D.checkDig(meta);

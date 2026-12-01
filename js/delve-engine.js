@@ -534,7 +534,7 @@ export function away(meta, seconds, rand = Math.random) {
   p.migrants += migrantTick(meta, r, seconds, rand);
   if (!p.built) p.built = [];
   p.built.push(...tickBuilds(meta));
-  { const tt = talesTick(meta, rand); if (!p.tales) p.tales = { events: 0, auto: [], returned: [] }; p.tales.events += tt.events.length; p.tales.auto.push(...tt.auto); p.tales.returned.push(...tt.returned); }
+  { const tt = talesTick(meta, rand); if (!p.tales) p.tales = { events: 0, auto: [], returned: [], ravens: [] }; p.tales.events += tt.events.length; p.tales.auto.push(...tt.auto); p.tales.returned.push(...tt.returned); p.tales.ravens.push(...tt.ravens); }
   if (!p.peril) p.peril = [];
   p.peril.push(...perilTick(meta, r, seconds, rand));
   p.masterworks += (meta.stats.masterworks || 0) - before2.mw;
@@ -1569,7 +1569,7 @@ export function epitaph(rec) {
   { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
   const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}.`;
-  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
+  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.lost ? `Lost on the road to ${rec.lost.dest}${rec.lost.with && rec.lost.with.length ? ` with ${rec.lost.with.join(' and ')}` : ''}. The crypt holds a name, not bones.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lost: rec.lost || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -2243,7 +2243,7 @@ export function eventView(meta, ev) {
     for (const o of outs) for (const t of fxTags(fillText(o[2], c, s))) if (t !== 'bad') tags.add(t);
     return { k, label: fillText(label, c, s, an), hint: fillText(hint, c, s, an), ok, why, actor: an, cost: costText(nd.cost), risky: bad, price, safe: !nBad && tags.size > 0, tags: [...tags].slice(0, 2) };
   });
-  return { uid: ev.uid, title: fillText(raw.title, c, s), text: fillText(raw.text, c, s), choices, until: ev.until, chain: !!ev.chain };
+  return { uid: ev.uid, title: fillText(raw.title, c, s), text: fillText(raw.text, c, s), choices, until: ev.until, chain: !!ev.chain, from: ev.from || null };
 }
 // a new event for the hold
 function newEvent(meta, rand, r) {
@@ -2255,7 +2255,7 @@ function newEvent(meta, rand, r) {
     st.chains = st.chains.filter((x) => x !== due);
     const E = HAND_BY_ID[due.id];
     const chk = E && condCheck(meta, E[1], true, rand);
-    if (chk) ev = { src: 'h', id: due.id, ctx: makeCtx(meta, rand, chk, due.ctx), chain: true };
+    if (chk) ev = { src: 'h', id: due.id, ctx: makeCtx(meta, rand, chk, due.ctx), chain: true, from: due.from || null };
   }
   for (let tries = 0; !ev && tries < 12; tries++) {
     if (rand() < 0.5) {
@@ -2321,7 +2321,7 @@ export function answerEvent(meta, uid, k, rand = Math.random, auto = false) {
   const text = fillText(outs[j][1], c, s, an);
   const fx = fillText(outs[j][2], c, s, an);
   const hero = actor || meta.dwarves.find((d) => d.id === ev.ctx.heroId) || null;
-  const chips = applyFx(meta, fx, { title: view.title, hero, ctx: ev.ctx }, rand, r);
+  const chips = applyFx(meta, fx, { title: view.title, hero, ctx: ev.ctx, choice: vc.label, text }, rand, r);
   st.pending = st.pending.filter((e) => e !== ev);
   st.answered = (st.answered || 0) + 1;
   addLedger(meta, `${view.title}: ${auto ? 'no answer came from the hall. ' : ''}${text}`);
@@ -2397,7 +2397,8 @@ function applyFx(meta, fx, info, rand, r = rates(meta)) {
     } else if ((m = /^tale:(.+)$/.exec(tk))) {
       if (hero) { const tx = m[1].replace(/_/g, ' '); hero.tales = (hero.tales || []).concat([{ t: now(), text: tx }]).slice(-6); deed(hero, 'tales'); chips.push({ good: true, hero: true, text: `${hero.name}: “${tx}”` }); }
     } else if ((m = /^chain:(\w+):(\d+)-(\d+)$/.exec(tk))) {
-      st.chains.push({ id: m[1], at: now() + (+m[2] + rand() * (+m[3] - +m[2])) * 86400000, ctx: info.ctx || {} });
+      // remember where the story began, so the follow-up can say so
+      st.chains.push({ id: m[1], at: now() + (+m[2] + rand() * (+m[3] - +m[2])) * 86400000, ctx: info.ctx || {}, from: info.choice ? { title: info.title, choice: info.choice, text: info.text, at: now() } : null });
     } else if (tk === 'free1') {
       const ps = prisoners(meta); if (ps.length) { meta.prisoners = meta.prisoners.filter((p) => p !== ps[0]); chips.push({ good: false, text: 'A captive goes free' }); }
     } else if (tk === 'heal') {
@@ -2429,7 +2430,7 @@ export const pendingEvents = (meta) => talesOf(meta).pending.filter((e) => event
 let TALES_ON = true;
 export const setTalesOn = (v) => { TALES_ON = !!v; };
 export function talesTick(meta, rand = Math.random) {
-  const out = { events: [], auto: [], returned: [] };
+  const out = { events: [], auto: [], returned: [], ravens: [] };
   if (!TALES_ON) return out;
   if (meta.tut != null && meta.tut < TUTORIAL.length) return out; // the guide comes first
   const st = talesOf(meta), t = now();
@@ -2449,6 +2450,7 @@ export function talesTick(meta, rand = Math.random) {
     st.next = t + (EVENT_GAP[0] + rand() * (EVENT_GAP[1] - EVENT_GAP[0])) * 3600e3;
   }
   out.returned = expedTick(meta, rand);
+  out.ravens = out.returned.ravens || [];
   return out;
 }
 
@@ -2459,6 +2461,10 @@ export const LEAD_GAP = [36, 72];  // hours between new leads
 export const LEAD_KEEP = 5;        // days a lead waits
 export const LEAD_MAX = 3;
 export const EXP_RATE = 0.3;       // hours of income per hero-hour away, before danger and luck
+export const RAVEN_OK = [0.92, 0.8, 0.65, 0.5]; // chance a raven calling a party home finds them, by danger
+const LOST_F = [0, 0.1, 0.2, 0.32];  // share of failed journeys where the whole party is lost, by danger
+export const LOST_WAIT = 48;         // hours overdue before the clan counts a silent party as lost
+const RAVEN_FLY = [2, 5];            // hours a raven takes to find a party
 export const expedOf = (meta) => meta.exped || (meta.exped = { leads: [], parties: [], reports: [], next: now() + 6 * 3600e3, n: 0, last: {}, sent: 0 });
 export const expedUnlocked = (meta) => meta.depth >= 3 && meta.dwarves.length >= 5;
 export const maxParties = (meta) => 1 + (meta.rooms.guildhall > 0 ? 1 : 0) + (meta.depth >= 6 ? 1 : 0);
@@ -2515,7 +2521,8 @@ export function expedOdds(meta, lead, ids, sup = 1) {
   let noHurt = 1, noDeath = 1;
   const hurtP = ds.map((d) => { const p = (pr.win * 0.1 + pr.part * 0.3 + pr.fail * 0.55) * TI.hurt * S.hurt * injuryResist(meta, d) * (d.shelter ? 1 / 0.35 : 1); return Math.min(0.95, p); });
   ds.forEach((d, k) => { noHurt *= 1 - hurtP[k]; noDeath *= 1 - hurtP[k] * Math.min(0.7, 0.25 * TI.hurt) * deathChance(meta, d); });
-  return { win, part: pr.part, fail: pr.fail, hurt: 1 - noHurt, death: 1 - noDeath, hurtP, P, D: Dn };
+  const lostF = LOST_F[lead.tier] * S.hurt, lost = ds.length ? pr.fail * lostF : 0;
+  return { win, part: pr.part, fail: pr.fail, lost, lostF, hurt: 1 - noHurt, death: 1 - noDeath * (1 - lost), hurtP, P, D: Dn };
 }
 export const supplyCost = (meta, sup) => Math.round(T.SUPPLIES[sup].cost * goldH(meta, rates(meta)));
 export function canSend(meta, uid, ids, sup = 1) {
@@ -2536,23 +2543,36 @@ export function sendParty(meta, uid, ids, sup = 1, rand = Math.random) {
   meta.gold -= supplyCost(meta, sup);
   const o = expedOdds(meta, lead, ids, sup);
   const x = rand();
-  const result = x < o.win ? 'win' : x < o.win + o.part ? 'part' : 'fail';
+  let result = x < o.win ? 'win' : x < o.win + o.part ? 'part' : 'fail';
+  if (result === 'fail' && rand() < o.lostF) result = 'lost';
   const t = now(), end = t + lead.hours * 3600e3;
+  // a lost party goes silent somewhere along the road
+  const lostAt = result === 'lost' ? t + lead.hours * 3600e3 * (0.35 + 0.4 * rand()) : null;
   const hurt = ids.filter((id, k) => rand() < o.hurtP[k] * (result === 'win' ? 0.1 : result === 'part' ? 0.3 : 0.55) / Math.max(0.01, o.win * 0.1 + o.part * 0.3 + o.fail * 0.55));
   const names = ids.map((id) => meta.dwarves.find((d) => d.id === id).name);
   const c = { ...worldCtx(meta), ...lead.ctx, dest: destOf(meta, lead) };
-  // dispatches along the way
+  // the gate, then news sent home by raven along the way; a harder road sends darker news
   const nd = Math.max(2, Math.min(6, Math.round(lead.hours / 10) + 1));
   const log = [];
   const used = new Set();
-  const line = (pool, k) => { let tx = pick1(pool, rand); for (let j = 0; j < 6 && used.has(tx); j++) tx = pick1(pool, rand); used.add(tx); return fillText(tx, { ...c, a: names[k % names.length], b: names[(k + 1) % names.length] }); };
+  const cx = (k) => ({ ...c, a: names[k % names.length], b: names[(k + 1) % names.length] });
+  const line = (pool, k) => { let tx = pick1(pool, rand); for (let j = 0; j < 6 && used.has(tx); j++) tx = pick1(pool, rand); used.add(tx); return fillText(tx, cx(k)); };
+  const pDanger = { win: 0.15, part: 0.35, fail: 0.55, lost: 0.6 }[result];
   for (let k = 0; k < nd; k++) {
     const at = t + (lead.hours * 3600e3 * k) / nd;
-    const pool = k === 0 ? T.DISPATCH.start : k === nd - 1 ? (result === 'win' ? T.DISPATCH.near : T.DISPATCH.danger) : (K.foe && rand() < 0.3 ? T.DISPATCH.danger : T.DISPATCH.road);
-    log.push({ at, text: line(pool, k) });
+    const pool = k === 0 ? T.DISPATCH.start : k === nd - 1 ? (result === 'win' ? T.DISPATCH.near : T.DISPATCH.danger) : (rand() < pDanger ? T.DISPATCH.danger : T.DISPATCH.road);
+    log.push(k === 0 ? { at, kind: 'gate', text: line(pool, k) } : { at, kind: 'raven', open: fillText(pick1(T.RAVEN_OPEN, rand), cx(k)), text: line(pool, k) });
+  }
+  if (lostAt) {
+    // the last raven they send, then silence
+    const keep = log.filter((l) => l.at < lostAt);
+    const lastAt = keep.length > 1 ? keep[keep.length - 1].at : Math.min(lostAt - 3600e3, t + lead.hours * 3600e3 * 0.25);
+    const k = keep.length;
+    log.length = 0; log.push(...keep.filter((l) => l.at < lastAt));
+    log.push({ at: lastAt, kind: 'raven', open: fillText(pick1(T.RAVEN_OPEN, rand), cx(k)), text: line(T.DISPATCH.last, k) });
   }
   for (const id of ids) { const d = meta.dwarves.find((x) => x.id === id); d.away = lead.uid; }
-  ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, log, name: leadView(meta, lead).name });
+  ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, lostAt, log, name: leadView(meta, lead).name, raven: null, recalled: false });
   ex.leads = ex.leads.filter((l) => l !== lead);
   ex.sent = (ex.sent || 0) + 1;
   addLedger(meta, `${names.join(', ')} set${names.length === 1 ? 's' : ''} out: ${leadView(meta, lead).name}.`);
@@ -2561,7 +2581,73 @@ export function sendParty(meta, uid, ids, sup = 1, rand = Math.random) {
 // what a party on the road has sent back so far
 export function partyView(meta, p) {
   const t = now();
-  return { uid: p.uid, name: p.name, names: p.names, pct: Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start))), left: Math.max(0, (p.end - t) / 1000), log: p.log.filter((l) => l.at <= t) };
+  const log = p.log.filter((l) => l.at <= t);
+  const heard = log.filter((l) => l.kind !== 'sent' && l.kind !== 'silence');
+  const last = heard.length ? heard[heard.length - 1].at : p.start;
+  return { uid: p.uid, name: p.name, names: p.names, pct: Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start))), left: Math.max(0, (p.end - t) / 1000), log,
+    overdue: t > p.end, lastWord: last, quiet: (t - last) / 1000, raven: p.raven ? { left: Math.max(0, (p.raven.at - t) / 1000) } : null, recalled: !!p.recalled, recall: canRecall(meta, p), ravenOdds: RAVEN_OK[p.tier] };
+}
+// can a raven still be sent to call a party home?
+export function canRecall(meta, p) {
+  const t = now();
+  if (p.recalled) return { ok: false, why: 'They are already coming home' };
+  if (p.raven) return { ok: false, why: 'A raven is already on the wing' };
+  if (t < p.end && p.end - t < 3 * 3600e3) return { ok: false, why: 'They will be home before a raven could find them' };
+  return { ok: true };
+}
+// send a raven calling a party home; whether it finds them is known only when it should have come back
+export function recallParty(meta, uid, rand = Math.random) {
+  const ex = expedOf(meta), p = ex.parties.find((x) => x.uid === uid);
+  if (!p || !canRecall(meta, p).ok) return null;
+  const t = now(), fly = (RAVEN_FLY[0] + rand() * (RAVEN_FLY[1] - RAVEN_FLY[0])) * 3600e3;
+  p.raven = { sent: t, at: t + fly, ok: rand() < RAVEN_OK[p.tier] };
+  p.log.push({ at: t, kind: 'sent', text: 'You sent a raven calling them home.' });
+  p.log.sort((a, b) => a.at - b.at);
+  addLedger(meta, `A raven flew from ${holdName(meta)} calling ${p.names.join(', ')} home.`);
+  return p.raven;
+}
+// the raven's answer, when it is due
+function ravenBack(meta, p, rand) {
+  const T0 = p.raven.at, c = { ...worldCtx(meta), ...p.ctx };
+  const reached = p.raven.ok && T0 < p.end && !(p.result === 'lost' && T0 >= p.lostAt);
+  p.raven = null;
+  if (!reached) {
+    p.log.push({ at: T0, kind: 'silence', text: 'No raven came back. Your word may never have found them.' });
+    p.log.sort((a, b) => a.at - b.at);
+    return { name: p.name, ok: false };
+  }
+  const wasLost = p.result === 'lost';
+  p.recalled = true; p.was = p.result; p.result = 'recalled';
+  p.log = p.log.filter((l) => l.at <= T0);
+  p.log.push({ at: T0, kind: 'raven', open: 'A raven comes back with an answer:', text: fillText(pick1(T.DISPATCH.recall, rand), { ...c, a: p.names[0], b: p.names[1 % p.names.length] }) });
+  p.end = T0 + Math.max(2 * 3600e3, Math.min(p.end - T0, (T0 - p.start) * 0.6));
+  p.lostAt = null;
+  // turning back spares most of the harm that was coming; a party in deep trouble still pays something
+  p.hurt = wasLost ? p.ids.filter(() => rand() < 0.5) : p.hurt.filter(() => rand() < 0.35);
+  return { name: p.name, ok: true };
+}
+// a party long overdue with no word: the clan counts them among the fallen, and their names go in the crypts
+function partyLost(meta, p) {
+  const ex = expedOf(meta), dest = destOf(meta, p);
+  const ds = p.ids.map((id) => meta.dwarves.find((d) => d.id === id)).filter(Boolean);
+  const heard = p.log.filter((l) => l.kind !== 'sent' && l.kind !== 'silence');
+  const last = heard.length ? heard[heard.length - 1].at : p.start;
+  const day = Math.floor((last - p.start) / 86400000) + 1;
+  const chips = [];
+  for (const d of ds) {
+    const rec = kill(meta, d, `lost on the road to ${dest}`);
+    rec.lost = { dest, party: p.name, with: p.names.filter((n) => n !== d.name) };
+    chips.push({ good: false, hero: true, text: `${d.name} is counted among the fallen` });
+  }
+  const log = p.log.filter((l) => l.at <= p.end).concat([
+    { at: p.end, kind: 'silence', text: 'The day they were due came and went with no word.' },
+    { at: now(), kind: 'silence', text: `No raven has come since day ${day}. The clan names them lost, and cuts their names in the crypts, though the crypts hold no bones.` },
+  ]);
+  const rep = { uid: p.uid, name: p.name, result: 'lost', names: p.names, log, chips, at: now(), seen: false };
+  ex.reports = [rep].concat(ex.reports || []).slice(0, 6);
+  ex.parties = ex.parties.filter((x) => x !== p);
+  addLedger(meta, `${p.names.join(', ')} never came back from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}. The clan counts them among the fallen.`);
+  return rep;
 }
 function finishParty(meta, p, rand) {
   const ex = expedOf(meta), K = kindOf(p.kind), TI = T.TIERS[p.tier];
@@ -2571,7 +2657,7 @@ function finishParty(meta, p, rand) {
   ds.forEach((d) => { d.away = null; });
   const chips = [];
   // the take
-  const share = p.result === 'win' ? 1 : p.result === 'part' ? 0.4 : 0.08;
+  const share = p.result === 'win' ? 1 : p.result === 'part' ? 0.4 : p.result === 'recalled' ? 0.1 : 0.08;
   const V = p.hours * Math.max(1, ds.length) * EXP_RATE * TI.v * share; // hours of income
   const mix = K.mix, tot = (mix.gold || 0) + (mix.bars || 0) + (mix.stone || 0) + (mix.gems || 0) || 1;
   const fx = [];
@@ -2580,10 +2666,10 @@ function finishParty(meta, p, rand) {
   if (mix.stone) fx.push(`stone+${(V * mix.stone / tot * 2).toFixed(2)}`);
   if (mix.gems) fx.push(`gems+${Math.max(1, Math.round(V * mix.gems / tot * 1.2))}`);
   if (mix.favor && K.people) fx.push(`fav:${K.people}+${Math.max(1, Math.round(mix.favor * (1 + p.tier) * share * 2))}`);
-  if (mix.relic && p.result !== 'fail') fx.push(`relic+${Math.round(100 * mix.relic * (p.result === 'win' ? 1 : 0.3))}`);
+  if (mix.relic && p.result !== 'fail' && p.result !== 'recalled') fx.push(`relic+${Math.round(100 * mix.relic * (p.result === 'win' ? 1 : 0.3))}`);
   if (mix.cap && p.result === 'win') fx.push(`cap+${1 + Math.floor(rand() * 2)}`);
-  if (mix.calm && p.result !== 'fail') fx.push(`calm+${Math.round(12 * mix.calm * share + 5)}/${Math.round(48 + 48 * share)}`);
-  if (mix.cheer && p.result !== 'fail') fx.push(`cheer+${Math.round(4 * mix.cheer * share + 2)}/72`);
+  if (mix.calm && p.result !== 'fail' && p.result !== 'recalled') fx.push(`calm+${Math.round(12 * mix.calm * share + 5)}/${Math.round(48 + 48 * share)}`);
+  if (mix.cheer && p.result !== 'fail' && p.result !== 'recalled') fx.push(`cheer+${Math.round(4 * mix.cheer * share + 2)}/72`);
   if (mix.hero && p.result === 'win' && rand() < mix.hero) fx.push('hero');
   const lead = ds.slice().sort((a, b) => dwarfLevel(b) - dwarfLevel(a))[0] || null;
   chips.push(...applyFx(meta, fx.join(' '), { title: p.name, hero: lead, ctx: p.ctx }, rand, r));
@@ -2603,8 +2689,8 @@ function finishParty(meta, p, rand) {
     const res = hurtHero(meta, d, `the journey to ${destOf(meta, p)}`, rand, Math.min(0.7, 0.25 * TI.hurt), 1, key);
     if (res) chips.push({ good: false, hero: true, text: res.dead ? `${d.name} did not come home: ${res.wound}` : `${d.name} ${res.grave ? 'gravely ' : ''}wounded: ${res.wound}` });
   }
-  const outcome = fillText(pick1(K[p.result], rand), c);
-  const rep = { uid: p.uid, name: p.name, result: p.result, names: p.names, log: p.log.concat([{ at: p.end, text: outcome }]), chips, at: now(), seen: false };
+  const outcome = fillText(pick1(p.result === 'recalled' ? T.RECALLED : K[p.result], rand), c);
+  const rep = { uid: p.uid, name: p.name, result: p.result, names: p.names, log: p.log.concat([{ at: p.end, kind: 'home', text: outcome }]), chips, at: now(), seen: false };
   ex.reports = [rep].concat(ex.reports || []).slice(0, 6);
   ex.parties = ex.parties.filter((x) => x !== p);
   addLedger(meta, `${p.names.join(', ')} ${p.names.length > 1 ? 'are' : 'is'} back from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}: ${outcome}`);
@@ -2614,7 +2700,13 @@ function expedTick(meta, rand) {
   const done = [];
   if (!expedUnlocked(meta) && !(meta.exped && meta.exped.parties.length)) return done;
   const ex = expedOf(meta), t = now();
-  for (const p of ex.parties.slice().sort((a, b) => a.end - b.end)) if (p.end <= t) done.push(finishParty(meta, p, rand));
+  const ravens = done.ravens = [];
+  for (const p of ex.parties.slice().sort((a, b) => a.end - b.end)) {
+    if (p.raven && p.raven.at <= t && (p.raven.at < p.end || p.result === 'lost')) ravens.push(ravenBack(meta, p, rand));
+    else if (p.raven && p.end <= t && p.result !== 'lost') p.raven = null; // they were home first
+    if (p.result === 'lost') { if (t >= p.end + LOST_WAIT * 3600e3) done.push(partyLost(meta, p)); }
+    else if (p.end <= t) done.push(finishParty(meta, p, rand));
+  }
   ex.leads = ex.leads.filter((l) => l.until > t);
   if (t >= ex.next && expedUnlocked(meta)) {
     if (ex.leads.length < LEAD_MAX) makeLead(meta, rand);
