@@ -707,7 +707,7 @@ export function mount(view, params, ui) {
         for (let k = 0; k < 3; k++) drawFoe(fo, fx + k * 11, y + 39);
         if (fo.t > 1.6 && fo.t < 2.8) for (let k = 0; k < 3; k++) px(fx - 4 + Math.random() * 8, y + 34 + Math.random() * 8, 1, 1, '#fff6c4');
       }
-      label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]} · ${f(R0.ore[i] * D.layerValue(i) * R0.goldMult * 3600)}/h`, 5, y + 9, 10.5, L.color);
+      label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]} · ${f(R0.oreH[i])} ore/h`, 5, y + 9, 10.5, L.color);
     }
     // lift shaft on the left
     const liftTop = LAYERS_Y;
@@ -924,11 +924,18 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-card dig' },
         h('b', {}, `Dig to ${L.name}`), h('small', {}, `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}`),
         h('div', { class: 'dv-row' }, h('span', { class: 'dv-cost' }, `${f(cd.c.gold)} gold + ${needText(cd.c.need)} bars`),
-          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig'))));
+          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig')),
+        digFocusRow(cd)));
     }
     // shafts
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'),
       h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; store.set('dv:qty', v); renderBody(); } }, l))))));
+    if (meta.rooms.smelter && meta.depth > 1) {
+      const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
+      out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
+        h('select', { class: 'dv-select', onchange: (e) => { D.setSmeltFocus(meta, e.target.value === '' ? null : +e.target.value); if (meta.digFocus) meta.digFocus = false; save(); refresh(); } },
+          h('option', { value: '', selected: meta.smeltFocus == null }, 'Even'), ...ms.map((m) => h('option', { value: m, selected: meta.smeltFocus === m }, `More ${D.layer(m).metal.toLowerCase()}`)))));
+    }
     for (let i = meta.depth - 1; i >= 0; i--) {
       const L = D.layer(i);
       const b = D.shaftBulk(meta, i, qty);
@@ -936,7 +943,7 @@ export function mount(view, params, ui) {
       const cost = qty === 'max' && !b.n ? D.shaftCost(i, meta.shafts[i]) : b.cost;
       out.push(h('div', { class: 'dv-item', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.ore[i] * D.layerValue(i) * r.goldMult * 3600)} gold/h · ${L.metal} · crew ${Math.round(r.crew[i])}/${D.shaftSpots(meta.shafts[i])}`)),
+          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled`), crewRow(i, r)),
         btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
     }
     // rooms
@@ -959,6 +966,30 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
     } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
     return h('div', {}, ...out);
+  }
+  // point the miners and the smelter at what the next dig needs
+  function digFocusRow(cd) {
+    if (meta.digFocus) return h('div', { class: 'dv-row' }, h('small', { class: 'dv-timed' }, `⛏ Miners focused on this dig · bars ready in about ${D.fmtDur(D.digWait(meta) * 3600)}`), h('button', { class: 'btn btn-soft', onclick: () => { D.clearFocus(meta); save(); refresh(); toast('The miners return to their usual places.'); } }, 'Stop'));
+    if (cd.ok || !cd.c.need.some(([m, n]) => meta.bars[m] < n)) return null;
+    const pv = D.focusPreview(meta);
+    if (!pv || !(pv.after < pv.before - 0.05)) return h('small', { class: 'dv-dim' }, `Bars ready in about ${D.fmtDur(D.digWait(meta) * 3600)}.`);
+    return h('div', { class: 'dv-row' }, h('small', {}, `Bars ready in about ${D.fmtDur(pv.before * 3600)}; focusing the miners: about ${D.fmtDur(pv.after * 3600)} (gold unchanged).`),
+      h('button', { class: 'btn btn-soft', onclick: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } }, 'Focus on this dig'));
+  }
+  // a shaft's crew: Auto, or a set number of miners
+  function crewRow(i, r) {
+    const fix = (meta.crewFix || [])[i];
+    const base = i === 0 && meta.shafts[0] >= 3 ? 2 : 1;
+    const cur = Math.round(r.crew[i] - base);
+    const max = D.shaftSpots(meta.shafts[i]) - base;
+    const set = (v) => { D.setCrew(meta, i, v); if (meta.digFocus) meta.digFocus = false; save(); refresh(); };
+    const free = D.freePlaces(meta, i);
+    return h('div', { class: 'dv-crew' },
+      h('button', { class: 'chip' + (fix == null ? ' on' : ''), onclick: () => set(null) }, 'Auto'),
+      h('button', { class: 'chip', disabled: cur <= 0, onclick: () => set(Math.max(0, (fix == null ? cur : fix) - 1)) }, '−'),
+      h('small', {}, `${fix == null ? cur : fix} miner${(fix == null ? cur : fix) === 1 ? '' : 's'}`),
+      h('button', { class: 'chip', disabled: cur >= max, onclick: () => set(Math.min(max, (fix == null ? cur : fix) + 1)) }, '+'),
+      free > 0 ? h('button', { class: 'chip', onclick: () => { D.staffShaft(meta, i); haptic(10); save(); refresh(); toast(`Miners move into the ${D.layer(i).name}'s new places.`); } }, `Move miners here (${free} free)`) : null);
   }
   // a room's buy button, following the ×1 / ×10 / Max picker
   function roomBuyBtn(room, c) {
@@ -1498,7 +1529,7 @@ export function mount(view, params, ui) {
   function showShaft(i) {
     const L = D.layer(i), r = D.rates(meta);
     sheet(L.name, h('div', {},
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Shaft level ${meta.shafts[i]}: ${f(r.oreH[i])} ore an hour, worth ${f(r.ore[i] * D.layerValue(i) * r.goldMult * 3600)} gold. ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled by miners; every level adds room for 3 more and digs a little faster.`),
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Shaft level ${meta.shafts[i]}: ${f(r.oreH[i])} ore an hour for the smelter and the masons. Gold always counts your miners at their best, wherever they dig. ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled by miners; every level adds room for 3 more and digs a little faster.`),
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `Raiders here: ${L.foes.join(', ')}.`)));
   }
   function showRoom(id) {
@@ -1590,6 +1621,7 @@ export function mount(view, params, ui) {
     sheet('How to play', h('div', { class: 'sb-help' },
       h('p', {}, h('b', {}, 'Your hold works without you. '), 'Dwarves mine every open shaft and the ore is sold for gold. Come back once or twice a day, collect the haul, spend it and leave.'),
       h('p', {}, h('b', {}, 'Storerooms '), 'decide how long the hold keeps working while you’re away. Build them up until they cover the time between your visits.'),
+      h('p', {}, h('b', {}, 'Where miners dig. '), 'Gold always counts your miners as if placed for the most of it. Where they actually dig decides which ore comes up for bars and stone. Set a shaft’s crew, favour a metal at the smelter, or tap “Focus on this dig”. Upgrading a shaft never moves anyone: tap “Move miners here” to fill its new places.'),
       h('p', {}, h('b', {}, 'Dig deeper. '), 'Each new layer has richer ore. Digs cost gold and bars of the metal above, and take real time: minutes at first, days and then weeks further down.'),
       h('p', {}, h('b', {}, 'Bars and stone. '), 'Bars come from the Smelter. Building stone comes up with the ore, and masons cut more of it. Rooms need bars and stone as well as gold: grey stone at first, then sandstone, white and green marble, and gold-veined marble from the deepest layers.'),
       h('p', {}, h('b', {}, 'Heroes and companies. '), `You can have up to ${D.MAX_HEROES} named heroes. To grow beyond that, the Guild Hall charters companies: many workers in one trade, led by a hero master. Companies grow into guilds, choose perks as they rise, and migrants join them on their own while there are beds, food and ale.`),

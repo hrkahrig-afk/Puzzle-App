@@ -52,7 +52,7 @@ function buyLoop(horizonH) {
     const gph = r.gold * 3600;
     for (let i = 0; i < meta.depth; i++) {
       const c = D.shaftCost(i, meta.shafts[i]);
-      const gain = r.oreH[i] * D.layerValue(i) * r.goldMult * (0.08 / D.shaftMult(meta.shafts[i])) + (r.idleMiners > 0 ? Math.min(3, r.idleMiners) * D.ORE_PER_MINER * D.layerValue(i) * r.goldMult : 0);
+      const gain = r.goldOreH[i] * D.layerValue(i) * r.goldMult * (0.08 / D.shaftMult(meta.shafts[i])) + (r.idleMiners > 0 ? Math.min(3, r.idleMiners) * D.ORE_PER_MINER * D.layerValue(i) * r.goldMult : 0);
       opts.push({ k: 'shaft', i, c, roi: gain / c });
     }
     for (const room of D.ROOMS) {
@@ -136,7 +136,7 @@ function session(horizonH) {
   src('caravans', () => D.caravansDue(meta, rand));
   soldGoods += Math.max(0, before - Object.values(meta.stock).reduce((a, s) => a + s.n, 0));
   if (D.hornReady(meta)) src('horn', () => D.soundHorn(meta));
-  track(); src('buy', () => buyLoop(horizonH)); track();
+  track(); src('buy', () => buyLoop(horizonH)); D.restaffAll(meta); track();
   if (process.env.DBG && t - start < 12 * 86400e3) { const r = D.rates(meta); console.log(fmt(t - start), "depth", meta.depth, "dig", !!meta.dig, "gold", meta.gold.toFixed(0), "bars", meta.bars.slice(0, 4).map((b) => b.toFixed(0)).join("/"), "need", JSON.stringify(D.digCost(meta.depth).need), D.digCost(meta.depth).gold, "barsH", r.barsH.toFixed(1), "smelter", meta.rooms.smelter, "gph", (r.gold * 3600).toFixed(0), "pop", r.pop, "shafts", meta.shafts.join(",")); }
   meta.lastSeen = t;
 }
