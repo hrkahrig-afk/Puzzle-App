@@ -288,8 +288,9 @@ export function mount(view, params, ui) {
   // UP art pixels of mountain lie above the usual view; the scene opens at the hall and scrolls up to the summit
   const UP = 300;
   // the ridge: x as a share of the width, y in art pixels (negative is above the usual view)
-  const RIDGE = [[0, 120], [0.04, 108], [0.07, 113], [0.1, 92], [0.13, 98], [0.17, 74], [0.2, 80], [0.24, 50], [0.27, 58], [0.3, 22], [0.33, 30], [0.36, -14], [0.39, -6],
-    [0.42, -52], [0.45, -44], [0.48, -92], [0.51, -84], [0.54, -126], [0.57, -118], [0.6, -164], [0.63, -156], [0.66, -198], [0.69, -190], [0.72, -212], [0.75, -194],
+  // the left flank comes well out past the hall, so its corner sits deep in the rock
+  const RIDGE = [[0, 100], [0.03, 88], [0.06, 92], [0.09, 70], [0.12, 76], [0.15, 50], [0.18, 56], [0.21, 24], [0.24, 30], [0.28, -6], [0.31, 2], [0.35, -34], [0.38, -28],
+    [0.42, -60], [0.45, -52], [0.48, -92], [0.51, -84], [0.54, -126], [0.57, -118], [0.6, -164], [0.63, -156], [0.66, -198], [0.69, -190], [0.72, -212], [0.75, -194],
     [0.78, -200], [0.81, -160], [0.84, -166], [0.88, -122], [0.91, -128], [0.95, -88], [1, -96]];
   let mShape = null, mKey = 0;
   const M = () => { if (mKey !== AW) { mKey = AW; mShape = RIDGE.map(([a, b]) => [a * AW, b]).concat([[AW, TOP_RAW], [0, TOP_RAW]]); } return mShape; };
