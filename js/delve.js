@@ -770,9 +770,23 @@ export function mount(view, params, ui) {
       { const pk = M().slice(0, -2).reduce((a, b) => (b[1] < a[1] ? b : a)), pkx = Math.round(pk[0]), pky = Math.round(pk[1]);
         if (g >= 4) { px(pkx - 3, pky - 3, 7, 3, P.ink); px(pkx - 2, pky - 3, 5, 2, P.rock2); fire(pkx - 2, pky - 7, 5); for (let k = 0; k < 3; k++) { const p0 = (clock * 0.25 + k / 3) % 1; px(pkx + p0 * 8, pky - 10 - p0 * 16, 2 + p0 * 2, 2 + p0 * 2, `rgba(200,200,210,${0.5 * (1 - p0)})`); } glow(pkx, pky - 6, 16); }
         else if (g >= 2) { px(pkx, pky - 12, 1, 12, P.ink2); const wv = Math.sin(clock * 4) > 0 ? 1 : 0; px(pkx + 1, pky - 12, 7, 4, clanHood); px(pkx + 1, pky - 12, 7, 1, P.gold); px(pkx + 8, pky - 11 + wv, 1, 2, clanHood); } }
-      // ravens on the wing while parties are out on the road
+      // ravens fly in and out of a roost above the hall: one always, more while parties are out on the road
       { const out0 = meta.exped && meta.exped.parties ? meta.exped.parties.length : 0;
-        for (let k = 0; k < Math.min(2, out0); k++) { const rx = ((clock * 9 + k * 97) % (AW + 40)) - 20, ry = CUT + 16 + k * 9 + Math.sin(clock * 1.3 + k) * 3, up = Math.sin(clock * 10 + k) > 0; px(rx, ry, 3, 1, P.ink); px(rx + 1, ry + 1, 2, 1, P.ink); if (up) { px(rx - 2, ry - 1, 2, 1, P.ink); px(rx + 3, ry - 1, 2, 1, P.ink); } else { px(rx - 2, ry + 1, 2, 1, P.ink); px(rx + 3, ry + 1, 2, 1, P.ink); } px(rx + 3, ry, 1, 1, P.gold1); } }
+        const rsx = Math.round(AW * 0.45), rsy = HY - 9;
+        px(rsx - 6, rsy + 2, 13, 1, P.rock0); px(rsx - 6, rsy + 3, 13, 1, P.rock3); px(rsx - 3, rsy, 7, 2, P.wood2); px(rsx - 2, rsy + 1, 5, 1, P.wood1); // a ledge with a nest of sticks
+        const bird = (bx, by, flap, left) => { bx = Math.round(bx); by = Math.round(by); px(bx, by, 3, 1, P.ink); px(bx + (left ? 1 : 0), by + 1, 2, 1, P.ink); const wy = flap ? -1 : 1; px(bx - 2, by + wy, 2, 1, P.ink); px(bx + 3, by + wy, 2, 1, P.ink); px(left ? bx - 1 : bx + 3, by, 1, 1, P.gold1); };
+        const n = 1 + Math.min(2, out0);
+        for (let k = 0; k < n; k++) {
+          const T = 16 + k * 3, ph = ((clock + k * 6.3) % T) / T;
+          if (ph < 0.12) { // perched on the ledge
+            const bx = rsx - 4 + k * 4; px(bx, rsy - 2, 3, 2, P.ink); px(bx + (k % 2 ? -1 : 3), rsy - 2, 1, 1, P.gold1); continue;
+          }
+          const out = ph < 0.5, t = out ? (ph - 0.12) / 0.38 : 1 - (ph - 0.5) / 0.5;
+          // out over the road to the west and back again, rising in an arc
+          const bx = rsx + (-30 - rsx) * t, by = rsy - 4 - Math.sin(t * Math.PI) * (26 + k * 8) + t * 18;
+          bird(bx, by, Math.sin(clock * 12 + k) > 0, out);
+        }
+      }
       const hs = meta.rooms.greathall;
       x.drawImage(cached(`hall:${hs}:${AW}`, AW, TOP_RAW, () => paintHall(hs)), 0, 0);
       const hb = D.buildOf(meta, 'greathall'), hbp = hb && hb.start != null ? D.buildProgress(hb) : null;
