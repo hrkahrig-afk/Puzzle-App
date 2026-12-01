@@ -1,6 +1,7 @@
 // Deepdelve: a dwarf hold you check on once a day. UI, scene art and the live loop.
 import { h, icon, iconBtn, store, sheet, toast, haptic } from './core.js';
 import * as D from './delve-engine.js';
+import { setPlan, onFlush, catOn, setCat, notifySettings, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;
@@ -89,6 +90,10 @@ export function mount(view, params, ui) {
   let destroyed = false;
   let erased = false;
   const save = () => { if (erased) return; meta.lastSeen = D.now(); store.set(KEY, meta); };
+  // what the phone should say while the app is closed
+  const catDef = (id) => (D.NOTIFY_CATS.find((c) => c.id === id) || {}).def !== false;
+  const planNotify = () => { if (!erased) setPlan('delve', { name: 'Deepdelve', route: '#/delve', items: D.notifyPlan(meta, (c) => catOn('delve', c, catDef(c))) }); };
+  const offFlush = onFlush(() => { save(); planNotify(); });
 
   ui.setTitle(h('span', {}, 'Deepdelve', h('span', { class: 'mode-pill' }, 'Idle')));
   const hornBtn = h('button', { class: 'dv-fab dv-horn', onclick: doHorn, 'data-tut': 'horn', 'aria-label': 'War horn' });
@@ -1093,6 +1098,14 @@ export function mount(view, params, ui) {
     const hurt = meta.dwarves.filter(D.isHurt);
     if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
     if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
+    if (!notifySettings().on && !store.get('dv:notifyAsk', false) && (notifySupported() || notifyNeedsUpdate()) && !(meta.tut != null && meta.tut < D.TUTORIAL.length)) {
+      const done = () => { store.set('dv:notifyAsk', true); renderBody(); };
+      out.push(h('div', { class: 'dv-card' }, h('b', {}, '🔔 Want a nudge?'),
+        h('small', {}, notifySupported() ? 'Your phone can tell you when the storerooms fill, a build is done or a party comes home, while the app is closed.' : 'The newest Puzzle Box app can tell you when the storerooms fill, a build is done or a party comes home. Install it over this one: your saves stay.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: done }, 'No thanks'),
+          notifySupported() ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: async () => { const r0 = await enableNotify(); toast(r0 === 'on' ? '🔔 Notifications on. Choose which in Hold › Settings.' : 'Notifications are blocked. Allow them for Puzzle Box in your phone’s settings.', 3400); planNotify(); done(); } }, 'Turn on')
+            : h('a', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, href: APK_URL, target: '_blank', rel: 'noopener', onclick: () => store.set('dv:notifyAsk', true) }, 'Get the new app'))));
+    }
     const needs = advisorNeeds();
     if (needs.length) out.splice(1, 0, h('div', { class: 'dv-card' }, h('b', {}, 'What the hold needs'), ...needRows(needs, null)));
     // new hold
@@ -1613,8 +1626,27 @@ export function mount(view, params, ui) {
     const out = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
     return h('div', {}, ...(out.length ? out : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]), h('p', { class: 'dv-motto' }, 'The Deep provides.'));
   }
+  function notifyCard() {
+    const s = notifySettings();
+    if (!notifySupported()) return h('div', { class: 'dv-card' }, h('b', {}, '🔔 Phone notifications'),
+      h('small', {}, notifyNeedsUpdate() ? 'Your Puzzle Box app is older than notifications. Install the newest version (it keeps your saves) to get them.' : 'Notifications work in the Puzzle Box Android app: it can tell you when the storerooms fill, a build is done or a party comes home.'),
+      notifyNeedsUpdate() ? h('div', { class: 'dv-row' }, h('span', {}), h('a', { class: 'btn btn-soft', href: APK_URL, target: '_blank', rel: 'noopener' }, 'Get the new app')) : null);
+    const rows = D.NOTIFY_CATS.map((c) => {
+      const on = catOn('delve', c.id, c.def);
+      return h('button', { class: 'dv-pick' + (on ? ' on' : ''), disabled: !s.on, onclick: () => { setCat('delve', c.id, !on); planNotify(); renderBody(); } },
+        h('div', { class: 'lbl' }, h('b', {}, c.name), h('small', {}, c.desc)), h('span', { class: 'dv-check' }, on ? '✓' : ''));
+    });
+    planNotify();
+    const next = s.on ? upcoming().filter((n) => n.route === '#/delve').slice(0, 3) : [];
+    return h('div', { class: 'dv-card' }, h('b', {}, '🔔 Phone notifications'),
+      h('small', {}, s.on ? 'While the app is closed, your phone tells you about these. Nothing is sent while you are playing.' : 'Get a nudge when the storerooms fill, a build is done or a party comes home.'),
+      h('div', { class: 'dv-row' }, h('small', { class: 'dv-dim' }, s.on ? (s.quiet ? `Quiet ${s.from}:00–${s.to}:00 (change in app Settings)` : 'Quiet hours off (app Settings)') : ''),
+        h('button', { class: 'btn btn-soft', style: { flex: 'none', whiteSpace: 'nowrap' }, onclick: async () => { if (s.on) { disableNotify(); renderBody(); return; } const r0 = await enableNotify(); toast(r0 === 'on' ? '🔔 Notifications on' : 'Notifications are blocked. Allow them for Puzzle Box in your phone’s settings.', 3000); planNotify(); renderBody(); } }, s.on ? 'Turn off' : 'Turn on')),
+      ...(s.on ? rows : []),
+      next.length ? h('small', { class: 'dv-dim' }, `Next: ${next.map((n) => `${n.title.replace(/^\S+ /, '')} (${D.fmtDur((n.at - D.now()) / 1000)})`).join(' · ')}`) : null);
+  }
   function settingsPart() {
-    return h('div', {},
+    return h('div', {}, notifyCard(),
       h('div', { class: 'dv-card' }, h('b', {}, 'How to play'), h('small', {}, 'Everything about raids, companies, wounds, horrors and the rest.'),
         h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: showHelp }, 'Read'))),
       h('div', { class: 'dv-card' }, h('b', {}, 'The guide'), h('small', {}, 'Walk through the first steps again.'),
@@ -2110,7 +2142,7 @@ export function mount(view, params, ui) {
   }
 
   return () => {
-    destroyed = true; save();
+    destroyed = true; save(); planNotify(); offFlush();
     cancelAnimationFrame(raf); clearInterval(iv); ro.disconnect();
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('popstate', onPop);

@@ -2,6 +2,7 @@ import {
   h, icon, iconBtn, store, getSettings, setSetting, applyTheme, todayKey, sheet, closeAllSheets,
   getStreak, toast, backupNow, hasProgress, isNativeApp, writeBackupFile, readBackupFile, listBackups, autoBackup, restoreBackup, exportSave, importSave, describeBackup,
 } from './core.js';
+import { startNotify, notifySettings, setNotify, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
 
 const view = document.getElementById('view');
 const titleEl = document.getElementById('title');
@@ -277,6 +278,8 @@ function renderSettings() {
     h('div', { class: 'set-group' },
       item('Hard mode', 'Revealed hints must be used in later guesses', toggle(s.hardMode, (v) => setSetting('hardMode', v))),
     ),
+    h('div', { class: 'section-label' }, 'Notifications'),
+    notifyGroup(),
     h('div', { class: 'section-label' }, 'Save data'),
     h('div', { class: 'set-group' },
       item('Export save', 'Copy your whole save as text to keep somewhere safe', h('button', { class: 'btn btn-outline', style: { flex: 'none' }, onclick: () => showExport() }, 'Export')),
@@ -291,6 +294,35 @@ function renderSettings() {
     h('p', { class: 'hint' }, 'Puzzle Box · works offline once installed'),
   );
   view.append(wrap);
+}
+
+function notifyGroup() {
+  const g = h('div', { class: 'set-group' });
+  const draw = () => {
+    const n = notifySettings();
+    if (!notifySupported()) {
+      g.replaceChildren(item('Phone notifications', notifyNeedsUpdate() ? 'This version of the Android app is older than notifications. Install the newest one over it: your saves stay.' : 'Available in the Puzzle Box Android app.',
+        notifyNeedsUpdate() ? h('a', { class: 'btn btn-outline', style: { flex: 'none' }, href: APK_URL, target: '_blank', rel: 'noopener' }, 'Get it') : h('span')));
+      return;
+    }
+    const hr = (v) => `${v}:00`;
+    const next = n.on ? upcoming().slice(0, 4) : [];
+    const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return `${today ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' '}${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
+    g.replaceChildren(
+      item('Phone notifications', 'Timers and news from your games, sent only while the app is closed', toggle(n.on, async (v) => {
+        if (!v) { disableNotify(); draw(); return; }
+        const r = await enableNotify();
+        if (r !== 'on') toast('Notifications are blocked. Allow them for Puzzle Box in your phone’s settings.', 3200);
+        draw();
+      })),
+      n.on ? item('Quiet hours', `Nothing between ${hr(n.from)} and ${hr(n.to)}: it waits until morning`, toggle(n.quiet, (v) => { setNotify({ quiet: v }); draw(); })) : null,
+      n.on && n.quiet ? item('Quiet from', null, miniStep(n.from, 0, 23, hr, (v) => { setNotify({ from: v }); draw(); })) : null,
+      n.on && n.quiet ? item('Quiet until', null, miniStep(n.to, 0, 23, hr, (v) => { setNotify({ to: v }); draw(); })) : null,
+      n.on ? item('Coming up', next.length ? next.map((x) => `${when(x.at)} · ${x.title}`).join('\n') : 'Nothing planned right now. Choose what each game tells you in its own settings (Deepdelve: Hold › Settings).', h('span')) : null,
+    );
+  };
+  draw();
+  return g;
 }
 
 function confirmReset() {
@@ -309,7 +341,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.12.01-7';
+const APP_VERSION = '2026.12.01-8';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
@@ -401,6 +433,7 @@ try { autoBackup(); checkUpdate(); } catch {}
 // in the Android app, keep a backup file up to date
 setInterval(() => writeBackupFile(), 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) writeBackupFile(true); });
+try { startNotify(); } catch (e) { console.warn('notify', e); }
 // Ask the phone to keep this app's data permanently (not cleared when storage runs low).
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then((p) => p || navigator.storage.persist()); } catch {}
 applyTheme();

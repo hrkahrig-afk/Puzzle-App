@@ -9,5 +9,11 @@
   },
   "android": {
     "backgroundColor": "#111318"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_pick",
+      "iconColor": "#d08a2e"
+    }
   }
 }

@@ -2747,3 +2747,61 @@ export function choiceWorth(meta, ev, k) {
   const cost = (nd.cost.gold || 0) / gph + 0.3 * (nd.cost.gems || 0) + (nd.cost.bars ? 0.4 * nd.cost.bars.n / Math.max(5, r.barsH) : 0) + (nd.cost.stone ? 0.3 : 0);
   return ev0 - cost;
 }
+
+// =====================================================================
+// Phone notifications: what will happen while the app is closed, and when
+// =====================================================================
+export const NOTIFY_CATS = [
+  { id: 'store', name: 'Storerooms full', desc: 'The hold stops working until you collect the haul', def: true },
+  { id: 'build', name: 'Construction done', desc: 'The builders finish a room', def: true },
+  { id: 'dig', name: 'Dig through', desc: 'The miners break into a new layer', def: true },
+  { id: 'exped', name: 'Expeditions', desc: 'Parties coming home, and answers to your ravens', def: true },
+  { id: 'events', name: 'Matters for the hold', desc: 'Someone asks for you, or a matter is about to be decided without you', def: true },
+  { id: 'heal', name: 'Wounds healed', desc: 'A gravely wounded hero is back on their feet', def: false },
+  { id: 'horn', name: 'War horn ready', desc: 'The horn can be sounded again', def: false },
+];
+export function notifyPlan(meta, on = () => true) {
+  const t = now(), out = [];
+  const add = (cat, at, title, body) => { if (at > t && on(cat)) out.push({ cat, at: Math.round(at), title, body }); };
+  const hn = holdName(meta);
+  // the storerooms fill
+  add('store', (meta.lastSeen || t) + capHours(meta) * 3600e3, '⛏ The storerooms are full', `${hn} has stopped working until you come back and collect the haul.`);
+  // construction (queued work starts as a crew comes free)
+  const bs = meta.builds || [];
+  const crews = bs.filter((b) => b.start != null).map((b) => b.end);
+  while (crews.length < BUILD_CREWS) crews.push(t);
+  for (const b of bs) {
+    let end = b.end;
+    if (b.start == null) { crews.sort((a, c) => a - c); end = Math.max(t, crews[0]) + b.secs * 1000; crews[0] = end; }
+    const R = ROOM[b.room]; if (!R) continue;
+    add('build', end, `🏗 ${R.name} finished`, b.kind === 'new' ? `The builders have finished the ${R.name}.` : `The builders have raised the ${R.name} to level ${b.from + 1}.`);
+  }
+  // the dig
+  if (meta.dig) add('dig', meta.dig.endAt, '⛏ The miners broke through', `They have reached ${layer(meta.dig.layer).name}. Come and see what they found.`);
+  // parties on the road
+  for (const p of (meta.exped && meta.exped.parties) || []) {
+    const who = p.names.length > 2 ? `${p.names[0]} and the party` : p.names.join(' and ');
+    let end = p.end, lost = p.result === 'lost';
+    if (p.raven) {
+      const at = p.raven.at, reached = p.raven.ok && at < p.end && !(lost && at >= p.lostAt);
+      add('exped', at, '🐦 Your raven is due back', `Did it find ${who}? Open the hold to see.`);
+      if (reached) { end = at + Math.max(2 * 3600e3, Math.min(p.end - at, (at - p.start) * 0.6)); lost = false; }
+    }
+    if (lost) add('exped', p.end + LOST_WAIT * 3600e3, `🕯 No word from ${who}`, 'Two days past their return, and no raven. The clan gathers at the crypts.');
+    else add('exped', end, `🧭 ${who} ${p.names.length > 1 ? 'are' : 'is'} home`, `Home from “${p.name}”. Their report is waiting.`);
+  }
+  // matters for the hold
+  if (TALES_ON && !(meta.tut != null && meta.tut < TUTORIAL.length)) {
+    const st = talesOf(meta);
+    for (const ev of st.pending) { const v = eventView(meta, ev); if (v) add('events', ev.until - 3 * 3600e3, `📜 ${v.title}`, 'This will be decided without you in 3 hours, unless you answer.'); }
+    if (st.pending.length < EVENT_MAX) {
+      const asks = ['Someone at the gate is asking for you.', 'A matter has come up that needs the hold’s word.', 'The clan is waiting on a decision.', 'There is news, and a choice to make.'];
+      add('events', st.next, '📜 A matter for the hold', asks[(st.n || 0) % asks.length]);
+      add('events', st.next + (EVENT_WAIT - 3) * 3600e3, '📜 A matter is waiting', 'It will be decided without you in 3 hours, unless you answer.');
+    }
+  }
+  // wounds and the horn
+  for (const d of meta.dwarves) if (d.hurt && d.hurt.grave && d.hurt.until > t) add('heal', d.hurt.until, `🩹 ${d.name} is back on their feet`, 'Their grave wound has healed.');
+  if (meta.horn) add('horn', meta.horn.readyAt, '📯 The war horn is ready', 'Sound it for a double shift.');
+  return out.sort((a, b) => a.at - b.at);
+}
