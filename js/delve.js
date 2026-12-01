@@ -1024,7 +1024,8 @@ export function mount(view, params, ui) {
       const leads = Object.entries(meta.companies).filter(([, c]) => c.master === d.id).map(([rid]) => roleName(rid).toLowerCase() + 's');
       const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
       const age = D.ageStatus(d);
-      const status = (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
+      const nm = (d.marks || []).length;
+      const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
         h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
@@ -1067,7 +1068,7 @@ export function mount(view, params, ui) {
     const hurt = meta.dwarves.filter(D.isHurt);
     out.push(h('p', { class: 'hint' }, meta.rooms.infirmary ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days, grave ones in ${+D.healDays(meta, true).toFixed(1)}. A grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes.` : `No infirmary: wounds heal slowly and a grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes. Build one in the Hold tab.`));
     if (!hurt.length) out.push(h('p', { class: 'hint' }, 'Nobody is wounded.'));
-    for (const d of hurt) out.push(h('div', { class: 'dv-dwarf', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`))));
+    for (const d of hurt) out.push(h('div', { class: 'dv-dwarf', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`))));
     const dz = [['Tavern brawl', D.brawlChance(meta, r)], ['Collapse', D.collapseChance(meta)], ['Fever', D.feverChance(meta)], ['Horror from below', D.horrorChance(meta)]].filter(([, v]) => v > 0);
     out.push(h('div', { class: 'dv-card' }, h('b', {}, `Dangers of the deep · ×${D.depthDanger(meta).toFixed(1)}`),
       h('small', {}, 'Work is more dangerous the deeper the hold goes, miners most of all. Daily chances: ' + (dz.length ? dz.map(([n, v]) => `${n} ${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`).join(' · ') : 'none yet') + '.'),
@@ -1164,8 +1165,9 @@ export function mount(view, params, ui) {
     if (e.repelled) return `${e.name} stood against ${e.horror} and drove it off.`;
     if (e.old) return `${e.name} is growing old: about ${e.daysLeft} days of service left.`;
     if (e.dead && e.horror) return `${e.name} was taken by ${e.horror}. The Deep demands its due.`;
+    if (e.mark) return `${e.name} has healed${e.good ? '' : ', but not cleanly'}: ${e.text.charAt(0).toLowerCase() + e.text.slice(1)}.`;
     if (e.dead) return e.cause === 'old age' ? `${e.name} has died of old age, full of years.` : `${e.name} has fallen to ${e.cause}. The Deep demands its due.`;
-    return `${e.name} was ${e.grave ? 'gravely ' : ''}hurt by ${e.cause}.`;
+    return `${e.name} was ${e.grave ? 'gravely ' : ''}hurt${e.wound ? `: ${e.wound}` : ` by ${e.cause}`}.`;
   }
   function askPrisoner(p0, k) {
     const res = D.interrogate(meta, p0.id, k);
@@ -1203,14 +1205,36 @@ export function mount(view, params, ui) {
     const canArmor = c && meta.depth >= c.needDepth && meta.gold >= c.gold && meta.bars[c.metal] >= c.bars;
     const close = sheet(d.name, h('div', {},
       h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
-      D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'} by ${d.hurt.cause}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
+      D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
       (() => { const a = D.ageStatus(d), served = Math.floor(D.servedDays(d)); return h('p', { class: 'hint' + (a ? ' dv-warn-txt' : '') }, `Served ${served} day${served === 1 ? '' : 's'}. ${a ? (a.frail ? '⌛ Very old: they may die of old age any day now.' : `⌛ Growing old: about ${a.daysLeft} days of service left.`) : d.span ? `About ${Math.round(d.span - served)} days of service left in them.` : ''}`); })(),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
+      marksPart(d, () => { close(); showHero(d); }),
       h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
         h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time (it can never drop below ${Math.round(D.DEATH_BASE * 0.2 * 100)}%).`),
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
+  }
+  // what old wounds have left on a hero, good and bad, and how to ease the bad
+  function marksPart(d, reopen) {
+    const ms = d.marks || [];
+    if (!ms.length) return null;
+    const why = { remedy: (mk) => `Eased: ${mk.fixed.toLowerCase()}.`, passive: () => 'Eased by the hold’s care.', role: () => 'Doesn’t hold them back in their current trade.', banished: () => 'The horror is banished; the nightmares have stopped.' };
+    return h('div', { class: 'dv-card dv-marks' }, h('b', {}, 'Marks of old wounds'),
+      ...ms.map((mk) => {
+        const M = D.markInfo(mk.id);
+        if (!M) return null;
+        const eased = !M.good && D.markEased(meta, d, mk);
+        const cr = !M.good && !eased && D.canRemedy(meta, mk);
+        const c = cr && cr.c;
+        return h('div', { class: 'dv-mark' + (M.good ? ' good' : ' bad') + (eased ? ' eased' : '') },
+          h('div', {}, h('b', {}, `${M.good ? '✦' : '✧'} ${M.name}`), h('small', {}, `${mk.text}. ${M.fx}.`),
+            eased ? h('small', { class: 'dv-dim' }, why[eased](mk)) : null,
+            !M.good && !eased && M.remedy && M.remedy.passive ? h('small', { class: 'dv-dim' }, `Can be eased: ${M.remedy.text}.`) : null,
+            null),
+          c ? btnBuy(c.name, cr.ok, () => { if (D.buyRemedy(meta, d.id, mk.id)) { haptic(20); save(); refresh(); reopen(); toast(`${d.name} now has ${c.name.toLowerCase()}.`); } },
+            cr.why || `${f(c.gold)} gold${c.bars ? ` + ${f(c.bars[1])} ${D.layer(c.bars[0]).metal}` : ''}${c.gems ? ` + ${c.gems} gems` : ''}`) : null);
+      }));
   }
   function portrait(d) { return bigPortrait(d, 40); }
   function portraitOld(d) {
