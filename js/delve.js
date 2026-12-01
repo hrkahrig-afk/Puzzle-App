@@ -1364,7 +1364,7 @@ export function mount(view, params, ui) {
       const nm = (d.marks || []).length;
       const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (d.away ? ' · 🧭 away on an expedition' : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
-        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${status}`),
+        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
     }
     out.push(h('p', { class: 'hint' }, 'Tap a hero for their deeds, armor and shelter. Heroes gain experience all the time, even while you’re away; each level makes them 4% better at their work and better masters for their companies.'));
@@ -1501,6 +1501,7 @@ export function mount(view, params, ui) {
     if (e.banished) return `${e.name} drove ${e.horror} back into the deep for good. It is banished!`;
     if (e.repelled) return `${e.name} stood against ${e.horror} and drove it off.`;
     if (e.old) return `${e.name} is growing old: about ${e.daysLeft} days of service left.`;
+    if (e.heir) return `🌱 ${e.kin}, ${e.name}’s ${e.rel}, has come of age.`;
     if (e.dead && e.horror) return `${e.name} was taken by ${e.horror}. The Deep demands its due.`;
     if (e.mark) return `${e.name} has healed${e.good ? '' : ', but not cleanly'}: ${e.text.charAt(0).toLowerCase() + e.text.slice(1)}.`;
     if (e.dead) return e.cause === 'old age' ? `${e.name} has died of old age, full of years.` : `${e.name} has fallen to ${e.cause}. The Deep demands its due.`;
@@ -1528,6 +1529,8 @@ export function mount(view, params, ui) {
         h('div', {}, h('b', {}, rec.name), h('small', { class: 'dv-epithet' }, e.title))),
         e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
         e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
+        e.heir ? h('small', {}, `🌱 Succeeded by ${e.heir.name}${e.heir.rel === 'company' ? ', who stepped up from the company' : e.heir.rel === 'apprentice' ? ', their apprentice' : `, their ${e.heir.rel}`}`) : null,
+        e.lineage ? h('small', { class: 'dv-dim' }, lineageText(e.lineage)) : null,
         e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
         e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} day${e.company.days === 1 ? '' : 's'}`) : null,
         ...e.lines.map((l) => h('small', {}, '· ' + l)),
@@ -1548,12 +1551,41 @@ export function mount(view, params, ui) {
       D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
       (() => { const a = D.ageStatus(d), served = Math.floor(D.servedDays(d)); return h('p', { class: 'hint' + (a ? ' dv-warn-txt' : '') }, `Served ${served} day${served === 1 ? '' : 's'}. ${a ? (a.frail ? '⌛ Very old: they may die of old age any day now.' : `⌛ Growing old: about ${a.daysLeft} days of service left.`) : d.span ? `About ${Math.round(d.span - served)} days of service left in them.` : ''}`); })(),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
+      d.lineage ? h('p', { class: 'hint' }, lineageText(d.lineage)) : null,
+      heirCard(d, () => { close(); showHero(d); }),
       marksPart(d, () => { close(); showHero(d); }),
       h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
         h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time (it can never drop below ${Math.round(D.DEATH_BASE * 0.2 * 100)}%).`),
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
+  }
+  // where a hero came from, and who would step up after them
+  function lineageText(lg) {
+    const gen = lg.gen >= 2 ? ` · ${['', '', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh'][lg.gen] || `${lg.gen}th`} of the line` : '';
+    const rel = { daughter: 'Daughter', son: 'Son', niece: 'Niece', nephew: 'Nephew', apprentice: 'Apprentice' }[lg.rel];
+    return rel ? `🌱 ${rel} of ${lg.of}, and stepped up when ${lg.of} fell${gen}.` : `🌱 Stepped up from the company when ${lg.of} fell.`;
+  }
+  function heirCard(d, reopen) {
+    const hr = d.heir, pr = d.gender === 'f' ? 'her' : 'his', sub = d.gender === 'f' ? 'she' : 'he';
+    if (hr) {
+      const share = D.heirShare(hr), L = D.heirLevel(meta, d), days = Math.floor((D.now() - hr.since) / 86400000);
+      const who = hr.rel === 'apprentice' ? `${hr.first} ${hr.epithet}, ${pr} apprentice from the ${D.companyName(meta, hr.co)}` : `${hr.first}, ${pr} ${hr.rel}`;
+      return h('div', { class: 'dv-card' }, h('b', {}, `🌱 Heir: ${who}`),
+        h('small', {}, `${days ? `Learning at ${pr} side for ${days} day${days === 1 ? '' : 's'}` : 'Just begun learning at ' + pr + ' side'}. Should ${d.name} fall, ${hr.gender === 'f' ? 'she' : 'he'} steps up at level ${L} (${Math.round(share * 100)}% of ${pr} skill${share < 0.4 ? ', growing to 40% over two months together' : ''})${d.armor ? `, wearing ${pr} armor` : ''}.`));
+    }
+    const can = D.canApprentice(meta, d), from = D.apprenticeFrom(meta, d);
+    return h('div', { class: 'dv-card' }, h('b', {}, '🌱 No heir yet'),
+      h('small', {}, `Kin come of age in the halls in time. Or take an apprentice${from ? ` from the ${D.companyName(meta, from)}` : ''}: they learn at ${pr} side and step up if ${sub} falls.${meta.companies && meta.companies[d.role] ? ` With no heir, someone from the ${D.companyName(meta, d.role)} may step up anyway, with far less skill.` : ''}`),
+      from ? h('div', { class: 'dv-row' }, h('span', {}), btnBuy(can.ok ? `Take an apprentice · ${f(D.apprenticeCost(meta))}` : can.why, can.ok, () => { const a = D.takeApprentice(meta, d.id); if (a) { haptic(20); save(); refresh(); reopen(); toast(`${a.first} ${a.epithet} is now ${d.name}’s apprentice.`, 2600); } }))
+        : h('small', { class: 'dv-dim' }, 'Apprentices come from the companies, once the Guild Hall has chartered one.'));
+  }
+  // someone stepped up for a fallen hero
+  function flushStepped() {
+    if (!meta.stepped || !meta.stepped.length) return;
+    for (const s0 of meta.stepped) toast(`🌱 ${s0.name} steps up to take ${s0.of}’s place (level ${s0.level}).`, 3600);
+    meta.stepped = [];
+    save();
   }
   // what old wounds have left on a hero, good and bad, and how to ease the bad
   function marksPart(d, reopen) {
@@ -1993,6 +2025,8 @@ export function mount(view, params, ui) {
       for (const rp of p.tales.returned || []) list.push(line(rp.result === 'lost' ? `${rp.names.join(', ')}: lost on the road` : `${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, RESULT_WORD[rp.result] || 'a hard road'));
       for (const rv of p.tales.ravens || []) list.push(line(rv.ok ? `🐦 ${rv.name}: your raven found them, they are coming home` : `🐦 ${rv.name}: your raven did not come back`, ''));
     }
+    for (const s0 of meta.stepped || []) list.push(line(`🌱 ${s0.name} stepped up for ${s0.of}`, `level ${s0.level}`));
+    for (const e of (p.peril || []).filter((x) => x.heir)) list.push(line(`🌱 ${e.kin}, ${e.name}’s ${e.rel}, came of age`, ''));
     { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
     for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
     if (p.levels.length > 6) list.push(line(`and ${p.levels.length - 6} more dwarves`, 'levelled up'));
@@ -2116,6 +2150,7 @@ export function mount(view, params, ui) {
     renderRes(); renderHorn();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }
+    flushStepped();
   }, 500);
   const onVis = () => {
     if (document.hidden) { save(); return; }

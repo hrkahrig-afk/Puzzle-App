@@ -1521,9 +1521,10 @@ export function hurtHero(meta, d, cause, rand = Math.random, gravity = 0.2, armo
   addLedger(meta, `${d.name} was ${grave ? 'gravely ' : ''}hurt (${cause}): ${wound.text}.`);
   return { grave, wound: wound.text };
 }
-function kill(meta, d, cause, wound = null) {
+function kill(meta, d, cause, wound = null, rand = Math.random) {
   meta.dwarves = meta.dwarves.filter((x) => x !== d);
-  for (const c of Object.values(meta.companies || {})) if (c.master === d.id) c.master = null;
+  const ledCos = Object.values(meta.companies || {}).filter((c) => c.master === d.id);
+  for (const c of ledCos) c.master = null;
   const rec = { id: d.id, name: d.name, role: d.role, gender: d.gender, trait: d.trait, hood: d.hood, beard: d.beard, helm: d.helm, level: dwarfLevel(d), joined: d.joined, died: now(), cause, deeds: d.deeds || {}, founder: d.founder || null, hold: meta.holdNo, depth: meta.depth, armor: d.armor || 0 };
   // the company they led longest (still named as it stood when they fell)
   const lr = Object.entries((d.deeds || {}).ledRoles || {}).sort((a, b) => b[1] - a[1])[0];
@@ -1532,6 +1533,7 @@ function kill(meta, d, cause, wound = null) {
   if (wound) rec.wound = { text: wound.text, key: wound.key };
   rec.marks = (d.marks || []).map((m) => ({ id: m.id }));
   rec.tales = (d.tales || []).map((x) => x.text);
+  if (d.lineage) rec.lineage = d.lineage;
   if (d.away) d.away = null;
   rec.holdName = d.founder ? holdName(meta, d.founder) : null;
   rec.hallName = holdName(meta);
@@ -1540,7 +1542,101 @@ function kill(meta, d, cause, wound = null) {
   meta.fallen = meta.fallen || [];
   meta.fallen.push(rec);
   addLedger(meta, `${d.name} has fallen (${cause}). ${renownTitle(rec.renown)}. The Deep demands its due.`);
+  // someone steps up in their place
+  const n = succeed(meta, d, rand);
+  if (n) {
+    rec.heir = { id: n.id, name: n.name, rel: n.lineage.rel };
+    for (const c of ledCos) c.master = n.id;
+    meta.stepped = (meta.stepped || []).concat([{ name: n.name, of: d.name, rel: n.lineage.rel, level: dwarfLevel(n) }]).slice(-6);
+  }
   return rec;
+}
+
+// ---------- Heirs ----------
+// Heroes gain heirs over time: kin who come of age in the halls, or an apprentice
+// taken from a company. When a hero falls, their heir steps up with part of their
+// skill (more the longer they learned together). With no heir, a dwarf from the
+// hero's company sometimes steps up anyway.
+export const HEIR_RATE = 0.015;     // chance per day a hero without an heir sees kin come of age
+export const NAMELESS_STEP = 0.4;   // chance someone from the company steps up for a hero with no heir
+const HEIR_DAYS = 60;               // days together to learn all they can
+export const heirShare = (hr) => (hr.nameless ? 0.08 : Math.min(0.4, 0.1 + 0.3 * Math.min(1, (now() - hr.since) / 86400000 / HEIR_DAYS)));
+export const heirLevel = (meta, d) => (d.heir ? dwarfLevel({ xp: Math.max(heirShare(d.heir) * d.xp, xpFor(libraryStartLevel(meta))) }) : 0);
+const surname = (d) => d.name.split(' ').slice(1).join(' ') || d.name;
+function firstName(meta, gender, rand) {
+  const A0 = gender === 'f' ? NAME_AF : NAME_A, B0 = gender === 'f' ? NAME_BF : NAME_B;
+  const used = new Set(meta.dwarves.map((x) => x.name.split(' ')[0]).concat(meta.dwarves.map((x) => x.heir && x.heir.first).filter(Boolean)));
+  let n = '';
+  for (let k = 0; k < 30; k++) { n = A0[Math.floor(rand() * A0.length)] + B0[Math.floor(rand() * B0.length)]; if (!AVOID.has(n.toLowerCase()) && !used.has(n)) break; }
+  return n;
+}
+const REL = { f: ['daughter', 'daughter', 'niece'], m: ['son', 'son', 'nephew'] };
+function makeKin(meta, d, rand) {
+  const gender = rand() < 0.5 ? 'f' : 'm';
+  const rel = REL[gender][Math.floor(rand() * 3)];
+  return { first: firstName(meta, gender, rand), gender, rel, kin: true, since: now(), beard: BEARDS[Math.floor(rand() * BEARDS.length)] };
+}
+// a hero's kin come of age now and then
+export function kinTick(meta, chance, rand) {
+  const ev = [];
+  for (const d of meta.dwarves) {
+    if (d.heir || servedDays(d) < 7 || !(rand() < chance(HEIR_RATE))) continue;
+    d.heir = makeKin(meta, d, rand);
+    const co = meta.companies && meta.companies[d.role];
+    addLedger(meta, `${d.heir.first}, ${d.name}’s ${d.heir.rel}, has come of age${co ? ` and works with the ${companyName(meta, d.role)}` : ''}. Should ${d.name} fall, ${d.heir.gender === 'f' ? 'she' : 'he'} will step up.`);
+    ev.push({ heir: true, name: d.name, kin: d.heir.first, rel: d.heir.rel });
+  }
+  return ev;
+}
+// taking an apprentice from a company
+export const apprenticeCost = (meta) => Math.round(Math.max(20, 3 * goldH(meta, rates(meta))));
+export function apprenticeFrom(meta, d) {
+  const cos = Object.entries(meta.companies || {}).filter(([, c]) => c.workers > 0);
+  const own = cos.find(([role]) => role === d.role);
+  return own ? own[0] : cos.length ? cos.sort((a, b) => b[1].workers - a[1].workers)[0][0] : null;
+}
+export function canApprentice(meta, d) {
+  if (d.heir) return { ok: false, why: 'Already has an heir' };
+  if (!apprenticeFrom(meta, d)) return { ok: false, why: 'Apprentices come from the companies' };
+  if (meta.gold < apprenticeCost(meta)) return { ok: false, why: 'Not enough gold' };
+  return { ok: true };
+}
+export function takeApprentice(meta, id, rand = Math.random) {
+  const d = meta.dwarves.find((x) => x.id === id);
+  if (!d || !canApprentice(meta, d).ok) return null;
+  meta.gold -= apprenticeCost(meta);
+  const gender = rand() < 0.5 ? 'f' : 'm';
+  d.heir = { first: firstName(meta, gender, rand), epithet: EPITHETS[Math.floor(rand() * EPITHETS.length)], gender, rel: 'apprentice', since: now(), co: apprenticeFrom(meta, d), beard: BEARDS[Math.floor(rand() * BEARDS.length)] };
+  addLedger(meta, `${d.name} takes ${d.heir.first} ${d.heir.epithet} of the ${companyName(meta, d.heir.co)} as an apprentice.`);
+  return d.heir;
+}
+// a fallen hero's place is taken
+function succeed(meta, d, rand) {
+  if (meta.dwarves.length >= MAX_HEROES) return null;
+  let hr = d.heir;
+  if (!hr) {
+    const co = meta.companies && meta.companies[d.role];
+    if (!co || co.workers < 1 || !(rand() < NAMELESS_STEP)) return null;
+    const gender = rand() < 0.5 ? 'f' : 'm';
+    hr = { first: firstName(meta, gender, rand), epithet: EPITHETS[Math.floor(rand() * EPITHETS.length)], gender, rel: 'company', nameless: true, since: now(), co: d.role };
+  }
+  const share = heirShare(hr);
+  const n = makeDwarf(meta, rand, d.role);
+  n.name = `${hr.first} ${hr.kin ? surname(d) : hr.epithet}`;
+  n.gender = hr.gender;
+  if (hr.beard) n.beard = hr.beard;
+  if (hr.kin) { n.hood = d.hood; if (rand() < 0.5 && d.trait !== 'greybeard') n.trait = d.trait; }
+  if (n.trait === 'greybeard') n.trait = 'stout'; // the young are not greybeards
+  n.span = lifeSpan(rand, n.trait);
+  n.xp = Math.max(xpFor(libraryStartLevel(meta)), share * d.xp);
+  n.armor = d.armor || 0;
+  n.lineage = { of: d.name, ofId: d.id, rel: hr.rel, gen: hr.kin ? ((d.lineage && d.lineage.gen) || 1) + 1 : 1 };
+  const co = meta.companies && meta.companies[hr.co || d.role];
+  if (co && co.workers > 0) co.workers--;
+  meta.dwarves.push(n);
+  const how = hr.kin ? `${d.name}’s ${hr.rel}` : hr.rel === 'apprentice' ? `${d.name}’s apprentice` : `a ${ROLE_NAMES[d.role] || d.role} of the ${companyName(meta, d.role)}`;
+  addLedger(meta, `${n.name}, ${how}, steps up to take ${d.name}’s place${d.armor ? `, in ${(hr.gender === 'f' ? 'her' : 'his')} ${hr.kin ? 'parent’s' : 'master’s'} armor` : ''}.`);
+  return n;
 }
 // ---------- Renown of the dead ----------
 export function renownScore(rec) {
@@ -1569,7 +1665,7 @@ export function epitaph(rec) {
   { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
   const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}.`;
-  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.lost ? `Lost on the road to ${rec.lost.dest}${rec.lost.with && rec.lost.with.length ? ` with ${rec.lost.with.join(' and ')}` : ''}. The crypt holds a name, not bones.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lost: rec.lost || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
+  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.lost ? `Lost on the road to ${rec.lost.dest}${rec.lost.with && rec.lost.with.length ? ` with ${rec.lost.with.join(' and ')}` : ''}. The crypt holds a name, not bones.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lost: rec.lost || null, heir: rec.heir || null, lineage: rec.lineage || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -1637,8 +1733,9 @@ export function perilTick(meta, r, dt, rand = Math.random) {
     if (!d.span) continue;
     const st = ageStatus(d);
     if (st && !d.oldWarned) { d.oldWarned = true; addLedger(meta, `${d.name} is growing old: their long service nears its end.`); ev.push({ name: d.name, old: true, daysLeft: st.daysLeft || 0 }); }
-    if (st && st.frail && rand() < chance(0.03 + 0.02 * st.over / 30)) { kill(meta, d, 'old age, full of years'); ev.push({ name: d.name, cause: 'old age', dead: true }); }
+    if (st && st.frail && rand() < chance(0.03 + 0.02 * st.over / 30)) { kill(meta, d, 'old age, full of years', null, rand); ev.push({ name: d.name, cause: 'old age', dead: true }); }
   }
+  ev.push(...kinTick(meta, chance, rand));
   if (meta.stats) meta.stats.peakPop = Math.max(meta.stats.peakPop || 0, population(meta));
   // company masters gain a little renown for every day they lead
   meta.ledCarry = (meta.ledCarry || 0) + days;
