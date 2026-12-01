@@ -103,14 +103,15 @@ export function mount(view, params, ui) {
     h('button', { class: 'dv-round', 'aria-label': 'Back', onclick: () => document.getElementById('backBtn')?.click() }, '‹'),
     holdBtn, resBar, h('button', { class: 'dv-round', 'aria-label': 'How to play', onclick: () => showHelp() }, '?'));
   const advBtn = h('button', { class: 'dv-adv', onclick: () => showAdvisor() });
-  const ticker = h('button', { class: 'dv-ticker', onclick: () => (meta.dig ? openPage('mines', 'dig') : openPage('build', 'yard')) });
+  const ticker = h('button', { class: 'dv-ticker', onclick: () => (meta.dig ? openPage('mines', 'dig') : (meta.builds || []).length ? openPage('build', 'yard') : openPage('clan', 'exped')) });
   const tutBox = h('div', { class: 'dv-tutbox' });
+  const evPill = h('button', { class: 'dv-evpill', onclick: () => showEvent() });
   const canvas = h('canvas', { class: 'dv-canvas' });
   const spacer = h('div', {});
   const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer);
   const collectBtn = h('button', { class: 'btn btn-primary dv-collect', style: { '--c': 'var(--dwarf)' }, onclick: () => showAway() }, 'Collect the haul');
   const sceneWrap = h('div', { class: 'dv-scene' }, scroller);
-  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-bottom' }, tutBox, ticker, collectBtn));
+  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-bottom' }, tutBox, evPill, ticker, collectBtn));
   const pageGold = h('span', { class: 'dv-pgold' });
   const pageTitle = h('h3', {});
   const secsEl = h('div', { class: 'dv-secs' });
@@ -867,7 +868,7 @@ export function mount(view, params, ui) {
   const PAGES = {
     build: { name: 'Build', ic: '🔨', secs: [['rooms', 'Rooms'], ['grand', 'Grand works'], ['yard', 'Builders’ yard']] },
     mines: { name: 'Mines', ic: '⛏', secs: [['dig', 'Dig'], ['shafts', 'Shafts']] },
-    clan: { name: 'Clan', ic: '🧔', secs: [['heroes', 'Heroes'], ['companies', 'Companies'], ['migrants', 'Migrants']] },
+    clan: { name: 'Clan', ic: '🧔', secs: [['heroes', 'Heroes'], ['exped', 'Expeditions'], ['companies', 'Companies'], ['migrants', 'Migrants']] },
     watch: { name: 'Watch', ic: '🛡', secs: [['raids', 'Raids'], ['jail', 'Jail'], ['infirmary', 'Infirmary'], ['tombs', 'Tombs']] },
     make: { name: 'Make', ic: '⚒', secs: [['farms', 'Farms'], ['craft', 'Workshop'], ['trade', 'Caravans']] },
     lore: { name: 'Lore', ic: '📜', secs: [['library', 'Library'], ['runes', 'Runes'], ['treasures', 'Treasures'], ['horrors', 'Horrors']] },
@@ -923,6 +924,9 @@ export function mount(view, params, ui) {
   // ----- the advisor: what the hold needs right now -----
   function advisorNeeds() {
     const r = D.rates(meta), out = [], pc = (v) => `${Math.round(v * 100)}%`;
+    for (const ev of D.pendingEvents(meta)) { const v = D.eventView(meta, ev); if (v) out.push({ key: 'ev:' + ev.uid, ic: '📜', t: v.title, s: `A matter for the hold. It waits ${D.fmtDur(Math.max(0, (v.until - D.now()) / 1000))} for an answer.`, go: 'Decide', fn: () => showEvent(ev.uid) }); }
+    for (const rep of D.unseenReports(meta)) out.push({ key: 'rep:' + rep.uid, ic: '🧭', t: `${rep.names.join(', ')} ${rep.names.length > 1 ? 'are' : 'is'} back`, s: rep.name, go: 'Read', fn: () => showReport(rep.uid) });
+    { const ex = meta.exped; if (ex && D.expedUnlocked(meta) && ex.leads.length && ex.parties.length < D.maxParties(meta)) out.push({ key: 'lead:' + ex.leads.map((l) => l.uid).join(','), tab: 'clan', ic: '🧭', t: ex.leads.length > 1 ? `Word of ${ex.leads.length} expeditions` : 'Word of an expedition', s: ex.leads.map((l) => D.leadView(meta, l).name).join(' · '), go: 'See', fn: () => openPage('clan', 'exped') }); }
     const odds = D.raidOdds(r.defense, r.threat);
     if (D.roomUnlocked(meta, 'guard') && odds < 0.7) out.push({ key: 'raids', tab: 'watch', ic: '🛡', t: 'Raids get through too often', s: `You drive off ${pc(odds)} of ordinary raids. Raise the Guardhouse, add guards or carve the Rune of Warding.`, go: 'Guardhouse', fn: () => showRoom('guard') });
     const ub = D.unburied(meta);
@@ -974,6 +978,10 @@ export function mount(view, params, ui) {
     if (meta.dig) bits.push(`⛏ ${D.layer(meta.dig.layer).name} · ${D.fmtDur(Math.max(0, (meta.dig.endAt - D.now()) / 1000))} left`);
     const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end);
     if (act.length) { const bp = D.buildProgress(act[0]); bits.push(`🏗 ${D.ROOM[act[0].room].name} · ${D.fmtDur(bp.left)}${meta.builds.length > 1 ? ` · +${meta.builds.length - 1} more` : ''}`); }
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${D.fmtDur(Math.max(0, (p0.end - D.now()) / 1000))}`);
+    const evs = D.pendingEvents(meta);
+    evPill.hidden = !evs.length;
+    if (evs.length) { const v0 = D.eventView(meta, evs[0]); evPill.textContent = `📜 ${v0 ? v0.title : 'A matter for the hold'}${evs.length > 1 ? `  +${evs.length - 1}` : ''}`; }
     ticker.hidden = !bits.length;
     ticker.textContent = bits.join('   ');
     collectBtn.hidden = !meta.pending;
@@ -1002,6 +1010,7 @@ export function mount(view, params, ui) {
     if (p === 'build') return sec === 'grand' ? roomsPart(true) : sec === 'yard' ? yardPart() : roomsPart(false);
     if (p === 'mines') return sec === 'shafts' ? shaftsPart() : digPart();
     if (p === 'clan') {
+      if (sec === 'exped') return expedPart();
       const segs = splitHeads(dwarvesTab());
       if (sec === 'companies') return pick(segs, (t) => t === 'Companies');
       if (sec === 'migrants') { const m = pick(segs, (t) => t === 'Where migrants go'); return m.children.length ? m : h('p', { class: 'hint' }, 'Once the Guild Hall charters its first company, migrants start to arrive. Here you choose which companies they join.'); }
@@ -1339,7 +1348,7 @@ export function mount(view, params, ui) {
       const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
       const age = D.ageStatus(d);
       const nm = (d.marks || []).length;
-      const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
+      const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (d.away ? ' · 🧭 away on an expedition' : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
       out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
         h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${status}`),
           h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
@@ -1747,6 +1756,122 @@ export function mount(view, params, ui) {
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
   }
+  // ----- events -----
+  function tagEls(c) {
+    return h('div', { class: 'dv-tags' }, c.actor ? h('span', { class: 'dv-tag hero' }, `Hero: ${c.actor}`) : null, c.cost ? h('span', { class: 'dv-tag' }, `−${c.cost}`) : null,
+      ...c.tags.map((t) => h('span', { class: 'dv-tag good' }, t)), c.risky ? h('span', { class: 'dv-tag risk' }, 'Risky') : c.price ? h('span', { class: 'dv-tag' }, 'A price to pay') : c.safe || (!c.tags.length && !c.cost) ? h('span', { class: 'dv-tag good' }, 'Safe') : null);
+  }
+  function showEvent(uid) {
+    const evs = D.pendingEvents(meta);
+    const ev = evs.find((e) => e.uid === uid) || evs[0];
+    if (!ev) return;
+    const v = D.eventView(meta, ev);
+    const left = D.fmtDur(Math.max(0, (v.until - D.now()) / 1000));
+    let close = null;
+    close = sheet(null, h('div', { class: 'dv-ev' },
+      h('div', { class: 'dv-kicker' }, `${v.chain ? 'The story continues' : 'A matter for the hold'} · decide within ${left}`),
+      h('h3', { class: 'dv-ev-title' }, v.title),
+      h('p', { class: 'dv-story' }, v.text),
+      ...v.choices.map((c) => h('button', { class: 'dv-choice' + (c.ok ? '' : ' locked'), disabled: !c.ok, onclick: () => {
+        const res = D.answerEvent(meta, ev.uid, c.k);
+        if (!res) return;
+        haptic(20); save(); refresh(); close(); showOutcome(res);
+      } }, h('b', {}, c.ok ? c.label : `🔒 ${c.label}`), h('small', {}, c.ok ? c.hint : c.why), c.ok ? tagEls(c) : null)),
+      h('p', { class: 'hint' }, `Decide later: it waits under the ⚑ flag. If no word comes in ${left}, the hold takes the last course.`)));
+  }
+  const chipEls = (chips) => h('div', { class: 'dv-fx' }, ...chips.map((c) => h('span', { class: 'dv-tag ' + (c.hero && c.good ? 'hero' : c.good ? 'good' : 'bad') }, c.text)));
+  function showOutcome(res) {
+    let close = null;
+    close = sheet(null, h('div', { class: 'dv-ev' },
+      h('div', { class: 'dv-kicker' }, `${res.title} · what came of it`),
+      h('h3', { class: 'dv-ev-title' }, res.choice),
+      h('p', { class: 'dv-story' }, res.text),
+      res.chips.length ? chipEls(res.chips) : h('p', { class: 'hint' }, 'Nothing more came of it.'),
+      h('div', { class: 'dv-note' }, '📜 Written in the Chronicle.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'By pick and hammer!'))));
+  }
+  // ----- expeditions -----
+  const DANGER_CLS = ['good', '', 'risk', 'bad'];
+  const dayOf = (at, start) => `Day ${Math.floor((at - start) / 86400000) + 1}`;
+  function expedPart() {
+    const ex = D.expedOf(meta);
+    if (!D.expedUnlocked(meta) && !ex.parties.length) return h('p', { class: 'hint' }, 'Expeditions open once the hold reaches the Gem Caverns and has five heroes. Then word of ruins, hunts, escorts and lost things will start to come in, every few days.');
+    const out = [h('div', { class: 'dv-head' }, h('span', {}, `Under way · ${ex.parties.length} of ${D.maxParties(meta)} parties`))];
+    if (!ex.parties.length) out.push(h('p', { class: 'hint' }, 'No party is out. Heroes on the road stop their work at home until they return.'));
+    for (const p0 of ex.parties) {
+      const pv = D.partyView(meta, p0);
+      out.push(h('div', { class: 'dv-card dv-party' }, h('div', { class: 'dv-row' }, h('b', {}, pv.name), h('small', {}, `${D.fmtDur(pv.left)} left`)),
+        h('div', { class: 'dv-bar' }, h('i', { style: { width: (pv.pct * 100).toFixed(1) + '%' } })),
+        h('small', {}, pv.names.join(', ')),
+        ...pv.log.slice(-2).map((l) => h('small', { class: 'dv-disp' }, h('i', {}, `${dayOf(l.at, p0.start)} · `), l.text))));
+    }
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Word has come of')));
+    if (!ex.leads.length) out.push(h('p', { class: 'hint' }, 'No leads just now. New ones come every few days.'));
+    const full = ex.parties.length >= D.maxParties(meta);
+    for (const L of ex.leads) {
+      const lv = D.leadView(meta, L);
+      if (!lv) continue;
+      out.push(h('div', { class: 'dv-card' }, h('div', { class: 'dv-row' }, h('b', {}, lv.name), h('small', {}, `⏱ ${D.fmtDur(lv.hours * 3600)}`)),
+        h('small', {}, lv.text),
+        h('div', { class: 'dv-tags' }, h('span', { class: 'dv-tag' }, `Party of ${lv.size}`), h('span', { class: 'dv-tag ' + DANGER_CLS[lv.tier] }, `Danger: ${lv.danger}`), ...lv.tags.map((t) => h('span', { class: 'dv-tag good' }, t))),
+        h('div', { class: 'dv-row' }, h('small', { class: 'dv-dim' }, `Goes cold in ${D.fmtDur(Math.max(0, (lv.until - D.now()) / 1000))}`), btnBuy(full ? 'All parties out' : 'Choose party', !full, () => showParty(L.uid)))));
+    }
+    const reps = ex.reports || [];
+    if (reps.length) {
+      out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Came home')));
+      for (const rp of reps) out.push(h('button', { class: 'dv-item dv-rep', onclick: () => showReport(rp.uid) }, h('div', { class: 'lbl' }, h('b', {}, rp.name), h('small', {}, `${rp.names.join(', ')} · ${rp.result === 'win' ? 'a triumph' : rp.result === 'part' ? 'some success' : 'a hard road'} · ${ago(rp.at)}`)), rp.seen ? null : h('i', { class: 'dv-newdot' })));
+    }
+    return h('div', {}, ...out);
+  }
+  function showParty(uid) {
+    const lead = D.expedOf(meta).leads.find((l) => l.uid === uid);
+    if (!lead) return;
+    const lv = D.leadView(meta, lead);
+    const suits = (d) => lv.roles.includes(d.role) || lv.traits.includes(d.trait);
+    const home = meta.dwarves.filter(D.atHome);
+    let sel = home.slice().sort((a, b) => (suits(b) ? 1 : 0) - (suits(a) ? 1 : 0) || b.xp - a.xp).slice(0, Math.max(0, Math.min(lead.size, home.length - 2))).map((d) => d.id);
+    let sup = 1;
+    const box = h('div', {});
+    let close = null;
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    const roleN = (id) => D.ROLES.find((x) => x.id === id).name.toLowerCase();
+    const draw = () => {
+      const o = D.expedOdds(meta, lead, sel, sup), can = D.canSend(meta, uid, sel, sup);
+      box.replaceChildren(
+        h('p', { class: 'hint', style: { textAlign: 'left' } }, lv.text),
+        h('small', { class: 'dv-dim' }, `Up to ${lv.size} heroes · away ${D.fmtDur(lv.hours * 3600)} · danger: ${lv.danger}. Suits ${lv.roles.map((x) => roleN(x) + 's').join(', ')}${lv.traits.length ? ` and the ${lv.traits.map((x) => D.TRAITS[x].name.toLowerCase()).join(' or ')}` : ''}. Heroes away stop their work at home.`),
+        h('div', { class: 'dv-now' }, h('div', { class: 'wide' }, h('small', {}, 'Success'), h('b', {}, sel.length ? pct(o.win) : '—')), h('div', { class: 'wide' }, h('small', {}, 'Someone hurt'), h('b', {}, sel.length ? pct(o.hurt) : '—')), h('div', { class: 'wide' }, h('small', {}, 'Someone dies'), h('b', {}, sel.length ? pct(o.death) : '—'))),
+        h('div', { class: 'dv-head' }, h('span', {}, `Choose up to ${lead.size}`)),
+        ...meta.dwarves.map((d) => {
+          const ok = D.atHome(d), on = sel.includes(d.id);
+          return h('button', { class: 'dv-pick' + (on ? ' on' : '') + (ok ? '' : ' out'), disabled: !ok, onclick: () => { if (on) sel = sel.filter((x) => x !== d.id); else if (sel.length < lead.size) sel.push(d.id); else { sel = sel.slice(1); sel.push(d.id); } draw(); } },
+            portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, ok ? `Lv ${D.dwarfLevel(d)} ${roleN(d.role)} · ${D.TRAITS[d.trait] ? D.TRAITS[d.trait].name : ''}${d.armor ? ` · ${D.ARMOR_NAMES[d.armor].toLowerCase()}` : ''}${suits(d) ? ' · suited' : ''}` : D.isHurt(d) ? 'Wounded' : 'Away on the road')),
+            h('span', { class: 'dv-check' }, on ? '✓' : ''));
+        }),
+        h('div', { class: 'dv-head' }, h('span', {}, 'Supplies')),
+        h('div', { class: 'seg dv-sup' }, ...[0, 1, 2].map((k) => { const c0 = D.supplyCost(meta, k); return h('button', { 'aria-pressed': String(sup === k), onclick: () => { sup = k; draw(); } }, `${['Basic', 'Good', 'Lavish'][k]}${c0 ? ` · ${f(c0)}` : ''}`); })),
+        h('small', { class: 'dv-dim' }, 'Better supplies: better odds and fewer wounds.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: !can.ok, onclick: () => {
+          const p0 = D.sendParty(meta, uid, sel, sup);
+          if (p0) { haptic(25); save(); refresh(); close(); toast(`${p0.names.join(', ')} set out. Back in ${D.fmtDur(p0.hours * 3600)}.`, 3000); }
+        } }, can.ok ? 'Send them out' : can.why)));
+    };
+    draw();
+    close = sheet(lv.name, box);
+  }
+  function showReport(uid) {
+    const rep = ((meta.exped && meta.exped.reports) || []).find((x) => x.uid === uid);
+    if (!rep) return;
+    D.markReport(meta, uid); save(); renderBody();
+    const start = rep.log.length ? rep.log[0].at : rep.at;
+    let close = null;
+    close = sheet(null, h('div', { class: 'dv-ev' },
+      h('div', { class: 'dv-kicker' }, `The party returns · ${rep.name}`),
+      h('h3', { class: 'dv-ev-title' }, rep.result === 'win' ? 'They came home in triumph' : rep.result === 'part' ? 'Some success, at a price' : 'A hard road home'),
+      h('div', { class: 'dv-log' }, ...rep.log.map((l, k) => h('p', {}, h('span', {}, k === rep.log.length - 1 ? 'The return' : dayOf(l.at, start)), l.text))),
+      chipEls(rep.chips),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'By pick and hammer!'))));
+  }
   // what a room would do one level up (worked out on the hold as if it were built)
   function nextEffect(id) {
     if (D.ROOM[id].grand) return null;
@@ -1807,6 +1932,11 @@ export function mount(view, params, ui) {
     for (const c of (p.caravans || [])) list.push(line(`${D.PEOPLE[c.pid].short} caravan${c.sold ? ` bought ${f(c.sold)} goods` : ' bought nothing'}${c.joined ? ` · ${c.joined} joined the clan` : ''}`, c.sold ? `+${f(c.gold)}${c.gems ? ` · ${c.gems} gems` : ''}` : '—'));
     const books = (p.books || []).reduce((a, b) => a + b, 0);
     if (books > 0) list.push(line('Books written by the scribes', f(books)));
+    if (p.tales) {
+      for (const a of p.tales.auto || []) list.push(line(`${a.title}: decided without you`, '📜'));
+      for (const rp of p.tales.returned || []) list.push(line(`${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, rp.result === 'win' ? 'a triumph' : rp.result === 'part' ? 'some success' : 'a hard road'));
+    }
+    { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
     for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
     if (p.levels.length > 6) list.push(line(`and ${p.levels.length - 6} more dwarves`, 'levelled up'));
     for (const n of digNews) list.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : line(`Broke through into ${D.layer(n.layer).name}`, n.relic ? `+ ${n.relic.name}` : '🎉'));
@@ -1899,6 +2029,11 @@ export function mount(view, params, ui) {
     const tr = D.tick(meta, dt);
     for (const e of (tr.peril || [])) toast(perilText(e), 3400);
     for (const e of (tr.built || [])) { toast(buildText(e), 3200); haptic(30); fit(); }
+    if (tr.tales) {
+      for (const ev of tr.tales.events) { const v = D.eventView(meta, ev); if (v) { toast(`📜 ${v.title}`, 3000); haptic(15); } }
+      for (const a of tr.tales.auto) toast(`📜 ${a.title}: decided without you.`, 3000);
+      for (const rp of tr.tales.returned) { toast(`🧭 ${rp.names.join(', ')} ${rp.names.length > 1 ? 'are' : 'is'} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}.`, 3600); haptic(30); }
+    }
     meta.lastSeen = D.now();
     const dug = D.checkDig(meta);
     if (dug) { digNews.push(dug); fit(); showNews(); }

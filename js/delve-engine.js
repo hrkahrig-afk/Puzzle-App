@@ -2,6 +2,8 @@
 // All rates are per second. Gold is the main currency; bars of each metal gate digs and room levels.
 
 import * as W from './delve-wounds.js';
+import { HAND_EVENTS } from './delve-tales-hand.js';
+import * as T from './delve-tales.js';
 export { MARKS, MARK } from './delve-wounds.js';
 let clock = () => Date.now();
 export const setClock = (fn) => { clock = fn; };
@@ -200,7 +202,7 @@ export const population = (meta) => meta.dwarves.length + Object.values(meta.com
 export const maxDwarves = (meta) => Math.min(MAX_HEROES, meta.dwarves.length + Math.max(0, beds(meta) - population(meta)));
 function dwarfPower(meta, d, morale) {
   const t = d.trait;
-  if (isHurt(d)) return 0;
+  if (isHurt(d) || d.away) return 0;
   let p = (1 + 0.04 * dwarfLevel(d)) * (d.shelter ? 0.5 : 1) * (1 + markEffects(meta, d).work);
   if (t === 'stout') p *= 1.15;
   if (t === 'thirsty') p *= 1.2;
@@ -454,7 +456,7 @@ export function rates(meta) {
   const share = totalOreH ? barsH * ORE_PER_BAR / totalOreH : 0;
   const smeltCap = barsH * ORE_PER_BAR / 3600;
   const forgeMult = 1 + 0.03 * Math.sqrt(meta.rooms.forge) + 0.002 * Math.min(smiths, 100);
-  const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold')) * mod(meta, 'gold');
+  const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold') + buffSum(meta, 'sell')) * mod(meta, 'gold');
   const gold = goldOreH.reduce((a, o, i) => a + (o / 3600) * layerValue(i), 0) * goldMult;
   // building stone comes up with the ore; masons cut more of it, and finer
   const stone = [0, 0, 0, 0, 0];
@@ -467,7 +469,7 @@ export function rates(meta) {
   const gems = gemsH / 3600 * (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
   const G = meta.rooms.guard;
   const mercs = Math.min(1, 0.1 * favorLevel(meta, 'human'));
-  const defense = (1 + holdMarks.def) * (3 + 6 * G * Math.pow(1.12, G)) * (1 + 0.15 * guards) * (1 + 0.15 * runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def') + perkSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1);
+  const defense = (1 + holdMarks.def) * (3 + 6 * G * Math.pow(1.12, G)) * (1 + 0.15 * guards) * (1 + 0.15 * runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def') + perkSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1) * Math.max(0.5, 1 + buffSum(meta, 'def'));
   const threat = raidStrength(meta);
   const artisans = rolePower(meta, 'artisan', morale), scribes = rolePower(meta, 'scribe', morale), poets = rolePower(meta, 'poet', morale);
   const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
@@ -491,6 +493,7 @@ export function tick(meta, dt, rand = Math.random) {
   migrantTick(meta, r, dt, rand);
   r.peril = perilTick(meta, r, dt, rand);
   r.built = tickBuilds(meta);
+  r.tales = talesTick(meta, rand);
   return r;
 }
 function gainRates(meta, r, dt, into = meta) {
@@ -503,7 +506,8 @@ function gainRates(meta, r, dt, into = meta) {
 }
 function xpTick(meta, dt) {
   const k = (1 + 0.08 * runeLv(meta, 'kin')) * (1 + relicSum(meta, 'xp') + artSum(meta, 'xp')) * libraryXp(meta) * (fsk(meta, 'lore') ? 1.2 : 1);
-  for (const d of meta.dwarves) d.xp += (dt / 60) * k * (d.trait === 'tireless' ? 1.5 : 1) * (1 + markEffects(meta, d).xp);
+  const kb = k * Math.max(0.5, 1 + buffSum(meta, 'xp'));
+  for (const d of meta.dwarves) d.xp += (dt / 60) * kb * (d.trait === 'tireless' ? 1.5 : 1) * (1 + markEffects(meta, d).xp);
 }
 // Away: the hold works for up to the storeroom limit; the haul waits to be collected.
 export function away(meta, seconds, rand = Math.random) {
@@ -530,6 +534,7 @@ export function away(meta, seconds, rand = Math.random) {
   p.migrants += migrantTick(meta, r, seconds, rand);
   if (!p.built) p.built = [];
   p.built.push(...tickBuilds(meta));
+  { const tt = talesTick(meta, rand); if (!p.tales) p.tales = { events: 0, auto: [], returned: [] }; p.tales.events += tt.events.length; p.tales.auto.push(...tt.auto); p.tales.returned.push(...tt.returned); }
   if (!p.peril) p.peril = [];
   p.peril.push(...perilTick(meta, r, seconds, rand));
   p.masterworks += (meta.stats.masterworks || 0) - before2.mw;
@@ -600,6 +605,7 @@ export function resolveRaid(meta, r, rand = Math.random, pending = null) {
   }
   // the fighting hurts: guards most of all, and everyone when the raiders break through
   for (const d of meta.dwarves.slice()) {
+    if (d.away) continue;
     const base = d.role === 'guard' ? (win ? 0.03 : 0.2) : (win ? 0 : 0.02);
     if (base && rand() < base * Math.min(2, size) * Math.min(1.5, depthDanger(meta)) * injuryResist(meta, d)) {
       const h = hurtHero(meta, d, `${win ? 'fighting off' : 'a raid by'} ${foe.toLowerCase()}`, rand, GRAVE.raid, 1, W.foeFamily(foe));
@@ -1525,6 +1531,8 @@ function kill(meta, d, cause, wound = null) {
   else if (lr) rec.company = { role: lr[0], hold: meta.holdNo, name: `${ROLES.find((x) => x.id === lr[0]).name}s’ company` };
   if (wound) rec.wound = { text: wound.text, key: wound.key };
   rec.marks = (d.marks || []).map((m) => ({ id: m.id }));
+  rec.tales = (d.tales || []).map((x) => x.text);
+  if (d.away) d.away = null;
   rec.holdName = d.founder ? holdName(meta, d.founder) : null;
   rec.hallName = holdName(meta);
   rec.renown = renownScore(rec);
@@ -1538,7 +1546,7 @@ function kill(meta, d, cause, wound = null) {
 export function renownScore(rec) {
   const x = rec.deeds || {};
   const days = Math.max(0, (rec.died - (rec.joined || rec.died)) / 86400000);
-  return rec.level + 0.5 * (x.raids || 0) + 3 * (x.great || 0) + 2 * (x.mw || 0) + 30 * (x.arts || 0) + 0.3 * (x.books || 0) + 10 * (x.lbooks || 0) + (x.interro || 0) + 6 * (x.layers || 0) + 4 * (x.led || 0) + 8 * (x.horrors || 0) + 60 * (x.banished || 0) + (rec.horror ? 10 : 0) + days / 10 + (rec.founder ? 25 : 0) + (rec.marks || []).reduce((a, m) => a + ((W.MARK[m.id] && W.MARK[m.id].good && W.MARK[m.id].eff.renown) || 0), 0);
+  return rec.level + 0.5 * (x.raids || 0) + 3 * (x.great || 0) + 2 * (x.mw || 0) + 30 * (x.arts || 0) + 0.3 * (x.books || 0) + 10 * (x.lbooks || 0) + (x.interro || 0) + 6 * (x.layers || 0) + 4 * (x.led || 0) + 8 * (x.horrors || 0) + 60 * (x.banished || 0) + 5 * (x.exped || 0) + 2 * (x.tales || 0) + (rec.horror ? 10 : 0) + days / 10 + (rec.founder ? 25 : 0) + (rec.marks || []).reduce((a, m) => a + ((W.MARK[m.id] && W.MARK[m.id].good && W.MARK[m.id].eff.renown) || 0), 0);
 }
 const TITLES = [[0, 'A dwarf of obscurity'], [6, 'A dwarf of little renown'], [15, 'A steady hand of the hold'], [35, 'Honored among the clan'], [70, 'A hero of the hold'], [140, 'Remembered in song'], [300, 'A legend of the Deep']];
 export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of TITLES) if (score >= n) t = s; return t; }
@@ -1548,6 +1556,7 @@ export function epitaph(rec) {
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
   if (x.banished) lines.push(`Banished ${(x.banishedNames || []).join(' and ')} into the deep forever`);
   if (x.horrors) { const ns = (x.horrorNames || []).filter((n) => !(x.banishedNames || []).includes(n)); if (ns.length || !x.banished) lines.push(`Faced ${ns.length ? ns.join(' and ') : 'the horrors of the deep'}${x.horrors > 1 ? ` ${x.horrors} times` : ''} and lived`); }
+  for (const tl of (rec.tales || []).slice(-2).reverse()) lines.push(typeof tl === 'string' ? tl : tl.text);
   if (x.great) lines.push(`Stood against ${x.great} great host${x.great > 1 ? 's' : ''}`);
   if (x.raids) lines.push(`Drove off ${x.raids} raid${x.raids > 1 ? 's' : ''}`);
   if (x.layers) lines.push(`Broke into ${x.layers} new layer${x.layers > 1 ? 's' : ''}${x.deepest ? `, the deepest ${x.deepest}` : ''}`);
@@ -1598,14 +1607,14 @@ export function perilTick(meta, r, dt, rand = Math.random) {
   }
   // dangerous work
   for (const d of meta.dwarves.slice()) {
-    if (isHurt(d) || rand() >= chance(workRisk(meta, d) * injuryResist(meta, d) * (1 + markEffects(meta, d).workRisk))) continue;
+    if (isHurt(d) || d.away || rand() >= chance(workRisk(meta, d) * injuryResist(meta, d) * (1 + markEffects(meta, d).workRisk))) continue;
     const cause = { miner: 'a cave-in', mason: 'a falling block', prospector: 'a cave-in', smith: 'a forge accident', guard: 'a training bout', farmer: 'a farm accident', brewer: 'a brewery accident', jailer: 'a prisoner’s blade', artisan: 'a workshop accident' }[d.role] || 'a nasty fall';
     const h = hurtHero(meta, d, cause, rand, GRAVE.work, 1, W.WORK_CAUSE[d.role] || 'fall');
     if (h) ev.push({ name: d.name, cause, ...h });
   }
   // tavern brawls
   if (r && rand() < chance(brawlChance(meta, r))) {
-    const pool = meta.dwarves.filter((d) => !isHurt(d) && !d.shelter);
+    const pool = meta.dwarves.filter((d) => !isHurt(d) && !d.shelter && !d.away);
     for (const d of pool.slice()) if (markEffects(meta, d).brawl > 0) pool.push(d); // hot heads find more fights
     const n = Math.min(new Set(pool).size, rand() < 0.3 ? 2 : 1);
     for (let k = 0; k < n && pool.length; k++) {
@@ -1651,7 +1660,7 @@ export function prisonBreak(meta, rand = Math.random, extra = null) {
   ev.push({ breakout: lost });
   for (const d of meta.dwarves.slice()) {
     const base = d.role === 'jailer' ? 0.35 : d.role === 'guard' ? 0.15 : 0;
-    if (base && !isHurt(d) && rand() < base * injuryResist(meta, d)) { const h = hurtHero(meta, d, 'a prison break', rand, GRAVE.breakout, 1, 'breakout'); if (h) ev.push({ name: d.name, cause: 'a prison break', ...h }); }
+    if (base && !isHurt(d) && !d.away && rand() < base * injuryResist(meta, d)) { const h = hurtHero(meta, d, 'a prison break', rand, GRAVE.breakout, 1, 'breakout'); if (h) ev.push({ name: d.name, cause: 'a prison break', ...h }); }
   }
   return ev;
 }
@@ -1761,7 +1770,7 @@ export function horror(meta, rand = Math.random) {
   const active = horrorsKnown(meta).filter((x) => !x.banished && x.layer <= meta.depth - 1);
   const h = active.length && rand() < Math.min(0.8, 0.35 + 0.15 * active.length) ? active[Math.floor(rand() * active.length)] : newHorror(meta, rand);
   h.seen++;
-  const d = meta.dwarves.filter((x) => !isHurt(x)).sort((a, b) => renownScore({ ...b, level: dwarfLevel(b), died: now() }) - renownScore({ ...a, level: dwarfLevel(a), died: now() }))[0];
+  const d = meta.dwarves.filter((x) => !isHurt(x) && !x.away).sort((a, b) => renownScore({ ...b, level: dwarfLevel(b), died: now() }) - renownScore({ ...a, level: dwarfLevel(a), died: now() }))[0];
   const fresh = h.seen === 1;
   if (d && !h.namedBy) h.namedBy = d.name;
   addLedger(meta, fresh ? `Something stirs below… A thing came up from ${layer(h.layer).name}: ${h.form}. The clan names it ${h.name}.` : `Something stirs below… ${horrorTitle(h)} has returned${d ? `, hunting ${d.name}` : ''}.`);
@@ -2055,4 +2064,594 @@ export function focusPreview(meta) {
   const before = digWait(copy);
   if (!focusDig(copy)) return null;
   return { before, after: digWait(copy) };
+}
+
+// =====================================================================
+// Events: a matter for the hold to decide, about once a day
+// =====================================================================
+export const EVENT_GAP = [16, 32]; // hours between new events
+export const EVENT_WAIT = 36;      // hours an event waits for an answer before the hold decides on its own
+export const EVENT_MAX = 2;        // waiting at once (a follow-up may make it three)
+export const EV_GOLD = 1;          // scales gold rewards from events and expeditions (balance)
+const FAMILY_GAP = 60, VARIANT_GAP = 365; // days before the same event, or the same version of a generated one, comes again
+const HAND_BY_ID = Object.fromEntries(HAND_EVENTS.map((e) => [e[0], e]));
+export const talesOf = (meta) => meta.tales || (meta.tales = { pending: [], next: now() + 3 * 3600e3, last: {}, vars: {}, chains: [], n: 0, answered: 0 });
+export const atHome = (d) => !isHurt(d) && !d.away;
+const capF = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+const goldH = (meta, r) => Math.max(30, r.gold * 3600);
+const pick1 = (a, rand) => a[Math.floor(rand() * a.length)];
+const ROLE_A = { miner: 'a miner', smith: 'a smith', brewer: 'a brewer', guard: 'a guard', prospector: 'a prospector', artisan: 'an artisan', musician: 'a musician', poet: 'a poet', scribe: 'a scribe', farmer: 'a farmer', mason: 'a mason', jailer: 'a jailer' };
+const whoText = (who) => who.split('|').map((k) => ROLE_A[k] || `someone ${(TRAITS[k] ? TRAITS[k].name : k).toLowerCase()}`).join(' or ');
+// what a wound key reads as in the chronicle and on a tomb
+const CAUSE_TEXT = { goblin: 'goblins', kobold: 'kobolds', spider: 'a cave spider', troll: 'a troll', crawler: 'a deep crawler', worm: 'a tunnel worm', drake: 'a drake', wraith: 'an ember wraith', ghoul: 'ash ghouls', wight: 'a stone wight', drowned: 'the drowned dead', stalker: 'a crystal stalker', hollow: 'the Hollow Ones', nameless: 'the Nameless Deep', wyrm: 'an elder wyrm', cavein: 'a cave-in', block: 'a falling block', forge: 'fire', farm: 'a farm accident', brew: 'a brewery accident', training: 'a training bout', craft: 'a workshop accident', prisoner: 'a prisoner', fall: 'a fall', brawl: 'a brawl', breakout: 'a prison break', collapse: 'a collapse', fever: 'a fever', horror: 'a thing from the deep', beast: 'a wild beast' };
+
+function heroPick(meta, pref, rand, not = []) {
+  const pool = meta.dwarves.filter((d) => atHome(d) && !not.includes(d.id));
+  if (!pool.length) return null;
+  if (pref) { const ks = pref.split('|'); const m = pool.filter((d) => ks.includes(d.role) || ks.includes(d.trait)); if (m.length) return pick1(m, rand); }
+  return pick1(pool, rand);
+}
+function bestActor(meta, who) {
+  const ks = who.split('|');
+  return meta.dwarves.filter((d) => atHome(d) && (ks.includes(d.role) || ks.includes(d.trait))).sort((a, b) => dwarfLevel(b) - dwarfLevel(a))[0] || null;
+}
+// does an event fit the hold right now? returns the hero it is about (or true)
+function condCheck(meta, cond, chain = false, rand = Math.random) {
+  let hero = null, pref = null;
+  for (const tk of (cond || '').split(/\s+/).filter(Boolean)) {
+    let m;
+    if (tk === 'chain') { if (!chain) return null; }
+    else if ((m = /^d(\d+)$/.exec(tk))) { if (meta.depth < +m[1]) return null; }
+    else if ((m = /^D(\d+)$/.exec(tk))) { if (meta.depth > +m[1]) return null; }
+    else if (PEOPLE[tk]) { if (meta.depth < Math.max(2, PEOPLE[tk].unlock)) return null; }
+    else if ((m = /^r:(\w+)$/.exec(tk))) { if (!meta.rooms[m[1]]) return null; }
+    else if (tk === 'pris') { if (!prisonerCount(meta)) return null; }
+    else if (tk === 'co') { if (!Object.keys(meta.companies || {}).length) return null; }
+    else if (tk === 'hz') { if (!horrorsKnown(meta).some((x) => !x.banished)) return null; }
+    else if ((m = /^h(\d)$/.exec(tk))) { if (meta.dwarves.filter(atHome).length < +m[1]) return null; }
+    else if ((m = /^pop(\d+)$/.exec(tk))) { if (population(meta) < +m[1]) return null; }
+    else if (tk === 'fallen') { if (!fallenHere(meta).length) return null; }
+    else if (tk === 'hurt') { const hs = meta.dwarves.filter((d) => isHurt(d) && !d.away); if (!hs.length) return null; hero = pick1(hs, rand); }
+    else if (tk === 'old') { const hs = meta.dwarves.filter((d) => ageStatus(d) && !d.away); if (!hs.length) return null; hero = pick1(hs, rand); }
+    else if ((m = /^role:(\w+)$/.exec(tk))) { const hs = meta.dwarves.filter((d) => atHome(d) && d.role === m[1]); if (!hs.length) return null; hero = pick1(hs, rand); }
+    else if ((m = /^h:(.+)$/.exec(tk))) pref = m[1];
+  }
+  if (!meta.dwarves.some(atHome) && !hero) return null;
+  return { hero, pref };
+}
+// the names and places an event talks about
+function makeCtx(meta, rand, chk, saved = null) {
+  const c = saved ? { ...saved } : {};
+  const d = chk.hero || (saved && meta.dwarves.find((x) => x.id === saved.heroId && !x.away)) || heroPick(meta, chk.pref, rand);
+  if (d) { c.heroId = d.id; c.hero = d.name; c.role = (ROLES.find((x) => x.id === d.role) || { name: '' }).name.toLowerCase(); c.g = d.gender; }
+  const d2 = heroPick(meta, null, rand, d ? [d.id] : []);
+  if (!c.hero2) c.hero2 = d2 ? d2.name : 'a young miner';
+  const L = layer(meta.depth - 1);
+  // raiders who scout, plot and parley: beasts only where there is nothing else
+  if (!c.foe) { const fs0 = L.foes.filter((x) => !/spider|worm|crawler|drake|stalker|wyrm/i.test(x)); c.foeRaw = pick1(fs0.length ? fs0 : L.foes, rand); c.foe = c.foeRaw.toLowerCase(); }
+  if (!c.town) c.town = pick1(T.TOWNS, rand);
+  if (!c.realm) c.realm = pick1(T.REALMS, rand);
+  if (!c.kin) c.kin = randomHoldName(rand, [holdName(meta), meta.motherHold]);
+  const fl = fallenHere(meta); if (!c.dead && fl.length) c.dead = pick1(fl, rand).name;
+  const hz = horrorsKnown(meta).filter((x) => !x.banished); if (!c.horror && hz.length) c.horror = pick1(hz, rand).name;
+  const cos = Object.entries(meta.companies || {}).sort((a, b) => b[1].workers - a[1].workers);
+  if (!c.company) c.company = cos.length ? companyName(meta, cos[0][0]) : 'miners’ crew';
+  return c;
+}
+// fill the slots in a piece of text
+function fillText(str, c, s = null, actor = null) {
+  if (!str) return '';
+  const pr = c.g === 'f' ? { he: 'she', his: 'her', him: 'her' } : { he: 'he', his: 'his', him: 'him' };
+  const L = { hold: c.holdName, mother: c.mother, mountain: c.mountain, layer: c.layer, metal: c.metal, upper: c.upper, next: c.next };
+  const get = (k) => {
+    switch (k) {
+      case 'he': case 'his': case 'him': return pr[k];
+      case 'He': case 'His': case 'Him': return capF(pr[k.toLowerCase()]);
+      case 'actor': return actor || c.hero || 'someone';
+      case 'Foe': return capF(c.foe);
+      case 'foe1': return (c.foe || '').replace(/s$/, '').replace(/s(\s)/, '$1');
+      case 'foekey': return W.foeFamily(c.foeRaw || c.foe);
+      case 'Horror': return capF(c.horror || 'the thing below');
+      case 'horror': return c.horror || 'the thing below';
+      case 'dead': return c.dead || 'the fallen';
+      default: return L[k] != null ? L[k] : c[k] != null ? c[k] : '';
+    }
+  };
+  let out = str;
+  for (let pass = 0; pass < 3 && out.includes('{'); pass++) out = out.replace(/\{(s\.)?(\w+)\}/g, (_, sp, k) => (sp ? (s && s[k] != null ? s[k] : '') : get(k)));
+  return out;
+}
+function worldCtx(meta) {
+  const i = meta.depth - 1;
+  return { holdName: holdName(meta), mother: meta.motherHold || 'the mother hold', mountain: (MOUNTAIN[meta.mountain] || MOUNTAINS[0]).name, layer: layer(i).name, metal: layer(i).metal.toLowerCase(), upper: layer(Math.max(0, i - 1)).name, next: layer(meta.depth).name };
+}
+// the raw parts of an event (from the hand-written list or a generator)
+function eventRaw(ev) {
+  if (ev.src === 'h') {
+    const E = HAND_BY_ID[ev.id];
+    if (!E) return null;
+    return { title: E[2], text: E[3], choices: E.slice(4), s: null };
+  }
+  const G = T.GEN[ev.id];
+  if (!G) return null;
+  return { title: G.titles[ev.ti % G.titles.length], text: G.intros[ev.ii % G.intros.length], choices: G.choices, s: G.subs[ev.si % G.subs.length] };
+}
+// read a choice's needs: costs (in hours of income, fixed when the event arrives), a hero, a room, a people
+function parseNeeds(meta, r, need) {
+  const o = { cost: {}, who: null, room: null, pris: false, people: null };
+  for (const tk of (need || '').split(/\s+/).filter(Boolean)) {
+    let m;
+    if ((m = /^gold([\d.]+)$/.exec(tk))) o.cost.gold = Math.max(5, Math.round(+m[1] * goldH(meta, r)));
+    else if ((m = /^gems(\d+)$/.exec(tk))) o.cost.gems = +m[1];
+    else if ((m = /^bars([\d.]+)$/.exec(tk))) { let best = 0; for (let i = 0; i < Math.min(meta.depth, NAMED_LAYERS); i++) if (meta.bars[i] > meta.bars[best]) best = i; o.cost.bars = { m: best, n: Math.max(5, Math.round(+m[1] * Math.max(5, r.barsH))) }; }
+    else if ((m = /^stone([\d.]+)$/.exec(tk))) { let best = 0; for (let k = 0; k < 5; k++) if (meta.stone[k] > meta.stone[best]) best = k; o.cost.stone = { k: best, n: Math.max(10, Math.round(+m[1] * Math.max(10, r.stone[best] * 3600))) }; }
+    else if ((m = /^who:(.+)$/.exec(tk))) o.who = m[1];
+    else if ((m = /^room:(\w+)$/.exec(tk))) o.room = m[1];
+    else if (tk === 'pris') o.pris = true;
+    else if (PEOPLE[tk]) o.people = tk;
+  }
+  return o;
+}
+export const costText = (c) => [c.gold ? `${fmtShort(c.gold)} gold` : '', c.gems ? `${c.gems} gems` : '', c.bars ? `${fmtShort(c.bars.n)} ${layer(c.bars.m).metal.toLowerCase()}` : '', c.stone ? `${fmtShort(c.stone.n)} ${STONES[c.stone.k].name.toLowerCase()}` : ''].filter(Boolean).join(' + ');
+function canPay(meta, c) { return (!c.gold || meta.gold >= c.gold) && (!c.gems || meta.gems >= c.gems) && (!c.bars || meta.bars[c.bars.m] >= c.bars.n) && (!c.stone || meta.stone[c.stone.k] >= c.stone.n); }
+function pay(meta, c) { if (c.gold) meta.gold -= c.gold; if (c.gems) meta.gems -= c.gems; if (c.bars) meta.bars[c.bars.m] -= c.bars.n; if (c.stone) meta.stone[c.stone.k] -= c.stone.n; }
+function choiceActor(meta, ev, k, nd) {
+  if (!nd.who) return null;
+  const keep = ev.actors && ev.actors[k] != null && meta.dwarves.find((d) => d.id === ev.actors[k] && atHome(d));
+  return keep || bestActor(meta, nd.who);
+}
+// effects: classify for the hint tags on a choice
+function fxTags(fx) {
+  const t = new Set();
+  for (const tk of (fx || '').split(/\s+/)) {
+    if (/^hurt|^hands-|^gold-|^gems-|^bars-|^stone-|^fav:\w+-|^\w+-[\d.]+\//.test(tk)) t.add('bad');
+    if (/^gold\+|^sell\+/.test(tk)) t.add('Gold');
+    if (/^gems\+/.test(tk)) t.add('Gems');
+    if (/^bars\+|^stone\+/.test(tk)) t.add('Bars and stone');
+    if (/^relic/.test(tk)) t.add('Maybe a relic');
+    if (/^fav:human\+/.test(tk)) t.add('Human favor'); if (/^fav:elf\+/.test(tk)) t.add('Elven favor'); if (/^fav:dwarf\+/.test(tk)) t.add('Dwarven favor');
+    if (/^cheer\+/.test(tk)) t.add('Spirits');
+    if (/^ore\+/.test(tk)) t.add('More ore');
+    if (/^calm\+|^def\+/.test(tk)) t.add('Safer halls');
+    if (/^cap\+/.test(tk)) t.add('A captive');
+    if (/^hero$|^hands\+/.test(tk)) t.add('Newcomers');
+    if (/^heal$/.test(tk)) t.add('Healing');
+    if (/^banish$/.test(tk)) t.add('Against the horror');
+    if (/^tale:/.test(tk)) t.add('A deed');
+  }
+  return t;
+}
+// what the player sees: the event with its slots filled and each choice's state
+export function eventView(meta, ev) {
+  const raw = eventRaw(ev);
+  if (!raw) return null;
+  const c = { ...worldCtx(meta), ...ev.ctx };
+  const s = raw.s;
+  const choices = raw.choices.map((ch, k) => {
+    const [label, hint, need, outs] = ch;
+    const nd = parseNeeds(meta, rates(meta), need);
+    nd.cost = (ev.costs && ev.costs[k]) || nd.cost;
+    const actor = choiceActor(meta, ev, k, nd);
+    const an = actor ? actor.name : null;
+    let ok = true, why = '';
+    if (nd.room && !meta.rooms[nd.room]) { ok = false; why = `Needs the ${ROOM[nd.room].name}`; }
+    else if (nd.pris && !prisonerCount(meta)) { ok = false; why = 'Needs a captive in the cells'; }
+    else if (nd.who && !actor) { ok = false; why = `Needs ${whoText(nd.who)} at home`; }
+    else if (!canPay(meta, nd.cost)) { ok = false; why = `Needs ${costText(nd.cost)}`; }
+    const tags = new Set(), nBad = outs.filter((o) => fxTags(fillText(o[2], c, s)).has('bad')).length;
+    const bad = nBad > 0 && nBad < outs.length, price = nBad > 0 && nBad === outs.length;
+    for (const o of outs) for (const t of fxTags(fillText(o[2], c, s))) if (t !== 'bad') tags.add(t);
+    return { k, label: fillText(label, c, s, an), hint: fillText(hint, c, s, an), ok, why, actor: an, cost: costText(nd.cost), risky: bad, price, safe: !nBad && tags.size > 0, tags: [...tags].slice(0, 2) };
+  });
+  return { uid: ev.uid, title: fillText(raw.title, c, s), text: fillText(raw.text, c, s), choices, until: ev.until, chain: !!ev.chain };
+}
+// a new event for the hold
+function newEvent(meta, rand, r) {
+  const st = talesOf(meta), t = now(), day = 86400000;
+  let ev = null;
+  // a story continues
+  const due = st.chains.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)[0];
+  if (due) {
+    st.chains = st.chains.filter((x) => x !== due);
+    const E = HAND_BY_ID[due.id];
+    const chk = E && condCheck(meta, E[1], true, rand);
+    if (chk) ev = { src: 'h', id: due.id, ctx: makeCtx(meta, rand, chk, due.ctx), chain: true };
+  }
+  for (let tries = 0; !ev && tries < 12; tries++) {
+    if (rand() < 0.5) {
+      const ok = HAND_EVENTS.filter((E) => !/\bchain\b/.test(E[1]) && t - ((st.last['h:' + E[0]] || [0])[0] || -1e15) > FAMILY_GAP * day);
+      // events seen least come first
+      const pool = ok.map((E) => [E, 1 / (1 + ((st.last['h:' + E[0]] || [0, 0])[1] || 0))]);
+      let tot = pool.reduce((a, x) => a + x[1], 0), x = rand() * tot, E = null;
+      for (const [e, w] of pool) { x -= w; if (x <= 0) { E = e; break; } }
+      const chk = E && condCheck(meta, E[1], false, rand);
+      if (chk) ev = { src: 'h', id: E[0], ctx: makeCtx(meta, rand, chk) };
+    } else {
+      const types = Object.entries(T.GEN).filter(([, G]) => condCheck(meta, G.cond, false, rand));
+      if (!types.length) continue;
+      let tot = types.reduce((a, [, G]) => a + G.w, 0), x = rand() * tot, id = types[0][0];
+      for (const [k, G] of types) { x -= G.w; if (x <= 0) { id = k; break; } }
+      const G = T.GEN[id];
+      const si = Math.floor(rand() * G.subs.length), ii = Math.floor(rand() * G.intros.length), ti = Math.floor(rand() * G.titles.length);
+      const fam = `g:${id}:${si}`, vk = `${fam}:${ii}:${ti}`;
+      if (t - ((st.last[fam] || [0])[0] || -1e15) <= FAMILY_GAP * day || t - (st.vars[vk] || -1e15) <= VARIANT_GAP * day) continue;
+      const chk = condCheck(meta, G.cond, false, rand);
+      if (chk) ev = { src: 'g', id, si, ii, ti, ctx: makeCtx(meta, rand, chk) };
+    }
+  }
+  if (!ev) return null;
+  ev.uid = ++st.n; ev.at = t; ev.until = t + EVENT_WAIT * 3600e3;
+  // costs are fixed now, and the heroes the choices would send
+  const raw = eventRaw(ev);
+  ev.costs = raw.choices.map((ch) => parseNeeds(meta, r, ch[2]).cost);
+  ev.actors = raw.choices.map((ch) => { const nd = parseNeeds(meta, r, ch[2]); const a = nd.who ? bestActor(meta, nd.who) : null; return a ? a.id : null; });
+  const fam = ev.src === 'h' ? 'h:' + ev.id : `g:${ev.id}:${ev.si}`;
+  const old = st.last[fam] || [0, 0];
+  st.last[fam] = [t, (old[1] || 0) + 1];
+  if (ev.src === 'g') st.vars[`${fam}:${ev.ii}:${ev.ti}`] = t;
+  st.pending.push(ev);
+  return ev;
+}
+// answer an event: pay, roll the outcome and apply it
+export function answerEvent(meta, uid, k, rand = Math.random, auto = false) {
+  const st = talesOf(meta);
+  const ev = st.pending.find((x) => x.uid === uid);
+  if (!ev) return null;
+  const raw = eventRaw(ev);
+  if (!raw) { st.pending = st.pending.filter((x) => x !== ev); return null; }
+  const view = eventView(meta, ev);
+  const vc = view.choices[k];
+  if (!vc || !vc.ok) return null;
+  const r = rates(meta);
+  const [, , need, outs] = raw.choices[k];
+  const nd = parseNeeds(meta, r, need);
+  nd.cost = (ev.costs && ev.costs[k]) || nd.cost;
+  const actor = choiceActor(meta, ev, k, nd);
+  pay(meta, nd.cost);
+  const c = { ...worldCtx(meta), ...ev.ctx };
+  const s = raw.s;
+  const ws = outs.map((o, j) => {
+    let w = o[0] === 'good' ? 1 - (s && s.risk != null ? s.risk : 0.3) : o[0] === 'bad' ? (s && s.risk != null ? s.risk : 0.3) : +o[0];
+    if (j === 0 && actor) w *= 1 + 0.05 * dwarfLevel(actor) + (nd.who.split('|').includes(actor.trait) ? 0.3 : 0);
+    return Math.max(0, w);
+  });
+  let x = rand() * ws.reduce((a, b) => a + b, 0), j = 0;
+  for (; j < ws.length - 1; j++) { x -= ws[j]; if (x <= 0) break; }
+  const an = actor ? actor.name : null;
+  const text = fillText(outs[j][1], c, s, an);
+  const fx = fillText(outs[j][2], c, s, an);
+  const hero = actor || meta.dwarves.find((d) => d.id === ev.ctx.heroId) || null;
+  const chips = applyFx(meta, fx, { title: view.title, hero, ctx: ev.ctx }, rand, r);
+  st.pending = st.pending.filter((e) => e !== ev);
+  st.answered = (st.answered || 0) + 1;
+  addLedger(meta, `${view.title}: ${auto ? 'no answer came from the hall. ' : ''}${text}`);
+  return { title: view.title, choice: vc.label, text, chips, auto };
+}
+// apply the effects of an outcome; returns the lines to show
+function applyFx(meta, fx, info, rand, r = rates(meta)) {
+  const chips = [], gh = goldH(meta, r), st = talesOf(meta);
+  const hero = info.hero && meta.dwarves.includes(info.hero) ? info.hero : null;
+  const someone = (not = []) => heroPick(meta, null, rand, not);
+  const BUFF = { cheer: 'Spirits', ore: 'Ore', calm: 'Raids', def: 'Defense', xp: 'Learning', sell: 'Gold from ore' };
+  const hrs = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : h >= 24 ? '1 day' : `${h} h`);
+  const learn = (d, n) => { const L = dwarfLevel(d); d.xp += (n / 60) * 0.1 * (xpFor(L + 1) - xpFor(L)); };
+  for (const tk of (fx || '').split(/\s+/).filter(Boolean)) {
+    let m;
+    if ((m = /^(cheer|ore|calm|def|xp|sell)([+-][\d.]+)\/(\d+)$/.exec(tk))) {
+      const v = +m[2] / 100, h0 = +m[3];
+      addBuff(meta, m[1], v, h0, info.title);
+      chips.push({ good: v > 0, text: m[1] === 'calm' ? `Raids ${Math.abs(Math.round(v * 100))}% ${v > 0 ? 'weaker' : 'stronger'} for ${hrs(h0)}` : `${BUFF[m[1]]} ${v > 0 ? '+' : '−'}${Math.abs(Math.round(v * 100))}% for ${hrs(h0)}` });
+    } else if ((m = /^gold([+-][\d.]+)$/.exec(tk))) {
+      const g = Math.round(+m[1] * gh * (+m[1] > 0 ? EV_GOLD : 1));
+      if (g >= 0) { meta.gold += g; meta.stats.goldEarned += g; meta.stats.goldHold += g; } else meta.gold = Math.max(0, meta.gold + g);
+      chips.push({ good: g >= 0, text: `${g >= 0 ? '+' : '−'}${fmtShort(Math.abs(g))} gold` });
+    } else if ((m = /^gems([+-]\d+)$/.exec(tk))) {
+      const n = Math.round(+m[1] * (1 + 0.25 * (meta.depth - 1)));
+      meta.gems = Math.max(0, meta.gems + n);
+      chips.push({ good: n >= 0, text: `${n >= 0 ? '+' : '−'}${Math.abs(n)} gems` });
+    } else if ((m = /^bars([+-][\d.]+)$/.exec(tk))) {
+      let tot = 0;
+      for (let i = 0; i < NAMED_LAYERS; i++) { const n = r.bars[i] * 3600 * +m[1]; meta.bars[i] = Math.max(0, meta.bars[i] + n); tot += n; }
+      if (Math.abs(tot) >= 1) chips.push({ good: tot >= 0, text: `${tot >= 0 ? '+' : '−'}${fmtShort(Math.abs(tot))} bars` });
+    } else if ((m = /^stone([+-][\d.]+)$/.exec(tk))) {
+      let tot = 0;
+      for (let k = 0; k < 5; k++) { const n = r.stone[k] * 3600 * +m[1]; meta.stone[k] = Math.max(0, meta.stone[k] + n); tot += n; }
+      if (Math.abs(tot) >= 1) chips.push({ good: tot >= 0, text: `${tot >= 0 ? '+' : '−'}${fmtShort(Math.abs(tot))} building stone` });
+    } else if ((m = /^xp\+(\d+)$/.exec(tk))) {
+      if (hero) { learn(hero, +m[1]); chips.push({ good: true, hero: true, text: `${hero.name} grows in skill` }); }
+    } else if ((m = /^xpall\+(\d+)$/.exec(tk))) {
+      meta.dwarves.filter(atHome).forEach((d) => learn(d, +m[1]));
+      chips.push({ good: true, text: 'Every hero grows in skill' });
+    } else if ((m = /^(hurt!?|hurtany|hurt2)(?:@(\w*))?$/.exec(tk))) {
+      if (m[2] === '') continue; // no wound for this subject
+      const key = m[2] || 'fall';
+      const targets = m[1] === 'hurtany' ? [someone()] : m[1] === 'hurt2' ? (() => { const a = someone(); const b = a ? someone([a.id]) : null; return [a, b]; })() : [hero && atHome(hero) ? hero : (hero && isHurt(hero) ? hero : someone())];
+      for (const d of targets.filter(Boolean)) {
+        const res = hurtHero(meta, d, CAUSE_TEXT[key] || 'misfortune', rand, m[1] === 'hurt!' ? 0.35 : 0.1, 1, CAUSE_TEXT[key] ? key : 'fall');
+        if (res) chips.push({ good: false, hero: true, text: res.dead ? `${d.name} has fallen: ${res.wound}` : `${d.name} ${res.grave ? 'gravely ' : ''}wounded: ${res.wound}` });
+      }
+    } else if ((m = /^fav:(\w+)([+-]\d+)$/.exec(tk))) {
+      meta.favor = meta.favor || {};
+      meta.favor[m[1]] = Math.max(0, (meta.favor[m[1]] || 0) + +m[2]);
+      chips.push({ good: +m[2] > 0, text: `Favor of the ${PEOPLE[m[1]] ? PEOPLE[m[1]].short.toLowerCase() : m[1]} ${+m[2] > 0 ? '+' : '−'}${Math.abs(+m[2])}` });
+    } else if ((m = /^cap\+(\d+)$/.exec(tk))) {
+      if (!meta.rooms.jail) { chips.push({ good: false, text: 'No jail to hold a captive' }); continue; }
+      const L = layer(meta.depth - 1);
+      const k = capture(meta, (info.ctx && info.ctx.foeRaw) || L.foes[0], meta.depth - 1, rand, +m[1]);
+      chips.push({ good: !!k, text: k ? `+${k} captive${k > 1 ? 's' : ''}` : 'The cells are full' });
+    } else if ((m = /^relic\+(\d+)$/.exec(tk))) {
+      if (rand() < +m[1] / 100) { const rel = findRelic(meta, rand); if (rel) chips.push({ good: true, text: `Relic found: ${rel.name} (${RELIC_TEXT[rel.stat](rel.v)})` }); }
+    } else if (tk === 'hero') {
+      if (meta.dwarves.length < MAX_HEROES && population(meta) < beds(meta)) {
+        const role = pick1(['miner', 'miner', 'mason', 'smith', 'farmer', 'brewer', 'guard', 'prospector'], rand);
+        const d = makeDwarf(meta, rand, role); meta.dwarves.push(d);
+        addLedger(meta, `${d.name} joins the clan as a ${role}.`);
+        chips.push({ good: true, hero: true, text: `${d.name} joins the clan` });
+      } else chips.push({ good: false, text: 'No bed for a newcomer' });
+    } else if ((m = /^hands([+-]\d+)$/.exec(tk))) {
+      const n = +m[1];
+      const cos = Object.entries(meta.companies || {}).sort((a, b) => b[1].workers - a[1].workers);
+      if (!cos.length) continue;
+      if (n > 0) { const k = Math.max(0, Math.min(n, beds(meta) - population(meta), companyCap(meta) - cos[0][1].workers)); if (k) { cos[0][1].workers += k; chips.push({ good: true, text: `+${k} hands` }); } }
+      else { const k = loseHands(meta, -n); if (k) chips.push({ good: false, text: `−${k} hands` }); }
+    } else if ((m = /^tale:(.+)$/.exec(tk))) {
+      if (hero) { const tx = m[1].replace(/_/g, ' '); hero.tales = (hero.tales || []).concat([{ t: now(), text: tx }]).slice(-6); deed(hero, 'tales'); chips.push({ good: true, hero: true, text: `${hero.name}: “${tx}”` }); }
+    } else if ((m = /^chain:(\w+):(\d+)-(\d+)$/.exec(tk))) {
+      st.chains.push({ id: m[1], at: now() + (+m[2] + rand() * (+m[3] - +m[2])) * 86400000, ctx: info.ctx || {} });
+    } else if (tk === 'free1') {
+      const ps = prisoners(meta); if (ps.length) { meta.prisoners = meta.prisoners.filter((p) => p !== ps[0]); chips.push({ good: false, text: 'A captive goes free' }); }
+    } else if (tk === 'heal') {
+      const d = hero && isHurt(hero) ? hero : meta.dwarves.filter(isHurt).sort((a, b) => (b.hurt.grave ? 1 : 0) - (a.hurt.grave ? 1 : 0))[0];
+      if (d) { d.hurt = { ...d.hurt, until: now() }; chips.push({ good: true, hero: true, text: `${d.name}’s wound is healed` }); }
+    } else if (tk === 'banish') {
+      const hz = horrorsKnown(meta).filter((x) => !x.banished);
+      const h0 = (info.ctx && hz.find((x) => x.name === info.ctx.horror)) || hz[0];
+      if (h0 && hero) { chips.push(...horrorRepelled(meta, hero, h0)); }
+    }
+  }
+  return chips;
+}
+// a hero drives a horror off (from an event or an expedition)
+function horrorRepelled(meta, d, h) {
+  h.repelled++; h.menace++;
+  deed(d, 'horrors'); d.deeds.horrorNames = [...new Set([...(d.deeds.horrorNames || []), h.name])];
+  if (h.repelled >= HORROR_BANISH) {
+    h.banished = { by: d.name, at: now(), hold: meta.holdNo };
+    deed(d, 'banished'); d.deeds.banishedNames = [...(d.deeds.banishedNames || []), h.name];
+    addLedger(meta, `${d.name} drove ${h.name} back into the deep for the last time. It is banished, and the clan will sing of it.`);
+    meta.banishNews = [...(meta.banishNews || []), { hero: d.name, id: h.id, name: h.name, form: h.form, taken: h.taken.slice(), at: now() }];
+    return [{ good: true, hero: true, text: `${capF(h.name)} is banished forever` }];
+  }
+  return [{ good: true, hero: true, text: `${capF(h.name)} driven off (${h.repelled} of ${HORROR_BANISH})` }];
+}
+export const pendingEvents = (meta) => talesOf(meta).pending.filter((e) => eventRaw(e));
+// time passing: new events, follow-ups, unanswered ones decided, expeditions on the road
+let TALES_ON = true;
+export const setTalesOn = (v) => { TALES_ON = !!v; };
+export function talesTick(meta, rand = Math.random) {
+  const out = { events: [], auto: [], returned: [] };
+  if (!TALES_ON) return out;
+  if (meta.tut != null && meta.tut < TUTORIAL.length) return out; // the guide comes first
+  const st = talesOf(meta), t = now();
+  for (const ev of st.pending.slice()) {
+    if (ev.until > t) continue;
+    // nobody answered: the last choice that can be taken
+    const v = eventView(meta, ev);
+    let k = v ? v.choices.length - 1 : -1;
+    while (k > 0 && !v.choices[k].ok) k--;
+    const res = v && v.choices[k] && v.choices[k].ok ? answerEvent(meta, ev.uid, k, rand, true) : null;
+    if (res) out.auto.push(res); else st.pending = st.pending.filter((e) => e !== ev);
+  }
+  if (t >= st.next) {
+    const r = rates(meta);
+    const due = st.chains.some((x) => x.at <= t);
+    if (st.pending.length < EVENT_MAX || (due && st.pending.length < EVENT_MAX + 1)) { const ev = newEvent(meta, rand, r); if (ev) out.events.push(ev); }
+    st.next = t + (EVENT_GAP[0] + rand() * (EVENT_GAP[1] - EVENT_GAP[0])) * 3600e3;
+  }
+  out.returned = expedTick(meta, rand);
+  return out;
+}
+
+// =====================================================================
+// Expeditions: heroes out on the road for hours or days
+// =====================================================================
+export const LEAD_GAP = [36, 72];  // hours between new leads
+export const LEAD_KEEP = 5;        // days a lead waits
+export const LEAD_MAX = 3;
+export const EXP_RATE = 0.3;       // hours of income per hero-hour away, before danger and luck
+export const expedOf = (meta) => meta.exped || (meta.exped = { leads: [], parties: [], reports: [], next: now() + 6 * 3600e3, n: 0, last: {}, sent: 0 });
+export const expedUnlocked = (meta) => meta.depth >= 3 && meta.dwarves.length >= 5;
+export const maxParties = (meta) => 1 + (meta.rooms.guildhall > 0 ? 1 : 0) + (meta.depth >= 6 ? 1 : 0);
+function makeLead(meta, rand) {
+  const ex = expedOf(meta), t = now();
+  const ok = T.EXPED.filter((K) => meta.depth >= K.d && (!K.needHorror || horrorsKnown(meta).some((x) => !x.banished)) && (!K.people || meta.depth >= Math.max(2, PEOPLE[K.people].unlock)) && t - (ex.last[K.id] || 0) > 4 * 86400000 && !ex.leads.some((l) => l.kind === K.id));
+  if (!ok.length) return null;
+  const K = pick1(ok, rand);
+  const c = makeCtx(meta, rand, { hero: null, pref: null });
+  c.place = T.placeName(rand); c.rift = pick1(T.RIFTS, rand);
+  if (K.beasts) { c.beast = pick1(K.beasts, rand); c.Beast = capF(c.beast); }
+  if (K.things) c.thing = pick1(K.things, rand);
+  if (K.shrines) c.shrine = pick1(K.shrines, rand);
+  if (K.needHorror) { const hz = horrorsKnown(meta).filter((x) => !x.banished); const h0 = pick1(hz, rand); c.horror = h0.name; c.horrorId = h0.id; }
+  const tier = K.tier[0] + Math.floor(rand() * (K.tier[1] - K.tier[0] + 1));
+  const hours = Math.round(K.hours[0] + rand() * (K.hours[1] - K.hours[0]));
+  const size = K.size[0] + Math.floor(rand() * (K.size[1] - K.size[0] + 1));
+  ex.last[K.id] = t;
+  const lead = { uid: ++ex.n, kind: K.id, ctx: c, tier, hours, size, ti: Math.floor(rand() * K.text.length), at: t, until: t + LEAD_KEEP * 86400000 };
+  ex.leads.push(lead);
+  return lead;
+}
+const kindOf = (id) => T.EXPED.find((K) => K.id === id);
+// where a party is headed, as the dispatches and the tombs say it
+const DEST = { ruin: '{place}', scout: 'the {rift}', escort: '{town}', elfpath: '{realm}', kinvisit: '{kin}', rescue: 'the lost mine of {kin}', hunt: 'the lair of {beast}', raidcamp: 'the {foe} camp', relic: '{place}', trade: '{town}', quarry: '{place}', horror: 'the lair of {horror}', pilgrim: 'the {shrine}', gems: '{place}', beacon: '{place}' };
+const destOf = (meta, p) => fillText(DEST[p.kind] || 'the road', { ...worldCtx(meta), ...p.ctx });
+export function leadView(meta, lead) {
+  const K = kindOf(lead.kind); if (!K) return null;
+  const c = { ...worldCtx(meta), ...lead.ctx };
+  const tags = [];
+  const mix = K.mix;
+  if (mix.gold) tags.push('Gold'); if (mix.gems) tags.push('Gems'); if (mix.bars || mix.stone) tags.push(mix.stone > (mix.bars || 0) ? 'Building stone' : 'Bars');
+  if (mix.relic) tags.push('Maybe a relic'); if (mix.favor) tags.push(`Favor of the ${PEOPLE[K.people].short.toLowerCase()}`); if (mix.cap) tags.push('Captives');
+  if (mix.calm) tags.push('Fewer raids'); if (mix.banish) tags.push('Drive off the horror'); if (mix.hero) tags.push('Maybe a new hero'); if (mix.cheer) tags.push('Spirits');
+  return { uid: lead.uid, name: fillText(K.name, c), text: fillText(K.text[lead.ti % K.text.length], c), hours: lead.hours, size: lead.size, tier: lead.tier, danger: T.TIERS[lead.tier].name, tags: tags.slice(0, 3), until: lead.until, roles: K.roles, traits: K.traits };
+}
+// how much a hero adds to a party
+export function heroStrength(meta, d, K) {
+  let s = 1 + 0.08 * dwarfLevel(d);
+  if (K.roles.includes(d.role)) s *= 1.35;
+  if (K.traits.includes(d.trait)) s *= 1.25;
+  s *= 1 + 0.05 * (d.armor || 0) * (K.fight || 0);
+  s *= 1 + Math.max(-0.1, markEffects(meta, d).work);
+  return s;
+}
+// the odds of a party: success, someone hurt, someone killed
+export function expedOdds(meta, lead, ids, sup = 1) {
+  const K = kindOf(lead.kind), TI = T.TIERS[lead.tier], S = T.SUPPLIES[sup];
+  const ds = ids.map((id) => meta.dwarves.find((d) => d.id === id)).filter(Boolean);
+  const P = ds.reduce((a, d) => a + heroStrength(meta, d, K), 0) * S.p;
+  const Dn = lead.size * TI.d * 1.45 * (1 + 0.12 * (meta.depth - 1));
+  const win = ds.length ? Math.max(0.03, Math.min(0.97, (P * P) / (P * P + Dn * Dn))) : 0;
+  const pr = { win, part: (1 - win) * 0.6, fail: (1 - win) * 0.4 };
+  let noHurt = 1, noDeath = 1;
+  const hurtP = ds.map((d) => { const p = (pr.win * 0.1 + pr.part * 0.3 + pr.fail * 0.55) * TI.hurt * S.hurt * injuryResist(meta, d) * (d.shelter ? 1 / 0.35 : 1); return Math.min(0.95, p); });
+  ds.forEach((d, k) => { noHurt *= 1 - hurtP[k]; noDeath *= 1 - hurtP[k] * Math.min(0.7, 0.25 * TI.hurt) * deathChance(meta, d); });
+  return { win, part: pr.part, fail: pr.fail, hurt: 1 - noHurt, death: 1 - noDeath, hurtP, P, D: Dn };
+}
+export const supplyCost = (meta, sup) => Math.round(T.SUPPLIES[sup].cost * goldH(meta, rates(meta)));
+export function canSend(meta, uid, ids, sup = 1) {
+  const ex = expedOf(meta), lead = ex.leads.find((l) => l.uid === uid);
+  if (!lead) return { ok: false, why: 'That lead has gone cold' };
+  if (ex.parties.length >= maxParties(meta)) return { ok: false, why: `Only ${maxParties(meta)} part${maxParties(meta) > 1 ? 'ies' : 'y'} can be out at once` };
+  if (!ids.length) return { ok: false, why: 'Choose at least one hero' };
+  if (ids.length > lead.size) return { ok: false, why: `At most ${lead.size}` };
+  if (ids.some((id) => { const d = meta.dwarves.find((x) => x.id === id); return !d || !atHome(d); })) return { ok: false, why: 'Someone is away or wounded' };
+  if (meta.gold < supplyCost(meta, sup)) return { ok: false, why: 'Not enough gold for the supplies' };
+  return { ok: true };
+}
+// send a party: the journey is decided now, and told as it goes
+export function sendParty(meta, uid, ids, sup = 1, rand = Math.random) {
+  const chk = canSend(meta, uid, ids, sup);
+  if (!chk.ok) return null;
+  const ex = expedOf(meta), lead = ex.leads.find((l) => l.uid === uid), K = kindOf(lead.kind);
+  meta.gold -= supplyCost(meta, sup);
+  const o = expedOdds(meta, lead, ids, sup);
+  const x = rand();
+  const result = x < o.win ? 'win' : x < o.win + o.part ? 'part' : 'fail';
+  const t = now(), end = t + lead.hours * 3600e3;
+  const hurt = ids.filter((id, k) => rand() < o.hurtP[k] * (result === 'win' ? 0.1 : result === 'part' ? 0.3 : 0.55) / Math.max(0.01, o.win * 0.1 + o.part * 0.3 + o.fail * 0.55));
+  const names = ids.map((id) => meta.dwarves.find((d) => d.id === id).name);
+  const c = { ...worldCtx(meta), ...lead.ctx, dest: destOf(meta, lead) };
+  // dispatches along the way
+  const nd = Math.max(2, Math.min(6, Math.round(lead.hours / 10) + 1));
+  const log = [];
+  const used = new Set();
+  const line = (pool, k) => { let tx = pick1(pool, rand); for (let j = 0; j < 6 && used.has(tx); j++) tx = pick1(pool, rand); used.add(tx); return fillText(tx, { ...c, a: names[k % names.length], b: names[(k + 1) % names.length] }); };
+  for (let k = 0; k < nd; k++) {
+    const at = t + (lead.hours * 3600e3 * k) / nd;
+    const pool = k === 0 ? T.DISPATCH.start : k === nd - 1 ? (result === 'win' ? T.DISPATCH.near : T.DISPATCH.danger) : (K.foe && rand() < 0.3 ? T.DISPATCH.danger : T.DISPATCH.road);
+    log.push({ at, text: line(pool, k) });
+  }
+  for (const id of ids) { const d = meta.dwarves.find((x) => x.id === id); d.away = lead.uid; }
+  ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, log, name: leadView(meta, lead).name });
+  ex.leads = ex.leads.filter((l) => l !== lead);
+  ex.sent = (ex.sent || 0) + 1;
+  addLedger(meta, `${names.join(', ')} set${names.length === 1 ? 's' : ''} out: ${leadView(meta, lead).name}.`);
+  return ex.parties[ex.parties.length - 1];
+}
+// what a party on the road has sent back so far
+export function partyView(meta, p) {
+  const t = now();
+  return { uid: p.uid, name: p.name, names: p.names, pct: Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start))), left: Math.max(0, (p.end - t) / 1000), log: p.log.filter((l) => l.at <= t) };
+}
+function finishParty(meta, p, rand) {
+  const ex = expedOf(meta), K = kindOf(p.kind), TI = T.TIERS[p.tier];
+  const r = rates(meta);
+  const c = { ...worldCtx(meta), ...p.ctx };
+  const ds = p.ids.map((id) => meta.dwarves.find((d) => d.id === id)).filter(Boolean);
+  ds.forEach((d) => { d.away = null; });
+  const chips = [];
+  // the take
+  const share = p.result === 'win' ? 1 : p.result === 'part' ? 0.4 : 0.08;
+  const V = p.hours * Math.max(1, ds.length) * EXP_RATE * TI.v * share; // hours of income
+  const mix = K.mix, tot = (mix.gold || 0) + (mix.bars || 0) + (mix.stone || 0) + (mix.gems || 0) || 1;
+  const fx = [];
+  if (mix.gold) fx.push(`gold+${(V * mix.gold / tot).toFixed(2)}`);
+  if (mix.bars) fx.push(`bars+${(V * mix.bars / tot).toFixed(2)}`);
+  if (mix.stone) fx.push(`stone+${(V * mix.stone / tot * 2).toFixed(2)}`);
+  if (mix.gems) fx.push(`gems+${Math.max(1, Math.round(V * mix.gems / tot * 1.2))}`);
+  if (mix.favor && K.people) fx.push(`fav:${K.people}+${Math.max(1, Math.round(mix.favor * (1 + p.tier) * share * 2))}`);
+  if (mix.relic && p.result !== 'fail') fx.push(`relic+${Math.round(100 * mix.relic * (p.result === 'win' ? 1 : 0.3))}`);
+  if (mix.cap && p.result === 'win') fx.push(`cap+${1 + Math.floor(rand() * 2)}`);
+  if (mix.calm && p.result !== 'fail') fx.push(`calm+${Math.round(12 * mix.calm * share + 5)}/${Math.round(48 + 48 * share)}`);
+  if (mix.cheer && p.result !== 'fail') fx.push(`cheer+${Math.round(4 * mix.cheer * share + 2)}/72`);
+  if (mix.hero && p.result === 'win' && rand() < mix.hero) fx.push('hero');
+  const lead = ds.slice().sort((a, b) => dwarfLevel(b) - dwarfLevel(a))[0] || null;
+  chips.push(...applyFx(meta, fx.join(' '), { title: p.name, hero: lead, ctx: p.ctx }, rand, r));
+  if (mix.banish && p.result === 'win' && lead) { const h0 = horrorsKnown(meta).find((x) => x.id === p.ctx.horrorId && !x.banished); if (h0) chips.push(...horrorRepelled(meta, lead, h0)); }
+  if (mix.xp || true) for (const d of ds) { const L = dwarfLevel(d); d.xp += (p.result === 'win' ? 0.25 : 0.1) * (1 + (mix.xp || 0)) * (xpFor(L + 1) - xpFor(L)); }
+  // deeds
+  if (p.result === 'win') {
+    const tale = fillText(K.tale, c);
+    for (const d of ds) { d.tales = (d.tales || []).concat([{ t: now(), text: tale }]).slice(-6); deed(d, 'exped'); }
+    chips.push({ good: true, hero: true, text: `${ds.map((d) => d.name).join(', ')}: “${tale}”` });
+  }
+  // wounds come home with them
+  const foeKey = K.foe ? W.foeFamily(p.ctx.foeRaw || '') : 'fall';
+  for (const d of ds) {
+    if (!p.hurt.includes(d.id)) continue;
+    const key = K.id === 'horror' ? 'horror' : K.id === 'hunt' ? 'beast' : K.id === 'quarry' || K.id === 'scout' ? 'cavein' : K.fight ? foeKey : 'fall';
+    const res = hurtHero(meta, d, `the journey to ${destOf(meta, p)}`, rand, Math.min(0.7, 0.25 * TI.hurt), 1, key);
+    if (res) chips.push({ good: false, hero: true, text: res.dead ? `${d.name} did not come home: ${res.wound}` : `${d.name} ${res.grave ? 'gravely ' : ''}wounded: ${res.wound}` });
+  }
+  const outcome = fillText(pick1(K[p.result], rand), c);
+  const rep = { uid: p.uid, name: p.name, result: p.result, names: p.names, log: p.log.concat([{ at: p.end, text: outcome }]), chips, at: now(), seen: false };
+  ex.reports = [rep].concat(ex.reports || []).slice(0, 6);
+  ex.parties = ex.parties.filter((x) => x !== p);
+  addLedger(meta, `${p.names.join(', ')} ${p.names.length > 1 ? 'are' : 'is'} back from ${p.name.charAt(0).toLowerCase() + p.name.slice(1)}: ${outcome}`);
+  return rep;
+}
+function expedTick(meta, rand) {
+  const done = [];
+  if (!expedUnlocked(meta) && !(meta.exped && meta.exped.parties.length)) return done;
+  const ex = expedOf(meta), t = now();
+  for (const p of ex.parties.slice().sort((a, b) => a.end - b.end)) if (p.end <= t) done.push(finishParty(meta, p, rand));
+  ex.leads = ex.leads.filter((l) => l.until > t);
+  if (t >= ex.next && expedUnlocked(meta)) {
+    if (ex.leads.length < LEAD_MAX) makeLead(meta, rand);
+    ex.next = t + (LEAD_GAP[0] + rand() * (LEAD_GAP[1] - LEAD_GAP[0])) * 3600e3;
+  }
+  // heroes whose party no longer exists come home
+  for (const d of meta.dwarves) if (d.away && !ex.parties.some((p) => p.uid === d.away)) d.away = null;
+  return done;
+}
+export const unseenReports = (meta) => (meta.exped ? meta.exped.reports.filter((x) => !x.seen) : []);
+export function markReport(meta, uid) { const r0 = meta.exped && meta.exped.reports.find((x) => x.uid === uid); if (r0) r0.seen = true; }
+
+// a rough worth of each choice, in hours of income (for the simulator's player)
+export function choiceWorth(meta, ev, k) {
+  const raw = eventRaw(ev); if (!raw) return -1e9;
+  const r = rates(meta), gph = goldH(meta, r);
+  const [, , need, outs] = raw.choices[k];
+  const nd = parseNeeds(meta, r, need); nd.cost = (ev.costs && ev.costs[k]) || nd.cost;
+  const actor = choiceActor(meta, ev, k, nd);
+  const c = { ...worldCtx(meta), ...ev.ctx }, s = raw.s;
+  const val = (fx) => fx.split(/\s+/).filter(Boolean).reduce((a, tk) => {
+    let m;
+    if ((m = /^(cheer|ore|sell)([+-][\d.]+)\/(\d+)$/.exec(tk))) return a + (+m[2] * +m[3]) / 100;
+    if ((m = /^(calm|def)([+-][\d.]+)\/(\d+)$/.exec(tk))) return a + (+m[2] * +m[3]) / 500;
+    if ((m = /^gold([+-][\d.]+)$/.exec(tk))) return a + +m[1];
+    if ((m = /^gems([+-]\d+)$/.exec(tk))) return a + 0.3 * +m[1];
+    if ((m = /^(bars|stone)([+-][\d.]+)$/.exec(tk))) return a + 0.4 * +m[2];
+    if (/^hurt!/.test(tk)) return a - 10; if (/^hurt2/.test(tk)) return a - 8; if (/^hurt/.test(tk)) return a - 4;
+    if ((m = /^fav:\w+([+-]\d+)$/.exec(tk))) return a + 0.5 * +m[1];
+    if ((m = /^relic\+(\d+)$/.exec(tk))) return a + (+m[1] / 100) * 15;
+    if (tk === 'hero') return a + 8; if ((m = /^hands([+-]\d+)$/.exec(tk))) return a + 0.3 * +m[1];
+    if (tk === 'heal') return a + 2; if (tk === 'banish') return a + 5; if (/^cap/.test(tk)) return a + 1;
+    return a;
+  }, 0);
+  const ws = outs.map((o, j) => { let w = o[0] === 'good' ? 1 - (s && s.risk != null ? s.risk : 0.3) : o[0] === 'bad' ? (s && s.risk != null ? s.risk : 0.3) : +o[0]; if (j === 0 && actor) w *= 1 + 0.05 * dwarfLevel(actor); return w; });
+  const W0 = ws.reduce((a, b) => a + b, 0) || 1;
+  const ev0 = outs.reduce((a, o, j) => a + (ws[j] / W0) * val(fillText(o[2], c, s, actor ? actor.name : null)), 0);
+  const cost = (nd.cost.gold || 0) / gph + 0.3 * (nd.cost.gems || 0) + (nd.cost.bars ? 0.4 * nd.cost.bars.n / Math.max(5, r.barsH) : 0) + (nd.cost.stone ? 0.3 : 0);
+  return ev0 - cost;
 }

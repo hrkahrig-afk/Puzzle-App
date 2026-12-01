@@ -4,7 +4,7 @@ import * as D from '../js/delve-engine.js';
 const DAYS = +(process.argv[2] || 60), PER_DAY = +(process.argv[3] || 2);
 let t = 8 * 3600 * 1000;
 D.setClock(() => t);
-let seed = 7; const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+let seed = +(process.env.SEED || 7); const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const meta = D.newMeta(rand, { name: 'Sim Founder', gender: 'm', look: 'iron', skill: 'miner' });
 meta.tut = null;
 const start = t;
@@ -125,6 +125,26 @@ function buyLoop(horizonH) {
     if (ids.length) D.startRune(meta, ids[0]);
   }
 }
+// events and expeditions: the sim player picks what looks best, and sends parties when the odds are good
+if (process.env.NOTALES) D.setTalesOn(false);
+const TL = { answered: 0, worth: 0, sent: 0, win: 0, part: 0, fail: 0, dead: 0 };
+function tales() {
+  for (const ev of D.pendingEvents(meta).slice()) {
+    const v = D.eventView(meta, ev);
+    const best = v.choices.filter((c) => c.ok).map((c) => [c.k, D.choiceWorth(meta, ev, c.k)]).sort((a, b) => b[1] - a[1])[0];
+    if (best) { const g0 = meta.stats.goldEarned; D.answerEvent(meta, ev.uid, best[0], rand); TL.answered++; TL.worth += best[1]; SRC.events = (SRC.events || 0) + meta.stats.goldEarned - g0; }
+  }
+  const ex = D.expedOf(meta);
+  for (const L of ex.leads.slice()) {
+    if (ex.parties.length >= D.maxParties(meta)) break;
+    const home = meta.dwarves.filter(D.atHome);
+    if (home.length < 3) break;
+    const K = D.leadView(meta, L);
+    const pick = home.slice().sort((a, b) => (K.roles.includes(b.role) ? 1 : 0) - (K.roles.includes(a.role) ? 1 : 0) || b.xp - a.xp).slice(0, Math.min(L.size, Math.floor(home.length / 2)));
+    const o = D.expedOdds(meta, L, pick.map((d) => d.id), 1);
+    if (o.win >= 0.55 && o.death < 0.08) { const p = D.sendParty(meta, L.uid, pick.map((d) => d.id), 1, rand); if (p) { TL.sent++; TL[p.result]++; } }
+  }
+}
 const SRC = {};
 const src = (k, f) => { const g0 = meta.stats.goldEarned; const v = f(); SRC[k] = (SRC[k] || 0) + meta.stats.goldEarned - g0; return v; };
 function session(horizonH) {
@@ -136,6 +156,7 @@ function session(horizonH) {
   src('caravans', () => D.caravansDue(meta, rand));
   soldGoods += Math.max(0, before - Object.values(meta.stock).reduce((a, s) => a + s.n, 0));
   if (D.hornReady(meta)) src('horn', () => D.soundHorn(meta));
+  src('tales', () => tales());
   track(); src('buy', () => buyLoop(horizonH)); D.restaffAll(meta); track();
   if (process.env.DBG && t - start < 12 * 86400e3) { const r = D.rates(meta); console.log(fmt(t - start), "depth", meta.depth, "dig", !!meta.dig, "gold", meta.gold.toFixed(0), "bars", meta.bars.slice(0, 4).map((b) => b.toFixed(0)).join("/"), "need", JSON.stringify(D.digCost(meta.depth).need), D.digCost(meta.depth).gold, "barsH", r.barsH.toFixed(1), "smelter", meta.rooms.smelter, "gph", (r.gold * 3600).toFixed(0), "pop", r.pop, "shafts", meta.shafts.join(",")); }
   meta.lastSeen = t;
@@ -153,6 +174,7 @@ for (let day = 2; day <= DAYS; day++) {
 console.log(Object.entries(firsts).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${fmt(v).padStart(10)}  ${k}`).join('\n'));
 console.log('\n' + daily.join('\n'));
 const R = D.rates(meta);
+console.log("tales", JSON.stringify(TL), "events/day", (TL.answered / DAYS).toFixed(2), "avg worth h", (TL.worth / Math.max(1, TL.answered)).toFixed(2));
 console.log("sources", JSON.stringify(Object.fromEntries(Object.entries(SRC).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("sales", JSON.stringify(Object.fromEntries(Object.entries(meta.stats.sales || {}).map(([k, v]) => [k, D.fmtShort(v)]))));
 console.log("peril: fallen", (meta.fallen || []).length, "wounds", meta.dwarves.reduce((a, d) => a + ((d.deeds || {}).wounds || 0), 0) + (meta.fallen || []).reduce((a, f) => a + (f.deeds.wounds || 0) + 1, 0), "raids won/lost", meta.stats.raidsWon, meta.stats.raidsLost, "breakouts", meta.stats.breakouts || 0, "executions", meta.stats.executions || 0);

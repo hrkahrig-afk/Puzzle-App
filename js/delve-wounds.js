@@ -94,6 +94,11 @@ export const CAUSES = {
     minor: [H('bite', 'forearm', 'a cave spider’s bite that swelled the arm black'), H('bite', 'neck', 'a spider bite on the neck that burned for days'), H('cut', 'shin', 'a barbed spider leg that raked the shin'), H('bite', 'hand', 'a bite between the knuckles from a fist-sized spider')],
     grave: [H('bite', 'thigh', 'venom from a great cave spider deep in the thigh'), H('bite', 'shoulder', 'a spider’s fangs sunk to the bone of the shoulder'), H('bite', 'neck', 'a bite on the neck that stopped the breath for a while')],
   },
+  beast: {
+    attacks: [['bite', 'a wolf’s jaws'], ['cut', 'a bear’s claws'], ['bite', 'a rock hound’s teeth'], ['cut', 'the talons of a great bat'], ['crush', 'a charging beast']],
+    minor: [H('bite', 'forearm', 'a wolf bite on the forearm'), H('cut', 'back', 'claw marks across the back'), H('bite', 'calf', 'a hound’s teeth in the calf'), H('crush', 'ribs', 'ribs bruised by a charging beast')],
+    grave: [H('cut', 'chest', 'a bear’s claws raked across the chest'), H('bite', 'throat', 'a beast’s jaws closed on the throat'), H('crush', 'leg', 'a leg crushed under a falling beast')],
+  },
   troll: {
     attacks: [['crush', 'a cave troll’s club'], ['crush', 'a troll’s fist'], ['crush', 'a hurled boulder'], ['bite', 'a troll’s teeth']],
     minor: [H('crush', 'ribs', 'a troll’s backhand that cracked the ribs'), H('crush', 'shoulder', 'a glancing blow from a troll’s club'), H('crush', 'hand', 'a hand caught beneath a troll’s foot'), H('bite', 'arm', 'a troll’s bite that tore the sleeve and the arm under it')],
