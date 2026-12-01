@@ -879,3 +879,7 @@ body.dv-fs #toasts { top: auto; bottom: calc(96px + env(safe-area-inset-bottom))
 .dv-now span, .dv-next span { font-size: 13.5px; line-height: 1.35; }
 .dv-next { border-left: 3px solid var(--dwarf); padding: 4px 10px; margin: 0 0 8px; }
 .dv-next.timed { border-color: #ffbf3a; }
+.dv-adv.quiet { background: rgba(20,14,18,.66); color: #ffd35a; box-shadow: none; font-weight: 700; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.dv-adv.quiet small { background: rgba(255,255,255,.14); color: #f3e6cc; border-radius: 99px; padding: 0 7px; font-size: 12px; font-weight: 700; }
+.dv-nrow.fresh .lbl b::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e0533a; margin-left: 7px; vertical-align: 2px; }
+.dv-nrow.seen .lbl b { font-weight: 600; }
