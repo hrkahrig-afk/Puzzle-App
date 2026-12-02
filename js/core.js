@@ -215,14 +215,29 @@ function snapshotAll() {
 export function hasProgress(data = snapshotAll()) {
   return Object.keys(data).some((k) => k !== P + 'appVersion' && k !== P + 'settings');
 }
+// ----- compression: saves are deflated and kept as base64 text (PUZZLEBOX2), old plain saves still read -----
+const canZip = () => typeof CompressionStream === 'function' && typeof DecompressionStream === 'function';
+function toB64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+function fromB64(b64) { const s = atob(b64); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
+async function zip(str) { const st = new Blob([str]).stream().pipeThrough(new CompressionStream('deflate-raw')); return toB64(new Uint8Array(await new Response(st).arrayBuffer())); }
+async function unzip(b64) { const st = new Blob([fromB64(b64)]).stream().pipeThrough(new DecompressionStream('deflate-raw')); return new Response(st).text(); }
+
+// a backup keeps its time, reason and a short description in the clear, and the save itself deflated
+async function writeBackup(t, reason, data) {
+  const rec = { t, reason, desc: describeBackup(data) };
+  if (canZip()) { try { rec.z = await zip(JSON.stringify(data)); } catch { rec.data = data; } } else rec.data = data;
+  try { localStorage.setItem(BAK + t, JSON.stringify(rec)); } catch { return false; }
+  const keys = listBackups().map((b) => b.key);
+  for (const k of keys.slice(KEEP_BACKUPS)) localStorage.removeItem(k);
+  return true;
+}
+// the snapshot is taken at once (so a backup made just before a reset holds the old data); writing it may finish a moment later
 export function backupNow(reason = 'manual') {
   try {
     // never let an empty snapshot push a good backup out of the list
     if (!hasProgress()) return false;
     const t = Date.now();
-    localStorage.setItem(BAK + t, JSON.stringify({ t, reason, data: snapshotAll() }));
-    const keys = listBackups().map((b) => b.key);
-    for (const k of keys.slice(KEEP_BACKUPS)) localStorage.removeItem(k);
+    writeBackup(t, reason, snapshotAll());
     return true;
   } catch { return false; }
 }
@@ -231,10 +246,21 @@ export function listBackups() {
   try {
     for (const k of Object.keys(localStorage)) {
       if (!k.startsWith(BAK)) continue;
-      try { const b = JSON.parse(localStorage.getItem(k)); out.push({ key: k, t: b.t, reason: b.reason, data: b.data }); } catch {}
+      try { const b = JSON.parse(localStorage.getItem(k)); out.push({ key: k, t: b.t, reason: b.reason, desc: b.desc || (b.data ? describeBackup(b.data) : ''), data: b.data || null, z: b.z || null }); } catch {}
     }
   } catch {}
   return out.sort((a, b) => b.t - a.t);
+}
+async function backupData(b) { return b.data || JSON.parse(await unzip(b.z)); }
+// older backups were kept as plain text: squeeze them down once
+export async function compactBackups() {
+  if (!canZip()) return 0;
+  let n = 0;
+  for (const b of listBackups()) {
+    if (b.z || !b.data) continue;
+    try { localStorage.setItem(b.key, JSON.stringify({ t: b.t, reason: b.reason, desc: describeBackup(b.data), z: await zip(JSON.stringify(b.data)) })); n++; } catch {}
+  }
+  return n;
 }
 // one automatic backup per ~20 hours
 export function autoBackup() {
@@ -245,32 +271,46 @@ function replaceAll(data) {
   for (const k of Object.keys(localStorage)) if (k.startsWith(P)) localStorage.removeItem(k);
   for (const [k, v] of Object.entries(data)) if (k.startsWith(P)) localStorage.setItem(k, v);
 }
-export function restoreBackup(key) {
+export async function restoreBackup(key) {
   const b = listBackups().find((x) => x.key === key);
   if (!b) return false;
-  backupNow('before restore');
-  replaceAll(b.data);
+  const data = await backupData(b);
+  await writeBackup(Date.now(), 'before restore', snapshotAll());
+  replaceAll(data);
   return true;
 }
-export function exportSave() {
-  return 'PUZZLEBOX1:' + btoa(unescape(encodeURIComponent(JSON.stringify({ t: Date.now(), data: snapshotAll() }))));
+export async function exportSave() {
+  const json = JSON.stringify({ t: Date.now(), data: snapshotAll() });
+  if (canZip()) { try { return 'PUZZLEBOX2:' + await zip(json); } catch {} }
+  return 'PUZZLEBOX1:' + btoa(unescape(encodeURIComponent(json)));
 }
-export function importSave(text) {
-  const s = String(text || '').trim();
-  if (!s.startsWith('PUZZLEBOX1:')) throw new Error('That doesn’t look like a Puzzle Box save.');
-  const obj = JSON.parse(decodeURIComponent(escape(atob(s.slice(11)))));
+export async function importSave(text) {
+  const s = String(text || '').replace(/\s+/g, '');
+  let obj = null;
+  try {
+    if (s.startsWith('PUZZLEBOX2:')) {
+      if (!canZip()) throw new Error('This phone’s browser is too old to read compressed saves.');
+      obj = JSON.parse(await unzip(s.slice(11)));
+    } else if (s.startsWith('PUZZLEBOX1:')) obj = JSON.parse(decodeURIComponent(escape(atob(s.slice(11)))));
+    else throw new Error('That doesn’t look like a Puzzle Box save.');
+  } catch (e) { throw /Puzzle Box|too old/.test(e.message) ? e : new Error('The save text is damaged or incomplete.'); }
   if (!obj || typeof obj.data !== 'object') throw new Error('The save text is damaged.');
-  backupNow('before import');
+  await writeBackup(Date.now(), 'before import', snapshotAll());
   replaceAll(obj.data);
   return obj.t;
 }
 // short description of a backup for the list
 export function describeBackup(data) {
-  try {
-    const m = JSON.parse(data['pz:ks:meta'] || 'null');
-    if (m) return `Keystone tier ${m.maxTier || 1} · ${Math.floor(m.shards || 0).toLocaleString()} shards · ${m.runs || 0} runs`;
-  } catch {}
-  return `${Object.keys(data).length} saved items`;
+  const out = [];
+  try { const m = JSON.parse(data['pz:dv:meta'] || 'null'); if (m) out.push(`Deepdelve depth ${m.depth || 1}${m.dwarves ? ` · ${m.dwarves.length} heroes` : ''}`); } catch {}
+  try { const m = JSON.parse(data['pz:ks:meta'] || 'null'); if (m) out.push(`Keystone tier ${m.maxTier || 1}`); } catch {}
+  return out.length ? out.join(' · ') : `${Object.keys(data).length} saved items`;
+}
+// how much room the saves take on this phone
+export function storageUse() {
+  let live = 0, bak = 0;
+  try { for (const k of Object.keys(localStorage)) { const n = (localStorage.getItem(k) || '').length + k.length; if (k.startsWith(P)) live += n; else if (k.startsWith(BAK)) bak += n; } } catch {}
+  return { live, bak };
 }
 
 // ---------- Native app: automatic backup file ----------
@@ -284,7 +324,7 @@ export async function writeBackupFile(force = false) {
   const FS = window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
   if (!FS) return false;
   try {
-    await FS.writeFile({ path: 'PuzzleBox/puzzle-box-save.txt', data: exportSave(), directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    await FS.writeFile({ path: 'PuzzleBox/puzzle-box-save.txt', data: await exportSave(), directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
     lastFileWrite = Date.now();
     return true;
   } catch (e) { console.warn('backup file', e); return false; }

@@ -1,6 +1,6 @@
 import {
   h, icon, iconBtn, store, getSettings, setSetting, applyTheme, todayKey, sheet, closeAllSheets,
-  getStreak, toast, backupNow, hasProgress, isNativeApp, writeBackupFile, readBackupFile, listBackups, autoBackup, restoreBackup, exportSave, importSave, describeBackup,
+  getStreak, toast, backupNow, hasProgress, isNativeApp, writeBackupFile, readBackupFile, listBackups, autoBackup, restoreBackup, exportSave, importSave, describeBackup, compactBackups, storageUse,
 } from './core.js';
 import { startNotify, notifySettings, setNotify, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
 
@@ -341,7 +341,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.12.01-15';
+const APP_VERSION = '2026.12.02-1';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
@@ -359,7 +359,7 @@ async function showNoData() {
     h('p', { style: { textAlign: 'left' } }, 'If this is your first time here, welcome! If you’ve played before, your phone may have cleared this app’s data. You can bring your progress back from an exported save.'),
     fileSave ? h('p', { class: 'hint', style: { textAlign: 'left' } }, 'A backup file from this app was found on your phone.') : null,
     h('div', { class: 'menu-list' },
-      fileSave ? h('button', { class: 'btn btn-primary', onclick: () => { try { importSave(fileSave); close(); toast('Progress restored'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, 2600); } } }, 'Restore from backup file') : null,
+      fileSave ? h('button', { class: 'btn btn-primary', onclick: async () => { try { await importSave(fileSave); close(); toast('Progress restored'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, 2600); } } }, 'Restore from backup file') : null,
       h('button', { class: fileSave ? 'btn btn-soft' : 'btn btn-primary', onclick: () => { close(); showImport(); } }, 'Import a saved text or file'),
       h('button', { class: 'btn btn-outline', onclick: () => close() }, 'Start fresh'))));
 }
@@ -382,13 +382,15 @@ function storageItem() {
   return h('div', { class: 'set-item' }, h('div', { class: 'lbl' }, 'Storage protection', status), btn);
 }
 
-function showExport(afterUpdate = false) {
-  const text = exportSave();
+async function showExport(afterUpdate = false) {
+  const text = await exportSave();
+  const kb = (n) => (n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`);
   const ta = h('textarea', { class: 'save-text', readonly: true }, text);
   const close = sheet(afterUpdate ? 'Puzzle Box was updated' : 'Export save', h('div', {},
     afterUpdate ? h('p', { style: { textAlign: 'left', margin: '0 0 8px' } }, 'A backup was saved on this phone. To be completely safe, copy your save and keep it somewhere off the phone, such as a note or an email to yourself.') : null,
     h('p', { class: 'hint', style: { textAlign: 'left' } }, 'This text is your entire save: all games, stats and Keystone progress. Keep it in a note, an email to yourself, or a file.'),
     ta,
+    h('p', { class: 'hint', style: { textAlign: 'left', margin: '4px 0 0' } }, `${kb(text.length)}${text.startsWith('PUZZLEBOX2:') ? ', compressed' : ''}.`),
     h('div', { class: 'row' },
       h('button', { class: 'btn btn-soft', onclick: async () => {
         try { await navigator.clipboard.writeText(text); toast('Save copied'); } catch { ta.select(); document.execCommand('copy'); toast('Save copied'); }
@@ -411,8 +413,8 @@ function showImport() {
     ta, fileIn,
     h('div', { class: 'row' },
       h('button', { class: 'btn btn-soft', onclick: () => fileIn.click() }, 'Choose file'),
-      h('button', { class: 'btn btn-primary', onclick: () => {
-        try { importSave(ta.value); close(); toast('Save imported'); setTimeout(() => location.reload(), 600); }
+      h('button', { class: 'btn btn-primary', onclick: async () => {
+        try { await importSave(ta.value); close(); toast('Save imported'); setTimeout(() => location.reload(), 600); }
         catch (e) { toast(e.message || 'Could not import that save', 2600); }
       } }, 'Import'))));
 }
@@ -422,14 +424,16 @@ function showBackups() {
     h('p', { class: 'hint', style: { textAlign: 'left' } }, 'The last 7 backups are kept on this phone. Restoring backs up your current data first.'),
     list.length ? h('div', { class: 'set-group' }, ...list.map((b) => h('div', { class: 'set-item' },
       h('div', { class: 'lbl' }, new Date(b.t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
-        h('small', {}, `${b.reason} · ${describeBackup(b.data)}`)),
-      h('button', { class: 'btn btn-outline', style: { flex: 'none' }, onclick: () => { restoreBackup(b.key); close(); toast('Backup restored'); setTimeout(() => location.reload(), 600); } }, 'Restore'))))
+        h('small', {}, `${b.reason} · ${b.desc}`)),
+      h('button', { class: 'btn btn-outline', style: { flex: 'none' }, onclick: async () => { try { if (await restoreBackup(b.key)) { close(); toast('Backup restored'); setTimeout(() => location.reload(), 600); } } catch { toast('That backup could not be read', 2600); } } }, 'Restore'))))
       : h('p', { class: 'hint' }, 'No backups yet.'),
+    (() => { const u = storageUse(); return h('p', { class: 'hint', style: { textAlign: 'left' } }, `Your save takes ${(u.live / 1024).toFixed(0)} KB on this phone, and the backups ${(u.bak / 1024).toFixed(0)} KB (they’re compressed).`); })(),
     h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => { backupNow('manual'); close(); toast('Backup made'); } }, 'Back up now'))));
 }
 
 // ---------- Boot ----------
 try { autoBackup(); checkUpdate(); } catch {}
+compactBackups().catch(() => {});
 // in the Android app, keep a backup file up to date
 setInterval(() => writeBackupFile(), 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) writeBackupFile(true); });
