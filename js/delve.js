@@ -1550,10 +1550,10 @@ export function mount(view, params, ui) {
         let cm = '';
         const cc = D.charterCost(meta);
         out.push(h('div', { class: 'dv-card' }, h('b', {}, 'Charter a company'),
-          h('small', {}, 'Pick a trade and a hero to lead it. A master of the same trade leads best.'),
+          h('small', {}, `Pick a trade and a hero to lead it. A master of the same trade leads best. The charter brings ${D.CHARTER_HANDS} hands with it${D.handRoom(meta) < D.CHARTER_HANDS ? `, but there ${D.handRoom(meta) === 1 ? 'is' : 'are'} only ${D.handRoom(meta)} free bunk${D.handRoom(meta) === 1 ? '' : 's'} (upgrade the Halls for more)` : ''}, and its first perk can be chosen at once.`),
           h('div', { class: 'dv-row' }, h('select', { class: 'dv-select', onchange: (e) => { crole = e.target.value; store.set('dv:charterRole', crole); } }, ...free.map((x) => h('option', { value: x.id, selected: x.id === crole }, x.name))),
             h('select', { class: 'dv-select', onchange: (e) => { cm = e.target.value; } }, h('option', { value: '' }, 'No master yet'), ...meta.dwarves.map((d) => h('option', { value: d.id }, `${d.name} · ${roleName(d.role).toLowerCase()}`)))),
-          h('div', { class: 'dv-row' }, h('span', {}), btnBuy(`Charter · ${f(cc)}`, meta.gold >= cc, () => { if (D.charter(meta, crole, cm === '' ? null : +cm)) { haptic(25); save(); refresh(); toast(`The ${roleName(crole).toLowerCase()}s’ company is chartered!`, 2200); } }, null, 'charter'))));
+          h('div', { class: 'dv-row' }, h('span', {}), btnBuy(`Charter · ${f(cc)}`, meta.gold >= cc, () => { const got = D.charter(meta, crole, cm === '' ? null : +cm); if (got) { haptic(25); save(); refresh(); toast(`The ${roleName(crole).toLowerCase()}s’ company is chartered${got > 1 || got === 1 ? `: ${got} hand${got > 1 ? 's' : ''} sign on at once` : ''}!`, 2600); } }, null, 'charter'))));
       } else if (free.length) out.push(h('p', { class: 'hint' }, `Upgrade the Guild Hall to charter more companies (${D.maxCompanies(meta)} now).`));
       // quotas for migrants
       if (Object.keys(meta.companies).length) {

@@ -1429,10 +1429,13 @@ export function charter(meta, role, masterId) {
   const c = charterCost(meta);
   if (meta.gold < c) return false;
   meta.gold -= c;
-  meta.companies[role] = { workers: 0, master: masterId ?? null, perks: [], founded: now() };
-  addLedger(meta, `The ${ROLES.find((x) => x.id === role).name}s’ company is chartered.`);
-  return true;
+  // the charter brings its first hands with it, as many as the bunks can hold
+  const hands = Math.min(CHARTER_HANDS, handRoom(meta));
+  meta.companies[role] = { workers: hands, master: masterId ?? null, perks: [], founded: now() };
+  addLedger(meta, `The ${ROLES.find((x) => x.id === role).name}s’ company is chartered${hands ? `, and ${hands} hand${hands > 1 ? 's' : ''} sign${hands > 1 ? '' : 's'} on at once` : ''}.`);
+  return hands || true;
 }
+export const CHARTER_HANDS = 5;
 export function setMaster(meta, role, id) { const c = meta.companies[role]; if (c) c.master = id; }
 export function choosePerk(meta, role, rank, k) {
   const c = meta.companies[role];
