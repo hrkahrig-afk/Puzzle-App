@@ -305,6 +305,14 @@ export function mount(view, params, ui) {
     const band = (UP + TOP_RAW) / sky.length;
     for (let k = 0; k < sky.length; k++) { const y0 = -UP + k * band; px(0, y0, AW, band + 1, sky[k]); if (k + 1 < sky.length) for (let i = 0; i < AW; i++) if ((i + k) % 2 === 0) px(i, y0 + band - 2, 1, 2, sky[k + 1]); }
     if (!day) for (let k = 0; k < 90; k++) px(hash(k, 1) * AW, -UP + hash(1, k) * (UP + 60), 1, 1, k % 7 ? '#ffffff' : '#ffe9a8');
+    // the sun or the moon, large and high in the open sky, behind every mountain
+    { const cx = Math.round(AW * 0.3), cy = -188;
+      const disc = (r, col, dx = 0, dy = 0) => { for (let j = -r; j <= r; j++) { const w = Math.floor(Math.sqrt(r * r - j * j)); px(cx + dx - w, cy + dy + j, 2 * w + 1, 1, col); } };
+      if (day) { disc(19, 'rgba(255,240,180,0.16)'); disc(15, 'rgba(255,228,150,0.26)'); disc(11, '#f2b84e'); disc(10, '#f6c66a'); disc(7, '#fff1b0', -1, -1); }
+      else {
+        disc(18, 'rgba(210,222,255,0.08)'); disc(13, 'rgba(210,222,255,0.12)'); disc(10, '#cdd6ef'); disc(9, '#e9eefc');
+        for (const [dx, dy, r] of [[-3, -3, 2], [3, 2, 3], [4, -4, 1], [-4, 4, 1], [0, 6, 1]]) disc(r, '#c3cbe3', dx, dy);
+      } }
     // a far range behind, jagged and pale
     x.fillStyle = day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 60);
     [[0.05, 30], [0.09, 40], [0.14, 6], [0.19, 20], [0.24, -8], [0.3, 12], [0.36, -20], [0.4, -10], [0.5, -40], [0.58, -24], [0.66, -50], [0.72, -36], [0.8, -62], [0.86, -40], [0.93, -56], [1, -30]].forEach(([a, b]) => x.lineTo(a * AW, b));
@@ -750,9 +758,7 @@ export function mount(view, params, ui) {
       x.drawImage(cached(`mtn:${day}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(day)), 0, -UP);
       // clouds
       if (day) for (const [cx, cy] of [[AW * 0.04, 50], [AW * 0.1, -70], [AW * 0.8, -205], [AW * 0.2, -170]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, '#fff'); px(cx2 + 4, cy - 3, 9, 3, '#fff'); px(cx2 + 1, cy + 3, 16, 1, '#dfe9f2'); }
-      else { px(14, CUT + 8, 7, 7, '#e9eefc'); px(16, CUT + 7, 3, 1, '#e9eefc'); }
       for (let k = 0; k < 3; k++) { const my = -40 - k * 9, mx = ((clock * (3 + k) + k * 70) % (AW + 80)) - 60; px(mx, my, 50 + k * 10, 3, `rgba(255,255,255,${day ? 0.32 : 0.12})`); px(mx + 8, my - 2, 30, 2, `rgba(255,255,255,${day ? 0.22 : 0.08})`); }
-      if (day) { px(14, CUT + 6, 9, 9, '#f6c66a'); px(15, CUT + 7, 7, 7, '#fff1b0'); }
       // forge smoke from the peak vents
       { const vx = Math.round(AW * 0.8), vy = Math.ceil(ridgeY(vx)) + 2; px(vx, vy, 3, 4, P.ink);
         for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(vx + Math.sin(p0 * 6 + k) * 3 + p0 * 10, vy - 2 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); } }
