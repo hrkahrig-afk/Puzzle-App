@@ -25,7 +25,7 @@ export const DEEDS = [
   { id: 'pop', g: 'The Clan', name: 'A Teeming Hold', tiers: [50, 200, 1000], what: (n) => `House ${n} dwarves at once`, m: (meta) => Math.max(meta.stats.peakPop || 0, D.population(meta)) },
   { id: 'heroes', g: 'The Clan', name: 'A Gathering of Heroes', tiers: [5, 12, 25], what: (n) => `Have ${n} heroes at once`, m: (meta) => meta.dwarves.length },
   { id: 'level', g: 'The Clan', name: 'Seasoned', tiers: [10, 20, 30], what: (n) => `Raise a hero to level ${n}`, m: (meta) => Math.max(0, ...meta.dwarves.map(D.dwarfLevel), ...(meta.fallen || []).map((f) => f.level || 0)) },
-  { id: 'service', g: 'The Clan', name: 'Long Service', tiers: [100, 365, 730], what: (n) => `A hero serves ${n} days`, m: (meta) => Math.floor(Math.max(0, ...meta.dwarves.map(D.servedDays))) },
+  { id: 'service', g: 'The Clan', name: 'Long Service', tiers: [100, 365, 730], what: (n) => `A hero serves ${n} years`, m: (meta) => Math.floor(Math.max(0, ...meta.dwarves.map(D.servedDays))) },
   { id: 'kin', g: 'The Clan', name: 'Families of the Hold', tiers: [3, 15, 50], what: (n) => `${n} of your heroes’ kin come of age`, m: (meta) => L(meta, 'kin') },
   { id: 'heirs', g: 'The Clan', name: 'The Line Endures', tiers: [1, 10, 30], what: (n) => `${n} heir${n > 1 ? 's' : ''} step up for the fallen`, m: (meta) => L(meta, 'heirs') },
   { id: 'gen', g: 'The Clan', name: 'An Old Family', tiers: [2, 3, 4], what: (n) => `A family line reaches its ${['', '', 'second', 'third', 'fourth'][n]} generation`, m: (meta) => Math.max(1, ...meta.dwarves.map((d) => (d.lineage && d.lineage.gen) || 1)) },
@@ -76,7 +76,7 @@ export function deedView(meta, x) {
 const dd = (d, k) => (d.deeds && d.deeds[k]) || 0;
 const capF = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export const TITLES = [
-  { id: 'steady', rank: 1, name: 'the Steady', why: 'Served 30 days', t: (d) => D.servedDays(d) >= 30 },
+  { id: 'steady', rank: 1, name: 'the Steady', why: 'Served 30 years', t: (d) => D.servedDays(d) >= 30 },
   { id: 'thrice', rank: 2, name: 'Thrice-Wounded', why: 'Bore three wounds', t: (d) => dd(d, 'wounds') >= 3 },
   { id: 'gatewarden', rank: 2, name: 'Gatewarden', why: 'Drove off 20 raids', t: (d) => dd(d, 'raids') >= 20 },
   { id: 'wayfarer', rank: 2, name: 'Wayfarer', why: 'Came home from 3 expeditions', t: (d) => dd(d, 'exped') >= 3 },
@@ -91,7 +91,7 @@ export const TITLES = [
   { id: 'unbroken', rank: 4, name: 'the Unbroken', why: 'Bore eight wounds and kept going', t: (d) => dd(d, 'wounds') >= 8 },
   { id: 'farstrider', rank: 4, name: 'Far-Strider', why: 'Came home from 10 expeditions', t: (d) => dd(d, 'exped') >= 10 },
   { id: 'darkfacer', rank: 4, name: 'Darkfacer', why: 'Faced a horror of the deep and lived', t: (d) => dd(d, 'horrors') >= 1 },
-  { id: 'elder', rank: 4, name: 'Elder of the Hold', why: 'Served a full year', t: (d) => D.servedDays(d) >= 365 },
+  { id: 'elder', rank: 4, name: 'Elder of the Hold', why: 'Served 365 years', t: (d) => D.servedDays(d) >= 365 },
   { id: 'shield', rank: 5, name: 'Shield of the Hold', why: 'Drove off 100 raids', t: (d) => dd(d, 'raids') >= 100 },
   { id: 'delver', rank: 5, name: 'Delver of the Deep', why: 'Broke into 6 new layers', t: (d) => dd(d, 'layers') >= 6 },
   { id: 'paragon', rank: 5, name: 'Paragon', why: 'Reached level 20', t: (d) => D.dwarfLevel(d) >= 20 },

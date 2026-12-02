@@ -68,7 +68,7 @@ function buyLoop(horizonH) {
         case 'brewery': roi = need(r.aleFrac); break;
         case 'farm': roi = need(r.foodFrac) || (L < 3 ? 1e9 : 0); break;
         case 'storeroom': roi = D.capHours(meta) < Math.min(24, horizonH * 1.1) ? 1e9 : 0; break;
-        case 'halls': roi = r.pop >= r.beds - 1 ? 1e9 : 0; break;
+        case 'halls': roi = (Object.keys(meta.companies).length && r.hands >= r.bunks - 1) || (meta.dwarves.length >= r.heroBeds && meta.dwarves.length < D.MAX_HEROES) ? 1e9 : 0; break;
         case 'guard': roi = D.raidOdds(r.defense, r.threat) < 0.88 ? 1e9 : 0; break;
         case 'infirmary': roi = process.env.NOBONUS ? 0 : L < Math.min(12, 1 + meta.depth * 1.5) ? gph * 0.02 / cu.gold + (L < 2 ? 1e9 : 0) : 0; break;
         case 'tomb': roi = D.unburied(meta) > 0 || L < 1 ? 1e9 : 0; break;
@@ -84,7 +84,7 @@ function buyLoop(horizonH) {
       if (roi > 0) opts.push({ k: 'room', id: room.id, c: cu.gold, roi });
     }
     // heroes first, then companies
-    if (meta.dwarves.length < D.MAX_HEROES && r.pop < r.beds) { const c = D.recruitCost(meta); if (c <= meta.gold * 0.6 || (c <= meta.gold && c < gph * 24)) opts.push({ k: 'hire', c, roi: 1e8 }); }
+    if (D.heroRoom(meta)) { const c = D.recruitCost(meta); if (c <= meta.gold * 0.6 || (c <= meta.gold && c < gph * 24)) opts.push({ k: 'hire', c, roi: 1e8 }); }
     if (meta.rooms.guildhall && Object.keys(meta.companies).length < D.maxCompanies(meta)) { const c = D.charterCost(meta); if (c <= meta.gold * 0.7) opts.push({ k: 'charter', c, roi: 2e8 }); }
     const ok = opts.filter((o) => o.c <= budget || (o.k === 'hire' && o.c <= meta.gold * 0.7) || (o.roi >= 1e8 && o.c <= meta.gold * 0.7 && !saving)).sort((a, b) => b.roi - a.roi);
     if (!ok.length) break;
@@ -162,6 +162,8 @@ function session(horizonH) {
   src('caravans', () => D.caravansDue(meta, rand));
   soldGoods += Math.max(0, before - Object.values(meta.stock).reduce((a, s) => a + s.n, 0));
   if (D.hornReady(meta)) src('horn', () => D.soundHorn(meta));
+  // ACTIVE: minutes of play per check-in, tapping every rich vein that shows (one every 4 to 7 minutes)
+  if (process.env.ACTIVE) { const n = Math.round(+process.env.ACTIVE * 60 / 330); for (let k = 0; k < n; k++) src('veins', () => D.tapVein(meta, rand)); }
   src('tales', () => tales());
   track(); src('buy', () => buyLoop(horizonH)); D.restaffAll(meta); track();
   if (process.env.DBG && t - start < 12 * 86400e3) { const r = D.rates(meta); console.log(fmt(t - start), "depth", meta.depth, "dig", !!meta.dig, "gold", meta.gold.toFixed(0), "bars", meta.bars.slice(0, 4).map((b) => b.toFixed(0)).join("/"), "need", JSON.stringify(D.digCost(meta.depth).need), D.digCost(meta.depth).gold, "barsH", r.barsH.toFixed(1), "smelter", meta.rooms.smelter, "gph", (r.gold * 3600).toFixed(0), "pop", r.pop, "shafts", meta.shafts.join(",")); }

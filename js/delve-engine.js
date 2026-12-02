@@ -185,6 +185,8 @@ export function makeDwarf(meta, rand = Math.random, role = 'miner') {
 export const lifeSpan = (rand, trait) => Math.round((540 + rand() * 360) * (trait === 'greybeard' ? 0.6 : 1));
 export const OLD_WARN_DAYS = 45;
 export const servedDays = (d) => Math.max(0, (now() - (d.joined || now())) / 86400000);
+// in the hold's reckoning a day is a year: heroes serve for centuries
+export const yrs = (n) => `${n} year${n === 1 ? '' : 's'}`;
 // null while hale; { daysLeft } as old age nears; { frail } once past their span
 export function ageStatus(d) {
   if (!d.span) return null;
@@ -196,10 +198,17 @@ export const xpFor = (L) => Math.round(60 * (Math.pow(1.38, L) - 1) / 0.38); // 
 export function dwarfLevel(d) { let L = 0; while (xpFor(L + 1) <= d.xp) L++; return L; }
 export const MAX_HEROES = 25;
 export const recruitCost = (meta) => Math.ceil(25 * Math.pow(1.6, Math.max(0, meta.dwarves.length - 1)));
-export const beds = (meta) => { const L = meta.rooms.halls; return 3 + 2 * L + Math.floor((L * L) / 12) + perkSum(meta, 'beds'); };
+// the Halls house two kinds of dwarf, and they never compete: chambers for heroes, bunks for company hands
+export const heroBeds = (meta) => Math.min(MAX_HEROES, 3 + 2 * meta.rooms.halls);
+export const BUNKS = { per: 4, sq: 10 }; // bunks per Halls level, and how fast they grow with it
+export const bunks = (meta) => { const L = meta.rooms.halls; return Math.floor(BUNKS.per * L + (L * L) / BUNKS.sq) + perkSum(meta, 'beds'); };
+export const handsOf = (meta) => Object.values(meta.companies || {}).reduce((a, c) => a + c.workers, 0);
+export const heroRoom = (meta) => meta.dwarves.length < heroBeds(meta);
+export const handRoom = (meta) => Math.max(0, bunks(meta) - handsOf(meta));
+export const beds = (meta) => heroBeds(meta) + bunks(meta); // all of them, for totals
 export const population = (meta) => meta.dwarves.length + Object.values(meta.companies || {}).reduce((a, c) => a + c.workers, 0);
 // heroes (named dwarves) are capped; past that the clan grows through companies
-export const maxDwarves = (meta) => Math.min(MAX_HEROES, meta.dwarves.length + Math.max(0, beds(meta) - population(meta)));
+export const maxDwarves = (meta) => Math.max(meta.dwarves.length, heroBeds(meta));
 function dwarfPower(meta, d, morale) {
   const t = d.trait;
   if (isHurt(d) || d.away) return 0;
@@ -473,7 +482,7 @@ export function rates(meta) {
   const threat = raidStrength(meta);
   const artisans = rolePower(meta, 'artisan', morale), scribes = rolePower(meta, 'scribe', morale), poets = rolePower(meta, 'poet', morale);
   const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
-  return { ore, oreH, goldOreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, masons, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
+  return { ore, oreH, goldOreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, masons, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
     relicChance: prospectors * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
 }
 export function raidStrength(meta) {
@@ -715,7 +724,7 @@ export function upgradeRoomN(meta, id, n) {
   return k;
 }
 export function hire(meta, role, rand = Math.random) {
-  if (meta.dwarves.length >= MAX_HEROES || population(meta) >= beds(meta)) return null;
+  if (!heroRoom(meta)) return null;
   const c = recruitCost(meta);
   if (meta.gold < c) return null;
   meta.gold -= c;
@@ -803,11 +812,17 @@ export function soundHorn(meta) {
   return haul;
 }
 // a glittering vein (only while watching): a couple of minutes of output and maybe gems
+// a rich vein: twenty minutes of what the mines bring in (gold, bars and stone), and often gems
+export const VEIN_SECS = 1200;
 export function tapVein(meta, rand = Math.random) {
   const r = rates(meta);
-  const gold = r.gold * 120, gems = rand() < 0.5 ? 1 : 0;
+  const gold = r.gold * VEIN_SECS;
+  const gems = rand() < 0.5 ? 1 + Math.floor(rand() * (1 + meta.depth / 3)) : 0;
+  let bars = 0, stone = 0;
+  for (let i = 0; i < NAMED_LAYERS; i++) { const b = (r.bars[i] || 0) * VEIN_SECS; meta.bars[i] += b; bars += b; }
+  for (let k = 0; k < r.stone.length; k++) { const sn = (r.stone[k] || 0) * VEIN_SECS; meta.stone[k] += sn; stone += sn; }
   meta.gold += gold; meta.gems += gems; meta.stats.goldEarned += gold; meta.stats.goldHold += gold; meta.stats.veins++;
-  return { gold, gems };
+  return { gold, gems, bars, stone };
 }
 
 // ---------- New hold (prestige) ----------
@@ -1435,7 +1450,7 @@ export function recruitBulk(meta, role, n) {
   if (!c) return 0;
   let k = 0;
   const lim = n === 'max' ? 100000 : n;
-  while (k < lim && c.workers < companyCap(meta) && population(meta) < beds(meta)) {
+  while (k < lim && c.workers < companyCap(meta) && handRoom(meta) > 0) {
     const cost = workerCost(meta);
     if (meta.gold < cost) break;
     meta.gold -= cost; c.workers++; k++;
@@ -1446,7 +1461,7 @@ export function recruitQuote(meta, role, n) {
   const c = meta.companies[role];
   if (!c) return { n: 0, gold: 0 };
   let k = 0, gold = 0;
-  const pop0 = population(meta), room = Math.min(companyCap(meta) - c.workers, beds(meta) - pop0);
+  const pop0 = population(meta), room = Math.min(companyCap(meta) - c.workers, handRoom(meta));
   const lim = Math.min(room, n === 'max' ? 100000 : n);
   while (k < lim) { const cost = workerCostAt(pop0 + k); if (n === 'max' && gold + cost > meta.gold) break; gold += cost; k++; }
   return { n: k, gold };
@@ -1461,7 +1476,7 @@ export function migrantTick(meta, r, dt, rand = Math.random) {
   if (!r.migrantsPerDay) return 0;
   meta.migrantCarry = (meta.migrantCarry || 0) + (r.migrantsPerDay * dt) / 86400;
   let arrived = 0;
-  while (meta.migrantCarry >= 1 && population(meta) < beds(meta)) {
+  while (meta.migrantCarry >= 1 && handRoom(meta) > 0) {
     const role = pickQuota(meta, rand);
     if (!role) break;
     meta.companies[role].workers++;
@@ -1688,12 +1703,12 @@ export function epitaph(rec) {
   if (x.lbooks) lines.push(`Wrote ${x.lbooks} masterwork book${x.lbooks > 1 ? 's' : ''}`);
   else if (x.books) lines.push(`Wrote ${x.books} book${x.books > 1 ? 's' : ''}`);
   if (x.interro) lines.push(`Drew out ${x.interro} secret${x.interro > 1 ? 's' : ''} from captives`);
-  if (!rec.company && x.led) lines.push(`Led a company for ${x.led} day${x.led > 1 ? 's' : ''}`);
+  if (!rec.company && x.led) lines.push(`Led a company for ${yrs(x.led)}`);
   if (x.wounds) lines.push(`Bore ${x.wounds} wound${x.wounds > 1 ? 's' : ''} before the last`);
-  { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} days of loyal service`); }
+  { const served = Math.round((rec.died - (rec.joined || rec.died)) / 86400000); if (served >= 180) lines.unshift(`Gave ${served} years of loyal service`); }
   const days = Math.max(0, Math.round((rec.died - (rec.joined || rec.died)) / 86400000));
-  const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}.`;
-  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${days} day${days === 1 ? '' : 's'}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.lost ? `Lost on the road to ${rec.lost.dest}${rec.lost.with && rec.lost.with.length ? ` with ${rec.lost.with.join(' and ')}` : ''}. The crypt holds a name, not bones.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lost: rec.lost || null, heir: rec.heir || null, lineage: rec.lineage || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${(x.ledRoles || {})[rec.company.role] || x.led || 0} days` } : null };
+  const base = `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${yrs(days)}.`;
+  return { base, title: renownTitle(rec.renown), summary: `${rec.name}, ${ROLE_NAMES[rec.role] || rec.role}, level ${rec.level}. Served ${yrs(days)}. ${rec.horror ? `Taken by ${rec.horror.name}: ${rec.horror.form}.` : rec.lost ? `Lost on the road to ${rec.lost.dest}${rec.lost.with && rec.lost.with.length ? ` with ${rec.lost.with.join(' and ')}` : ''}. The crypt holds a name, not bones.` : rec.wound ? `Died of ${rec.wound.text}${fatalTail(rec)}.` : `Fell to ${rec.cause}.`}`, horror: rec.horror || null, lost: rec.lost || null, heir: rec.heir || null, lineage: rec.lineage || null, lines: lines.slice(0, 3), founderOf: rec.founder ? { no: rec.founder, name: rec.holdName || `hold #${rec.founder}` } : null, company: rec.company ? { ...rec.company, days: (x.ledRoles || {})[rec.company.role] || x.led || 0, text: `Led the ${rec.company.name} for ${yrs((x.ledRoles || {})[rec.company.role] || x.led || 0)}` } : null };
 }
 // ---------- Tombs ----------
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
@@ -2515,7 +2530,7 @@ function applyFx(meta, fx, info, rand, r = rates(meta)) {
     } else if ((m = /^relic\+(\d+)$/.exec(tk))) {
       if (rand() < +m[1] / 100) { const rel = findRelic(meta, rand); if (rel) chips.push({ good: true, text: `Relic found: ${rel.name} (${RELIC_TEXT[rel.stat](rel.v)})` }); }
     } else if (tk === 'hero') {
-      if (meta.dwarves.length < MAX_HEROES && population(meta) < beds(meta)) {
+      if (heroRoom(meta)) {
         const role = pick1(['miner', 'miner', 'mason', 'smith', 'farmer', 'brewer', 'guard', 'prospector'], rand);
         const d = makeDwarf(meta, rand, role); meta.dwarves.push(d);
         addLedger(meta, `${d.name} joins the clan as a ${role}.`);
@@ -2525,7 +2540,7 @@ function applyFx(meta, fx, info, rand, r = rates(meta)) {
       const n = +m[1];
       const cos = Object.entries(meta.companies || {}).sort((a, b) => b[1].workers - a[1].workers);
       if (!cos.length) continue;
-      if (n > 0) { const k = Math.max(0, Math.min(n, beds(meta) - population(meta), companyCap(meta) - cos[0][1].workers)); if (k) { cos[0][1].workers += k; chips.push({ good: true, text: `+${k} hands` }); } }
+      if (n > 0) { const k = Math.max(0, Math.min(n, handRoom(meta), companyCap(meta) - cos[0][1].workers)); if (k) { cos[0][1].workers += k; chips.push({ good: true, text: `+${k} hands` }); } }
       else { const k = loseHands(meta, -n); if (k) chips.push({ good: false, text: `−${k} hands` }); }
     } else if ((m = /^tale:(.+)$/.exec(tk))) {
       if (hero) { const tx = m[1].replace(/_/g, ' '); hero.tales = (hero.tales || []).concat([{ t: now(), text: tx }]).slice(-6); deed(hero, 'tales'); chips.push({ good: true, hero: true, text: `${hero.name}: “${tx}”` }); }
