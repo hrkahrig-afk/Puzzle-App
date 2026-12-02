@@ -1000,14 +1000,17 @@ export function stats(run, meta) {
   };
 }
 
+// Prices follow only the levels bought with coins this run: head-start levels from the
+// Workshop and free upgrades won during the run never make the next level dearer.
+export const paidLevel = (run, id) => (run.paid ? lvl(run.paid, id) : lvl(run.levels, id));
 export function runCost(run, meta, id, count = 1) {
   const u = RUN_BY_ID[id];
-  const L0 = lvl(run.levels, id);
+  const L0 = lvl(run.levels, id), P0 = paidLevel(run, id);
   const disc = permVal(meta, 'pdisc') * tierPow('coins', run.tier);
   let total = 0, n = 0;
   for (let k = 0; k < count; k++) {
     if (u.max != null && L0 + k >= u.max) break;
-    total += Math.ceil(u.c0 * Math.pow(u.g, L0 + k) * disc);
+    total += Math.ceil(u.c0 * Math.pow(u.g, P0 + k) * disc);
     n++;
   }
   return { cost: total, n };
@@ -1015,11 +1018,11 @@ export function runCost(run, meta, id, count = 1) {
 export function affordable(run, meta, id) {
   const u = RUN_BY_ID[id];
   const disc = permVal(meta, 'pdisc') * tierPow('coins', run.tier);
-  let L = lvl(run.levels, id), coins = run.coins, n = 0, total = 0;
+  let L = lvl(run.levels, id), P = paidLevel(run, id), coins = run.coins, n = 0, total = 0;
   while ((u.max == null || L < u.max) && n < 500) {
-    const c = Math.ceil(u.c0 * Math.pow(u.g, L) * disc);
+    const c = Math.ceil(u.c0 * Math.pow(u.g, P) * disc);
     if (c > coins) break;
-    coins -= c; total += c; L++; n++;
+    coins -= c; total += c; L++; P++; n++;
   }
   return { n, cost: total };
 }
@@ -1030,6 +1033,8 @@ export function buy(run, meta, id, count) {
   const before = stats(run, meta);
   run.coins -= cost;
   run.levels[id] = lvl(run.levels, id) + n;
+  if (!run.paid) run.paid = { ...run.levels, [id]: lvl(run.levels, id) - n }; // a run from before prices followed paid levels
+  run.paid[id] = lvl(run.paid, id) + n;
   const SP = run.stats.spent || (run.stats.spent = {});
   SP[id] = (SP[id] || 0) + cost;
   const B = run.stats.bought || (run.stats.bought = {});
@@ -1061,7 +1066,7 @@ export function newRun(meta, tier = meta.tier || 1, eventTheme = null) {
     waveTime: mod.waveTime || WAVE_TIME, spawnTime: mod.spawnTime || SPAWN_TIME, bossEvery: mod.bossEvery || BOSS_EVERY,
     tier, wave: 1, waveT: 0, spawned: 0,
     coins: Math.floor(permVal(meta, 'pstart') * tierPow('coins', tier)),
-    levels: {}, hp: 0, aim: 0,
+    levels: {}, paid: {}, hp: 0, aim: 0,
     enemies: [], shots: [], bolts: [], fx: { overdrive: 0, freeze: 0, orbit: 0 }, rings: [], zaps: [],
     cds: {}, fireT: 0, time: 0, orbitT: 0,
     kills: 0, bossKills: 0, coinsEarned: 0, relicsFound: [], gearFound: [], over: false, nextId: 1,
