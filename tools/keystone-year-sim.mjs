@@ -56,10 +56,14 @@ function spend() {
   // keep lab busy: cheapest available research first
   for (;;) {
     if (meta.lab.length >= K.researchSlots(meta)) break;
-    const opts = K.RESEARCH.filter((r) => K.researchAvailable(meta, r.id) && !K.isResearching(meta, r.id))
-      .map((r) => [r.id, K.researchCost(meta, r.id)]).filter((x) => isFinite(x[1])).sort((a, b) => a[1] - b[1]);
-    if (!opts.length || opts[0][1] > meta.shards) break;
-    K.startResearch(meta, opts[0][0], now);
+    // the core lines first (cheapest); a per-stat line only when the core ones have grown long and a stat line is far quicker
+    const avail = K.RESEARCH.filter((r) => K.researchAvailable(meta, r.id) && !K.isResearching(meta, r.id) && isFinite(K.researchCost(meta, r.id)));
+    const byCost = (list) => list.map((r) => [r.id, K.researchCost(meta, r.id), K.researchTime(meta, r.id)]).sort((a, b) => a[1] - b[1]);
+    const core = byCost(avail.filter((r) => !r.stat)), side = byCost(avail.filter((r) => r.stat));
+    let pick = core[0];
+    if (!process.env.CORE_ONLY && side.length && (!pick || (pick[2] > 6 * 3600 && side[0][2] < pick[2] / 4))) pick = side[0];
+    if (!pick || pick[1] > meta.shards) break;
+    K.startResearch(meta, pick[0], now);
   }
   // allies: cheapest affordable, keeping some shards for the workshop
   for (; !process.env.NOALLY;) {

@@ -254,10 +254,19 @@ function mountLobby(view, ui) {
       }
     }
     const full = meta.lab.length >= slots;
-    const list = h('div', { class: 'set-group' }, ...K.RESEARCH.map((u) => {
+    // research is grouped like the Workshop: the lab's own lines, then one tab per kind of run upgrade
+    let rcat = store.get('ks:rtab', 'lab');
+    if (!K.RESEARCH_CATS.some(([id]) => id === rcat)) rcat = 'lab';
+    const rseg = h('div', { class: 'seg ks-wtabs' });
+    const listBox = h('div', {});
+    const drawList = () => {
+      rseg.replaceChildren(...K.RESEARCH_CATS.map(([id, label]) => h('button', { 'aria-pressed': String(id === rcat), onclick: () => { rcat = id; store.set('ks:rtab', id); drawList(); } }, label)));
+      listBox.replaceChildren(researchList(rcat));
+    };
+    const researchList = (cat) => h('div', { class: 'set-group' }, ...K.RESEARCH.filter((u) => (u.cat || 'lab') === cat).map((u) => {
       const L = meta.research[u.id] || 0;
       if (!K.researchAvailable(meta, u.id)) {
-        return h('div', { class: 'set-item dim' }, h('div', { class: 'lbl' }, u.name, h('small', {}, `Unlocks at tier ${u.tier}`)), h('span', { class: 'ks-owned muted' }, '🔒'));
+        return h('div', { class: 'set-item dim' }, h('div', { class: 'lbl' }, u.name, h('small', {}, (u.tier || 1) > (meta.maxTier || 1) ? `Unlocks at tier ${u.tier}` : `Unlocks when you own the ${K.ABILITIES ? (K.ABILITIES.find((a) => a.id === u.ability) || { name: u.ability }).name : u.ability} ability`)), h('span', { class: 'ks-owned muted' }, '🔒'));
       }
       const cost = K.researchCost(meta, u.id);
       const busy = K.isResearching(meta, u.id);
@@ -280,7 +289,8 @@ function mountLobby(view, ui) {
           h('div', { class: 'lbl' }, `${i + 1}. ${K.RESEARCH_BY_ID[id].name}`, h('small', {}, `starts when a slot frees · ${fmtNum(K.researchCost(meta, id))} shards`)),
           h('button', { class: 'btn btn-soft', style: { flex: 'none' }, onclick: () => { K.unqueueResearch(meta, id); save(); } }, 'Remove'))))
           : h('p', { class: 'hint', style: { textAlign: 'left' } }, 'When your lab is busy, tap “+ Queue” on a project. Queued projects start the moment a slot frees, even while you’re away (shards are spent then).'));
-    return h('div', {}, active, full ? h('p', { class: 'hint' }, 'All lab slots are busy.') : null, queueBox, list);
+    drawList();
+    return h('div', {}, active, full ? h('p', { class: 'hint' }, 'All lab slots are busy.') : null, queueBox, h('div', { class: 'ks-wtabs-wrap' }, rseg), listBox);
   }
 
   function drawRelics() {

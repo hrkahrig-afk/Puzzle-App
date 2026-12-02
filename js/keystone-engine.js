@@ -177,16 +177,50 @@ export const PERM_BY_ID = Object.fromEntries(PERM_UPGRADES.map((u) => [u.id, u])
 // ---------- Research (shards + real time) ----------
 // time = t0 * tg^L seconds (capped at 7 days); cost = c0 * g^L shards
 export const RESEARCH = [
-  { id: 'rdmg',   name: 'Ballistics',     desc: '×1.12 damage',              c0: 25,  g: 1.28, t0: 600,  tg: 1.42, val: (L) => Math.pow(1.12, L) },
-  { id: 'rhp',    name: 'Masonry',        desc: '×1.12 health and regen',    c0: 25,  g: 1.28, t0: 600,  tg: 1.42, val: (L) => Math.pow(1.12, L) },
-  { id: 'rcoin',  name: 'Minting',        desc: '×1.1 coins',                c0: 30,  g: 1.28, t0: 900,  tg: 1.42, val: (L) => Math.pow(1.1, L) },
-  { id: 'rshard', name: 'Crystallurgy',   desc: '×1.08 shards',              c0: 40,  g: 1.3,  t0: 1200, tg: 1.43, val: (L) => Math.pow(1.08, L) },
-  { id: 'rspeed', name: 'Lab efficiency', desc: '+3% research speed',        c0: 60,  g: 1.2,  t0: 1800, tg: 1.2, max: 50, val: (L) => 1 + 0.03 * L },
-  { id: 'roffl',  name: 'Long watch',     desc: '+1 h offline limit',        c0: 50,  g: 1.22, t0: 3600, tg: 1.22, max: 24, val: (L) => 1 * L },
-  { id: 'rcd',    name: 'Capacitors',     desc: '−1.5% ability cooldowns',     c0: 80,  g: 1.2,  t0: 2400, tg: 1.2, max: 30, tier: 2, val: (L) => 1 - 0.015 * L },
-  { id: 'rboss',  name: 'Siegecraft',     desc: '×1.15 damage to Wardens',   c0: 100, g: 1.35, t0: 3600, tg: 1.35, tier: 3, val: (L) => Math.pow(1.15, L) },
-  { id: 'rrelic', name: 'Archaeology',    desc: '+5% relic drop chance',    c0: 150, g: 1.2,  t0: 5400, tg: 1.2, max: 40, tier: 4, val: (L) => 1 + 0.05 * L },
+  { id: 'rdmg',   cat: 'offense', name: 'Ballistics',     desc: '×1.12 damage',              c0: 25,  g: 1.28, t0: 600,  tg: 1.42, val: (L) => Math.pow(1.12, L) },
+  { id: 'rhp',    cat: 'defense', name: 'Masonry',        desc: '×1.12 health and regen',    c0: 25,  g: 1.28, t0: 600,  tg: 1.42, val: (L) => Math.pow(1.12, L) },
+  { id: 'rcoin',  cat: 'economy', name: 'Minting',        desc: '×1.1 coins',                c0: 30,  g: 1.28, t0: 900,  tg: 1.42, val: (L) => Math.pow(1.1, L) },
+  { id: 'rshard', cat: 'lab', name: 'Crystallurgy',   desc: '×1.08 shards',              c0: 40,  g: 1.3,  t0: 1200, tg: 1.43, val: (L) => Math.pow(1.08, L) },
+  { id: 'rspeed', cat: 'lab', name: 'Lab efficiency', desc: '+3% research speed',        c0: 60,  g: 1.2,  t0: 1800, tg: 1.2, max: 50, val: (L) => 1 + 0.03 * L },
+  { id: 'roffl',  cat: 'lab', name: 'Long watch',     desc: '+1 h offline limit',        c0: 50,  g: 1.22, t0: 3600, tg: 1.22, max: 24, val: (L) => 1 * L },
+  { id: 'rcd',    cat: 'abilities', name: 'Capacitors',     desc: '−1.5% ability cooldowns',     c0: 80,  g: 1.2,  t0: 2400, tg: 1.2, max: 30, tier: 2, val: (L) => 1 - 0.015 * L },
+  { id: 'rboss',  cat: 'offense', name: 'Siegecraft',     desc: '×1.15 damage to Wardens',   c0: 100, g: 1.35, t0: 3600, tg: 1.35, tier: 3, val: (L) => Math.pow(1.15, L) },
+  { id: 'rrelic', cat: 'lab', name: 'Archaeology',    desc: '+5% relic drop chance',    c0: 150, g: 1.2,  t0: 5400, tg: 1.2, max: 40, tier: 4, val: (L) => 1 + 0.05 * L },
 ];
+// a research line for every upgrade bought during a run that the lines above don't already cover:
+// each level adds half of one run level to that stat, permanently (never past the stat's own cap)
+const RESEARCH_COVERED = new Set(['dmg', 'hp', 'regen', 'coins', 'ab_cd']);
+const RES_CAT = { attack: 'offense', defense: 'defense', economy: 'economy', ability: 'abilities' };
+const WHOLE = new Set(['bounce', 'mshots', 'pierce', 'drones', 'freean', 'freedn', 'freeen']); // whole steps: one level at most, and dear
+function researchDesc(u, add) {
+  const p = (v) => `${+(v * 100).toFixed(2)}%`;
+  const nm = u.name.toLowerCase();
+  switch (u.fmt) {
+    case 'rate': return `+${p(add)} attack speed`;
+    case 'int': return `+${+add.toFixed(1)} ${nm}`;
+    case 'mult': return `+${+add.toFixed(2)}× crit damage`;
+    case 'wave': return `+${+add.toFixed(1)} coins per wave`;
+    case 'bounce': case 'pierce': case 'drones': case 'shots': case 'levels': return `+${add} ${nm}`;
+    default: return `+${p(add)} ${nm}`;
+  }
+}
+for (const u of RUN_UPGRADES) {
+  if (RESEARCH_COVERED.has(u.id)) continue;
+  const whole = WHOLE.has(u.id), step = u.val(1) - u.val(0), add = whole ? step : step * 0.5;
+  const t = u.tier || 1;
+  RESEARCH.push({
+    id: 'rx_' + u.id, cat: RES_CAT[u.tab], name: u.name, stat: u.id, ability: u.ability || null, tier: t,
+    desc: researchDesc(u, add), add,
+    max: whole ? 1 : u.max != null ? Math.max(3, Math.min(25, Math.ceil(u.max * 0.2))) : 25,
+    c0: whole ? 800 * t : Math.round(40 * Math.pow(t, 1.3)), g: whole ? 1 : 1.32,
+    t0: whole ? 86400 : Math.round(1800 * Math.sqrt(t)), tg: 1.38,
+    val: (L) => add * L,
+  });
+}
+export const RESEARCH_CATS = [['lab', 'Lab'], ['offense', 'Offense'], ['defense', 'Defense'], ['economy', 'Economy'], ['abilities', 'Abilities']];
+// run stat -> research lines that add to it
+export const RESEARCH_ADD = {};
+for (const r of RESEARCH) if (r.stat) (RESEARCH_ADD[r.stat] || (RESEARCH_ADD[r.stat] = [])).push(r.id);
 export const RESEARCH_BY_ID = Object.fromEntries(RESEARCH.map((u) => [u.id, u]));
 export const MAX_RESEARCH_SECONDS = 7 * 86400;
 export const researchSlots = (meta) => 1 + ((meta.maxTier || 1) >= 3 ? 1 : 0) + ((meta.maxTier || 1) >= 6 ? 1 : 0);
@@ -250,7 +284,7 @@ export function buyAbilityPower(meta, id) {
 }
 // Combined power multiplier for an ability in a run (permanent × in-run).
 export function abilityPower(run, meta, id) {
-  return (1 + ABILITY_POWER_PER * abilityPowerLv(meta, id)) * (1 + lvl(run.levels, 'ab_' + id) * 0.02);
+  return (1 + ABILITY_POWER_PER * abilityPowerLv(meta, id)) * (1 + (RUN_BY_ID['ab_' + id] ? runStat(meta, 'ab_' + id, lvl(run.levels, 'ab_' + id)) : 0));
 }
 
 
@@ -896,7 +930,7 @@ export function researchTime(meta, id) {
   const L = lvl(meta.research, id);
   return Math.min(MAX_RESEARCH_SECONDS, u.t0 * Math.pow(u.tg, L)) / mult(meta, 'rspeed');
 }
-export const researchAvailable = (meta, id) => (RESEARCH_BY_ID[id].tier || 1) <= (meta.maxTier || 1);
+export const researchAvailable = (meta, id) => { const r = RESEARCH_BY_ID[id]; return (r.tier || 1) <= (meta.maxTier || 1) && (!r.ability || !!(meta.abilities && meta.abilities[r.ability])); };
 export const isResearching = (meta, id) => (meta.lab || []).some((j) => j.id === id);
 export function startResearch(meta, id, now = Date.now()) {
   const cost = researchCost(meta, id);
@@ -951,9 +985,10 @@ function startFromQueue(meta, at) {
 export function runStat(meta, id, L) {
   const u = RUN_BY_ID[id];
   let x = u.val(L);
-  const pa = PERM_ADD[id];
-  if (pa && meta) {
-    for (const pid of pa) x += permVal(meta, pid);
+  const pa = PERM_ADD[id], ra = RESEARCH_ADD[id];
+  if ((pa || ra) && meta) {
+    for (const pid of pa || []) x += permVal(meta, pid);
+    for (const rid of ra || []) x += researchVal(meta, rid);
     if (u.max != null) x = Math.min(x, u.val(u.max));
   }
   return x;
