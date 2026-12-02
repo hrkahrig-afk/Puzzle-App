@@ -396,6 +396,14 @@ export function migrate(m) {
   if (!m.buffs) m.buffs = [];
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
+  // companies chartered before a charter brought its first hands get them now, once
+  if (!m.foundingHands) {
+    m.foundingHands = true;
+    for (const [role, c] of Object.entries(m.companies || {})) {
+      const add = Math.max(0, Math.min(CHARTER_HANDS - c.workers, handRoom(m)));
+      if (add) { c.workers += add; addLedger(m, `${add} founding hand${add > 1 ? 's' : ''} join${add > 1 ? '' : 's'} the ${companyName(m, role)}, as its charter promised.`); }
+    }
+  }
   return m;
 }
 
