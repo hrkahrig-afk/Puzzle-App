@@ -299,22 +299,37 @@ export function mount(view, params, ui) {
   const HX = 52, HY = 92, HH = 84;
   const HWf = () => AW - HX - 2;
   // painted into a canvas UP + TOP_RAW tall (the painter shifts down by UP itself)
-  function paintMountain(day) {
+  // the time of day: dawn and dusk paint the sky warm and light the windows
+  const phaseNow = () => { const d0 = new Date(), hr = d0.getHours() + d0.getMinutes() / 60; return hr < 5.5 || hr >= 20 ? 'night' : hr < 7.5 ? 'dawn' : hr < 18 ? 'day' : 'dusk'; };
+  const SKIES = {
+    day: ['#3f6fc0', '#4f80cc', '#5b8fd6', '#84b3e6', '#b7d4ea', '#f3d9b1'],
+    dawn: ['#2b2a5c', '#4a3f7a', '#8a5d8f', '#d98a8f', '#f2b38a', '#f6d6a0'],
+    dusk: ['#1c1a44', '#3a2a62', '#7a3f72', '#c8566a', '#ec8a5a', '#f5b866'],
+    night: ['#080b24', '#0b0f2c', '#0d1233', '#171a45', '#231f52', '#33285c'],
+  };
+  function paintMountain(phase) {
     x.translate(0, UP);
-    const sky = day ? ['#3f6fc0', '#4f80cc', ...P.sky] : ['#080b24', '#0b0f2c', ...P.night];
+    const day = phase !== 'night', warm = phase === 'dawn' || phase === 'dusk';
+    const sky = SKIES[phase];
     const band = (UP + TOP_RAW) / sky.length;
     for (let k = 0; k < sky.length; k++) { const y0 = -UP + k * band; px(0, y0, AW, band + 1, sky[k]); if (k + 1 < sky.length) for (let i = 0; i < AW; i++) if ((i + k) % 2 === 0) px(i, y0 + band - 2, 1, 2, sky[k + 1]); }
     if (!day) for (let k = 0; k < 90; k++) px(hash(k, 1) * AW, -UP + hash(1, k) * (UP + 60), 1, 1, k % 7 ? '#ffffff' : '#ffe9a8');
+    if (warm) for (let k = 0; k < (phase === 'dusk' ? 34 : 18); k++) px(hash(k, 1) * AW, -UP + hash(1, k) * 110, 1, 1, `rgba(255,255,255,${0.4 + 0.4 * hash(k, 9)})`); // the first or last stars
     // the sun or the moon, large and high in the open sky, behind every mountain
     { const cx = Math.round(AW * 0.3), cy = -188;
       const disc = (r, col, dx = 0, dy = 0) => { for (let j = -r; j <= r; j++) { const w = Math.floor(Math.sqrt(r * r - j * j)); px(cx + dx - w, cy + dy + j, 2 * w + 1, 1, col); } };
-      if (day) { disc(19, 'rgba(255,240,180,0.16)'); disc(15, 'rgba(255,228,150,0.26)'); disc(11, '#f2b84e'); disc(10, '#f6c66a'); disc(7, '#fff1b0', -1, -1); }
+      if (warm) { // low on the horizon, sinking behind the far range
+        const lx = Math.round(AW * (phase === 'dawn' ? 0.09 : 0.07)) - cx, ly = (phase === 'dawn' ? 28 : 34) - cy;
+        const c0 = phase === 'dawn' ? ['rgba(255,214,150,0.18)', 'rgba(255,196,130,0.3)', '#f4a54e', '#ffd27a'] : ['rgba(255,150,90,0.2)', 'rgba(255,120,70,0.32)', '#e0603a', '#f59a4e'];
+        disc(30, c0[0], lx, ly); disc(20, c0[1], lx, ly); disc(13, c0[2], lx, ly); disc(11, c0[3], lx, ly);
+        for (let k = 0; k < 4; k++) px(0, cy + ly - 18 + k * 9, AW, 1, `rgba(255,${phase === 'dawn' ? 220 : 170},${phase === 'dawn' ? 170 : 120},0.18)`); // long bands of light
+      } else if (day) { disc(19, 'rgba(255,240,180,0.16)'); disc(15, 'rgba(255,228,150,0.26)'); disc(11, '#f2b84e'); disc(10, '#f6c66a'); disc(7, '#fff1b0', -1, -1); }
       else {
         disc(18, 'rgba(210,222,255,0.08)'); disc(13, 'rgba(210,222,255,0.12)'); disc(10, '#cdd6ef'); disc(9, '#e9eefc');
         for (const [dx, dy, r] of [[-3, -3, 2], [3, 2, 3], [4, -4, 1], [-4, 4, 1], [0, 6, 1]]) disc(r, '#c3cbe3', dx, dy);
       } }
     // a far range behind, jagged and pale
-    x.fillStyle = day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 60);
+    x.fillStyle = phase === 'dawn' ? '#8a7aa8' : phase === 'dusk' ? '#6a4f78' : day ? P.far0 : P.farN; x.beginPath(); x.moveTo(0, 60);
     [[0.05, 30], [0.09, 40], [0.14, 6], [0.19, 20], [0.24, -8], [0.3, 12], [0.36, -20], [0.4, -10], [0.5, -40], [0.58, -24], [0.66, -50], [0.72, -36], [0.8, -62], [0.86, -40], [0.93, -56], [1, -30]].forEach(([a, b]) => x.lineTo(a * AW, b));
     x.lineTo(AW, TOP_RAW); x.lineTo(0, TOP_RAW); x.fill();
     const m = M();
@@ -372,6 +387,13 @@ export function mount(view, params, ui) {
     px(0, 168, HX, 12, day ? P.grass1 : '#2f4a22'); for (let i = 0; i < HX; i += 2) px(i, 168, 1, 1, day ? P.grass0 : '#3f5f2c'); px(0, 178, HX, 2, P.grass2);
     for (let k = 0; k < 6; k++) px(2 + hash(k, 9) * 40, 171 + hash(9, k) * 6, 1, 1, [P.red, P.gold, P.cream][k % 3]);
     spr(PINE, -4, 157, { o: P.ink, L: day ? P.leaf0 : '#2a4a2e', l: P.leaf1, T: P.wood2 });
+    // warm light on the rock at dawn and dusk (and a long shadow creeping up the far side at dusk)
+    if (warm) {
+      x.save(); x.beginPath(); m.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.closePath(); x.clip();
+      x.fillStyle = phase === 'dawn' ? 'rgba(255,170,150,0.17)' : 'rgba(255,120,70,0.2)'; x.fillRect(0, -UP, AW, UP + TOP_RAW);
+      x.fillStyle = phase === 'dawn' ? 'rgba(60,40,90,0.12)' : 'rgba(50,30,80,0.22)'; x.fillRect(0, 40, AW, TOP_RAW);
+      x.restore();
+    }
   }
   // ---------- the hold grows: the mountain fills with life as the clan does ----------
   const GROW = [0, 15, 50, 150, 400];
@@ -749,22 +771,22 @@ export function mount(view, params, ui) {
     const sx = shake ? Math.round((Math.random() - 0.5) * shake / U) : 0;
     shake = Math.max(0, shake - dt * 20);
     x.translate(sx, -top);
-    const hr = new Date().getHours() + new Date().getMinutes() / 60;
-    const day = hr >= 6 && hr < 19;
+    const phase = phaseNow(), day = phase === 'day', warm = phase === 'dawn' || phase === 'dusk';
     const vis = (y0, h0) => y0 < top + AH && y0 + h0 > top;
     // mountain and hall
     if (vis(-UP, TOP_H + UP)) {
       x.save(); x.translate(0, -CUT); lyOff = -CUT;
-      x.drawImage(cached(`mtn:${day}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(day)), 0, -UP);
+      x.drawImage(cached(`mtn:${phase}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(phase)), 0, -UP);
       // clouds
-      if (day) for (const [cx, cy] of [[AW * 0.04, 50], [AW * 0.1, -70], [AW * 0.8, -205], [AW * 0.2, -170]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, '#fff'); px(cx2 + 4, cy - 3, 9, 3, '#fff'); px(cx2 + 1, cy + 3, 16, 1, '#dfe9f2'); }
-      for (let k = 0; k < 3; k++) { const my = -40 - k * 9, mx = ((clock * (3 + k) + k * 70) % (AW + 80)) - 60; px(mx, my, 50 + k * 10, 3, `rgba(255,255,255,${day ? 0.32 : 0.12})`); px(mx + 8, my - 2, 30, 2, `rgba(255,255,255,${day ? 0.22 : 0.08})`); }
+      if (day || warm) { const cc = phase === 'dawn' ? ['#f7c9c0', '#c98aa0'] : phase === 'dusk' ? ['#f29a7a', '#9a4f78'] : ['#fff', '#dfe9f2'];
+        for (const [cx, cy] of [[AW * 0.04, 50], [AW * 0.1, -70], [AW * 0.8, -205], [AW * 0.2, -170]]) { const cx2 = Math.round(cx + (clock * 2) % 30); px(cx2, cy, 18, 4, cc[0]); px(cx2 + 4, cy - 3, 9, 3, cc[0]); px(cx2 + 1, cy + 3, 16, 1, cc[1]); } }
+      for (let k = 0; k < 3; k++) { const my = -40 - k * 9, mx = ((clock * (3 + k) + k * 70) % (AW + 80)) - 60; px(mx, my, 50 + k * 10, 3, `rgba(255,${warm ? 220 : 255},${warm ? 210 : 255},${day ? 0.32 : warm ? 0.22 : 0.12})`); px(mx + 8, my - 2, 30, 2, `rgba(255,255,255,${day ? 0.22 : warm ? 0.14 : 0.08})`); }
       // forge smoke from the peak vents
       { const vx = Math.round(AW * 0.8), vy = Math.ceil(ridgeY(vx)) + 2; px(vx, vy, 3, 4, P.ink);
         for (let k = 0; k < 4; k++) { const p0 = (clock * 0.18 + k / 4) % 1; px(vx + Math.sin(p0 * 6 + k) * 3 + p0 * 10, vy - 2 - p0 * 22, 2 + p0 * 3, 2 + p0 * 3, `rgba(220,220,228,${0.5 * (1 - p0)})`); } }
       // the hold grows: windows, balconies, banners, road
       const g = growStage(), clanHood = (meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId) || meta.dwarves[0] || { hood: P.red }).hood || P.red;
-      x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, UP + TOP_RAW, () => paintFace(g, day, clanHood)), 0, -UP);
+      x.drawImage(cached(`face:${g}:${day}:${AW}:${clanHood}`, AW, UP + TOP_RAW, () => paintFace(g, day, clanHood)), 0, -UP); // windows are lit from dusk to dawn
       // a dwarf steps out on a balcony now and then
       if (g >= 3) winSpots(g).filter((_, k) => k % 3 === 0).slice(0, 4).forEach(([wx, wy], k) => {
         if (Math.sin(clock * 0.35 + k * 2.1) < 0.1) return;
@@ -800,6 +822,19 @@ export function mount(view, params, ui) {
       drawGate(meta.rooms.gatehouse);
       // guards at the gate
       if (g >= 1) { const gs = meta.dwarves.filter((d) => d.role === 'guard' && !d.away && !D.isHurt(d)); [GX + 12, GX - 22].slice(0, g >= 3 ? 2 : 1).forEach((gx, k) => { const gd = gs[k] || { ...anon(k + 7), hood: '#6b7380' }; dwarf(gx, GB - 14, gd, { flip: k === 0 }); px(k === 0 ? gx - 1 : gx + 10, GB - 18, 1, 18, P.wood2); px(k === 0 ? gx - 2 : gx + 9, GB - 20, 3, 2, P.steel0); }); }
+      // fireflies drift about the gate at dusk (a few linger into the night)
+      if (phase === 'dusk' || phase === 'night') {
+        const n = phase === 'dusk' ? 18 : 6;
+        for (let k = 0; k < n; k++) {
+          const bx = 4 + hash(k, 61) * (HX + 10), by = 138 + hash(61, k) * 34;
+          const fx = bx + Math.sin(clock * (0.4 + hash(k, 62) * 0.5) + k) * 7, fy = by + Math.sin(clock * (0.6 + hash(k, 63) * 0.6) + k * 2) * 4;
+          const lit = Math.sin(clock * (1.6 + hash(k, 64) * 1.4) + k * 1.7);
+          if (lit < -0.2) continue;
+          const a = Math.min(1, (lit + 0.2) * 1.2);
+          px(fx - 2, fy - 1, 5, 3, `rgba(210,255,110,${0.16 * a})`); px(fx - 1, fy - 2, 3, 5, `rgba(210,255,110,${0.16 * a})`);
+          px(fx - 1, fy - 1, 3, 3, `rgba(225,255,140,${0.35 * a})`); px(fx, fy, 1, 1, `rgba(250,255,190,${a})`);
+        }
+      }
       const gb = D.buildOf(meta, 'gatehouse'), gbp = gb && gb.start != null ? D.buildProgress(gb) : null;
       if (gbp) { const top = 86, bot = GB + 2, cut = Math.round((bot - top) * gbp.pct); x.save(); x.beginPath(); x.rect(0, top, HX - 3, cut); x.clip(); drawGate(meta.rooms.gatehouse + 1); x.restore(); scaffold(GX - 24, top + cut, 48, Math.max(6, bot - top - cut), 2); dustPuff(GX, top + cut + 2, 6, 5); }
       // hall life: braziers, chandeliers, dwarves
@@ -2407,9 +2442,9 @@ export function mount(view, params, ui) {
         x.drawImage(cached(`hall:${meta.rooms.greathall}:${AW}`, AW, TOP_RAW, () => paintHall(meta.rooms.greathall)), -(HX - 2), -(HY - 2));
       } else if (id === 'gatehouse') {
         c0 = document.createElement('canvas'); c0.width = HX + 4; c0.height = 96; x = c0.getContext('2d');
-        const hr = new Date().getHours(), day = hr >= 6 && hr < 19;
+        const ph = phaseNow();
         x.translate(0, -84);
-        x.drawImage(cached(`mtn:${day}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(day)), 0, -UP);
+        x.drawImage(cached(`mtn:${ph}:${AW}`, AW, UP + TOP_RAW, () => paintMountain(ph)), 0, -UP);
         drawGate(meta.rooms.gatehouse);
       } else {
         const k = ROOM_LIST.indexOf(id), rr = roomRect(Math.max(0, k));
