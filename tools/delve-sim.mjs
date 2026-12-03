@@ -1,6 +1,7 @@
 // Simulates Deepdelve pacing for a player who is active at first, then checks in once or twice a day.
 // Usage: node tools/delve-sim.mjs [days] [perDay]
 import * as D from '../js/delve-engine.js';
+if (process.env.ECON) Object.assign(D.ECON, JSON.parse(process.env.ECON));
 const DAYS = +(process.argv[2] || 60), PER_DAY = +(process.argv[3] || 2);
 let t = 8 * 3600 * 1000;
 D.setClock(() => t);
@@ -46,14 +47,18 @@ function buyLoop(horizonH) {
     const record = () => { spentBars += Math.max(0, barsBefore - meta.bars.reduce((a, b) => a + b, 0)); meta.stone.forEach((v, k) => { spentStone[k] += Math.max(0, stoneBefore[k] - v); }); };
     if (!meta.dig) { const cd = D.canDig(meta); if (cd.ok) { D.startDig(meta); record(); continue; } }
     const dc = !meta.dig ? D.digCost(meta.depth) : null;
-    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, meta.depth >= 5 ? 168 : 72) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
+    const saving = dc && dc.gold > meta.gold && dc.gold < meta.gold + r.gold * Math.max(horizonH * 2, meta.depth >= 8 ? 400 : meta.depth >= 5 ? 168 : 72) * 3600 && dc.need.every(([m, n]) => meta.bars[m] >= n * 0.6);
     const budget = saving ? Math.max(0, meta.gold - dc.gold) : meta.gold;
     const opts = [];
     const gph = r.gold * 3600;
+    // what the hold earns an hour from its mines and its benches; a purchase is judged by how much it adds
+    const worth = (rr = D.rates(meta)) => rr.gold * 3600 + D.craftGoldH(meta, rr);
+    const w0 = worth(r);
+    const gainOf = (mut, undo) => { mut(); const g = worth() - w0; undo(); return g; };
     for (let i = 0; i < meta.depth; i++) {
       const c = D.shaftCost(i, meta.shafts[i]);
-      const gain = r.goldOreH[i] * D.layerValue(i) * r.goldMult * (0.08 / D.shaftMult(meta.shafts[i])) + (r.idleMiners > 0 ? Math.min(3, r.idleMiners) * D.ORE_PER_MINER * D.layerValue(i) * r.goldMult : 0);
-      opts.push({ k: 'shaft', i, c, roi: gain / c });
+      const gain = gainOf(() => { meta.shafts[i]++; }, () => { meta.shafts[i]--; });
+      if (gain > 0) opts.push({ k: 'shaft', i, c, roi: gain / c });
     }
     for (const room of D.ROOMS) {
       const cu = D.canUpgradeRoom(meta, room.id);
@@ -72,14 +77,16 @@ function buyLoop(horizonH) {
         case 'guard': roi = D.raidOdds(r.defense, r.threat) < 0.88 ? 1e9 : 0; break;
         case 'infirmary': roi = process.env.NOBONUS ? 0 : L < Math.min(12, 1 + meta.depth * 1.5) ? gph * 0.02 / cu.gold + (L < 2 ? 1e9 : 0) : 0; break;
         case 'tomb': roi = D.unburied(meta) > 0 || L < 1 ? 1e9 : 0; break;
-        case 'forge': roi = gph * 0.05 / (1 + 0.05 * L) / cu.gold; break;
-        case 'tavern': roi = gph * 0.03 / cu.gold; break;
+        case 'forge': case 'tavern': case 'workshop': case 'depot': case 'gatehouse': case 'greathall': {
+          if (cu.secs && room.id !== 'greathall' && room.id !== 'gatehouse' && L === 0) { roi = 1e9; break; }
+          roi = Math.max(0, gainOf(() => { meta.rooms[room.id]++; }, () => { meta.rooms[room.id]--; })) / cu.gold;
+          if (room.id === 'gatehouse') roi += gph * 0.02 / cu.gold;
+          break;
+        }
         case 'guildhall': roi = L < 1 ? 1e9 : gph * 0.04 / cu.gold; break;
-        case 'workshop': case 'depot': roi = gph * 0.03 / cu.gold; break;
         case 'jail': roi = L < 3 ? gph * 0.02 / cu.gold : 0; break;
         case 'library': case 'runehall': roi = L < 1 ? 1e9 : gph * 0.01 / cu.gold; break;
         case 'museum': roi = L < 1 ? 1e9 : gph * 0.01 / cu.gold; break;
-        case 'gatehouse': case 'greathall': roi = gph * 0.06 / cu.gold; break;
       }
       if (roi > 0) opts.push({ k: 'room', id: room.id, c: cu.gold, roi });
     }
@@ -108,7 +115,12 @@ function buyLoop(horizonH) {
   let spent = 0;
   for (let k = 0; k < 200 && spent < spare; k++) {
     const r = D.rates(meta);
-    const role = r.foodFrac < 0.95 && meta.companies.farmer ? 'farmer' : r.aleFrac < 0.95 && meta.companies.brewer ? 'brewer' : Object.keys(meta.companies).sort((a, b) => meta.companies[a].workers - meta.companies[b].workers)[0];
+    let role = r.foodFrac < 0.97 && meta.companies.farmer ? 'farmer' : r.aleFrac < 0.97 && meta.companies.brewer ? 'brewer' : null;
+    if (!role) {
+      const base = D.rates(meta), w0 = base.gold * 3600 + D.craftGoldH(meta, base);
+      let best = 0;
+      for (const id of Object.keys(meta.companies)) { const c = meta.companies[id]; c.workers += 5; const rr = D.rates(meta); const g = rr.gold * 3600 + D.craftGoldH(meta, rr) - w0 + (id === 'guard' && D.raidOdds(rr.defense, rr.threat) < 0.9 ? 1e6 : 0) + (id === 'mason' ? 0.002 * w0 : 0); c.workers -= 5; if (g > best) { best = g; role = id; } }
+    }
     if (!role) break;
     const cost = D.workerCost(meta);
     if (spent + cost > spare) break;
@@ -156,6 +168,7 @@ const src = (k, f) => { const g0 = meta.stats.goldEarned; const v = f(); SRC[k] 
 function session(horizonH) {
   src('away', () => D.away(meta, (t - meta.lastSeen) / 1000, rand));
   src('collect', () => D.collect(meta));
+  src('finds', () => D.digFinds(meta, rand));
   for (;;) { const r = D.checkDig(meta, rand); if (!r) break; }
   D.checkRune(meta);
   const before = Object.values(meta.stock).reduce((a, s) => a + s.n, 0);
@@ -177,6 +190,7 @@ for (const hr of [13, 17, 21]) { t = start + (hr - 8) * 3600 * 1000; session(4);
 const hours = PER_DAY === 1 ? [20] : [8, 20];
 for (let day = 2; day <= DAYS; day++) {
   for (const hr of hours) { t = start + ((day - 1) * 24 + hr - 8) * 3600 * 1000; session(PER_DAY === 1 ? 24 : 12); }
+  if (process.env.DUMP && [14, 30, 60, 120, 200, 365].includes(day)) (await import('fs')).writeFileSync(`${process.env.DUMP}_d${day}.json`, JSON.stringify({ t, meta }));
   if ([2, 7, 14, 30, 60, 90, 120, 150, 180, 270, 365, 540, 730, 1095].includes(day) || day === DAYS) snapshot(`day ${day}`); if (process.env.H && day % 5 === 0) console.log(day, meta.dwarves.length, meta.stats.hired, meta.stats.kin, D.fmtShort(meta.stats.goldEarned), D.fmtShort(D.recruitCost(meta)));
 }
 console.log(Object.entries(firsts).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${fmt(v).padStart(10)}  ${k}`).join('\n'));

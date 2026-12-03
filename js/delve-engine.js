@@ -34,10 +34,10 @@ export const VALUE_GROWTH = 1.1;
 // gently richer for the first six layers, then much richer in the deep (year-scale goals)
 export const layerValue = (i) => Math.pow(VALUE_GROWTH, Math.min(i, 5)) * Math.pow(1.6, Math.max(0, i - 5));
 // time to dig open layer i (seconds)
-const DIG_TIMES = [0, 600, 1800, 86400, 5 * 86400, 14 * 86400, 30 * 86400, 60 * 86400, 120 * 86400];
+const DIG_TIMES = [0, 600, 1800, 86400, 5 * 86400, 12 * 86400, 21 * 86400, 40 * 86400, 70 * 86400];
 export function digTimeBase(i) {
   if (i < DIG_TIMES.length) return DIG_TIMES[i];
-  return 120 * 86400 * Math.pow(1.4, i - DIG_TIMES.length + 1);
+  return 90 * 86400 * Math.pow(1.3, i - DIG_TIMES.length);
 }
 const DIG_GOLD = [0, 10, 15, 400, 4000, 25000, 1.2e5, 3e5, 1.5e6];
 const DIG_BARS = [null, [[0, 25]], [[0, 10], [1, 2]], [[1, 100], [2, 150]], [[3, 600]], [[4, 1500]], [[5, 1500]], [[6, 3000]], [[7, 6000]]];
@@ -50,9 +50,37 @@ export function digCost(i) {
 
 // ---------- Shafts ----------
 export const ORE_PER_MINER = 5;   // ore per hour for one miner at a level-0 shaft
-export const shaftMult = (L) => 1 + 0.05 * Math.sqrt(L);
+// the economy's tuning knobs: every level of every upgrade should be worth buying
+export const ECON = {
+  cart: 0.5,        // each shaft level: carts and winches bring up this much ore an hour on their own…
+  cartDepth: 1.6,   // …more in each deeper shaft
+  gemLv: 0.5,       // each Gem Caverns level: +50% of its first level's gems
+  goldScale: 0.45,  // gold per ore, before layer value and bonuses…
+  goldEarly: 0.75,  // …but more in a young hold, easing down to goldScale between these depths
+  goldTaper: [3, 7],
+  shaftLv: 0.08,    // each shaft level: miners there dig +8% (better props, rails, winches)
+  shaftC0: 6, shaftGrow: 1.5, // shaft prices: base, and growth per level
+  // rooms whose every level is a real step: fewer levels, each worth having
+  grow: { forge: 2, tavern: 2, workshop: 2, depot: 2 },        // price growth per level (others 1.065)
+  c0: { forge: 30, tavern: 15, workshop: 250, depot: 300 },    // base prices
+  forge: 0.08,      // each Forge level: +8% gold
+  smith: 0.015, smithCap: 40, // each smith (hero or hands' worth): +1.5% gold, up to 40 smiths
+  bench: 20,        // bars an hour one crafting bench works at Craft Hall level 1
+  craft: 0.6,       // scale on what crafted goods fetch
+  benchLv: 0.3,     // each Craft Hall level: +30% of that, for every bench
+  benchEvery: 2,    // a new bench every this many Craft Hall levels (up to six)
+  depot: 0.1,       // each Trade Depot level: +10% on every caravan price
+  tavern: [0.3, 0.045], // the most spirits the tavern can give: base, and +4.5% more per level
+  hall: 0.05,       // each Great Hall stage: +5% spirits
+};
+export const goldScaleAt = (depth) => ECON.goldEarly + (ECON.goldScale - ECON.goldEarly) * Math.min(1, Math.max(0, (depth - ECON.goldTaper[0]) / (ECON.goldTaper[1] - ECON.goldTaper[0])));
+export const shaftMult = (L) => 1 + ECON.shaftLv * L; // each level: every miner in the shaft digs this much more
+// ore a shaft brings up an hour without any miners: its carts, winches and cut galleries, more with every level
+export const cartOre = (i, L) => ECON.cart * L * Math.pow(ECON.cartDepth, i);
+// the Gem Caverns' own yield: its keeper and carts turn up gems with every level, wherever the miners are
+export const gemShaftH = (meta) => { const L = meta.shafts[2] || 0; return L ? 0.05 * (1 + ECON.gemLv * (L - 1)) * shaftMult(L) : 0; };
 export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
-export const shaftCost = (i, L) => Math.ceil(2 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(1.07, L) * Math.pow(3, i));
+export const shaftCost = (i, L) => Math.ceil(ECON.shaftC0 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(ECON.shaftGrow, L) * Math.pow(3, i));
 export const milestone = () => 1;
 export const ORE_PER_BAR = 6;
 
@@ -110,7 +138,7 @@ const BAND_METAL = [0, 1, 3, 4, 5];
 export function roomCost(id, L) {
   const r = ROOM[id];
   if (r.grand) return GRAND_COST[id][Math.min(L, grandMax(id) - 1)][0];
-  return Math.ceil(r.c0 * Math.pow(1 + L, 1.8) * Math.pow(1.065, L));
+  return Math.ceil((ECON.c0[id] || r.c0) * Math.pow(1 + L, 1.8) * Math.pow(ECON.grow[id] || 1.065, L));
 }
 function grandBars(id, L) { const c = GRAND_COST[id][L]; return { metal: c[1][0], bars: c[1][1] }; }
 function grandStone(id, L) { const c = GRAND_COST[id][L]; return { type: c[2][0], n: c[2][1] }; }
@@ -409,6 +437,8 @@ export function migrate(m) {
 }
 
 // ---------- Rates ----------
+export const tavernCap = (meta) => ECON.tavern[0] + ECON.tavern[1] * meta.rooms.tavern;
+export const hallSpirits = (meta) => ECON.hall * meta.rooms.greathall;
 export function renownMult(meta) { return 1 + 0.1 * meta.renown; }
 // renown also speeds digging, with diminishing returns
 export const renownDig = (meta) => 1 + 0.12 * Math.sqrt(meta.renown);
@@ -438,10 +468,10 @@ export function rates(meta) {
   // the tavern: ale plus music and poetry
   const ent = rolePower(meta, 'musician', m0) + rolePower(meta, 'poet', m0);
   const cheer = (meta.rooms.tavern * 2 + 3 * ent + 5 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer') + perkSum(meta, 'cheer')) * (1 + 0.3 * farm.frac.honey) * (fsk(meta, 'brewer') ? 1.1 : 1);
-  const tavernBonus = meta.rooms.tavern ? 0.3 * (1 - Math.exp(-cheer / (10 + pop / 4))) : 0;
+  const tavernBonus = meta.rooms.tavern ? tavernCap(meta) * (1 - Math.exp(-cheer / (10 + pop / 4))) : 0;
   const herbs = Math.min(0.1, 0.02 * favorLevel(meta, 'elf'));
   const holdMarks = holdMarkEffects(meta);
-  const morale = Math.max(0.3, 0.55 + 0.3 * foodFrac + 0.3 * aleFrac + tavernBonus + herbs + Math.min(0.12, buffSum(meta, 'cheer')) + tombMorale(meta) + holdMarks.cheer);
+  const morale = Math.max(0.3, 0.55 + 0.3 * foodFrac + 0.3 * aleFrac + tavernBonus + hallSpirits(meta) + herbs + Math.min(0.12, buffSum(meta, 'cheer')) + tombMorale(meta) + holdMarks.cheer);
   const fed = 0.3 * foodFrac;
   const miners = rolePower(meta, 'miner', morale), smiths = rolePower(meta, 'smith', morale), guards = rolePower(meta, 'guard', morale);
   const prospectors = rolePower(meta, 'prospector', morale), masons = rolePower(meta, 'mason', morale);
@@ -453,10 +483,10 @@ export function rates(meta) {
   // gold: the clan always sells its richest ore, so gold counts the miners as if placed for the most of it
   const gCrew = base.slice();
   { let gl = miners; for (let i = meta.shafts.length - 1; i >= 0 && gl > 0; i--) { const room = Math.max(0, shaftSpots(meta.shafts[i]) - gCrew[i]); const n = Math.min(room, gl); gCrew[i] += n; gl -= n; } }
-  const goldOreH = meta.shafts.map((L, i) => gCrew[i] * ORE_PER_MINER * shaftMult(L) * mineMult * global);
+  const goldOreH = meta.shafts.map((L, i) => (gCrew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
   // the ore for the furnaces and the masons follows where the miners actually work
   const { crew, idle: idleMiners } = placeMiners(meta, miners, base);
-  const oreH = meta.shafts.map((L, i) => crew[i] * ORE_PER_MINER * shaftMult(L) * mineMult * global);
+  const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
   const ore = oreH.map((o) => o / 3600);
   const totalOreH = oreH.reduce((a, b) => a + b, 0);
   // the smelter: bars from ore (it uses slag and offcuts, so gold isn't reduced)
@@ -474,9 +504,9 @@ export function rates(meta) {
     if (fav && left > 0) { const n = Math.min(byM[fav], left); bars[fav] += n / 3600; } }
   const share = totalOreH ? barsH * ORE_PER_BAR / totalOreH : 0;
   const smeltCap = barsH * ORE_PER_BAR / 3600;
-  const forgeMult = 1 + 0.03 * Math.sqrt(meta.rooms.forge) + 0.002 * Math.min(smiths, 100);
+  const forgeMult = 1 + ECON.forge * meta.rooms.forge + ECON.smith * Math.min(smiths, ECON.smithCap);
   const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold') + buffSum(meta, 'sell')) * mod(meta, 'gold');
-  const gold = goldOreH.reduce((a, o, i) => a + (o / 3600) * layerValue(i), 0) * goldMult;
+  const gold = goldOreH.reduce((a, o, i) => a + (o / 3600) * layerValue(i), 0) * goldMult * goldScaleAt(meta.depth);
   // building stone comes up with the ore; masons cut more of it, and finer
   const stone = [0, 0, 0, 0, 0];
   const masonMult = (1 + 0.08 * masons) * (fsk(meta, 'mason') ? 1.3 : 1) * (1 + perkSum(meta, 'stone'));
@@ -484,7 +514,7 @@ export function rates(meta) {
   oreH.forEach((o, i) => { const y = stoneYield(i); for (let k = 0; k < 5; k++) stone[k] += (o * y[k] * masonMult * (k >= 2 ? fine : 1)) / 3600; });
   // gems from the Gem Caverns and prospectors
   const keen = ds.filter((d) => d.trait === 'keen' && d.role !== 'prospector').length * 0.5;
-  const gemsH = (meta.depth >= 3 ? 0.05 * crew[2] * shaftMult(meta.shafts[2] || 0) : 0) + 0.15 * Math.pow(prospectors + keen, 0.8);
+  const gemsH = (meta.depth >= 3 ? gemShaftH(meta) : 0) + 0.15 * Math.pow(prospectors + keen, 0.8);
   const gems = gemsH / 3600 * (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
   const G = meta.rooms.guard;
   const mercs = Math.min(1, 0.1 * favorLevel(meta, 'human'));
@@ -774,9 +804,52 @@ export function startDig(meta) {
   addLedger(meta, `The clan begins digging toward ${layer(d.i).name}.`);
   return true;
 }
-// returns { layer, relic } when a dig finishes
+// a long dig breaks into something worth having a quarter, a half and three quarters of the way down
+export const DIG_FINDS = [0.25, 0.5, 0.75];
+export const DIG_FIND_MIN = 4 * 86400; // only digs of four days or more
+const FINDS = [
+  { k: 'vault',  t: (g, x) => `The diggers broke into a forgotten vault of the old kings: ${fmtShort(g)} gold${x}.` },
+  { k: 'gems',   t: (g, x) => `The diggers cracked open a geode the size of a cart: ${fmtShort(g)} gold in crystal${x}.` },
+  { k: 'hall',   t: (g, x) => `The diggers found a buried dwarf-hall, its stone already dressed: ${fmtShort(g)} gold${x}.` },
+  { k: 'seam',   t: (g, x) => `The diggers struck a rich seam on the way down: ${fmtShort(g)} gold${x}, and the miners are fired up (+15% ore for a day).` },
+];
+export function digFindsDue(meta) {
+  const d = meta.dig;
+  if (!d || (d.endAt - d.startAt) / 1000 < DIG_FIND_MIN) return 0;
+  const prog = (now() - d.startAt) / (d.endAt - d.startAt);
+  return DIG_FINDS.filter((p) => prog >= p).length - (d.finds || 0);
+}
+export function nextDigFind(meta) {
+  const d = meta.dig;
+  if (!d || (d.endAt - d.startAt) / 1000 < DIG_FIND_MIN || (d.finds || 0) >= DIG_FINDS.length) return null;
+  return d.startAt + (d.endAt - d.startAt) * DIG_FINDS[d.finds || 0];
+}
+export function digFinds(meta, rand = Math.random) {
+  const out = [];
+  while (digFindsDue(meta) > 0) {
+    const d = meta.dig, k = d.finds || 0;
+    d.finds = k + 1;
+    const r = rates(meta);
+    // gold worth some hours of the hold's income (more the further down), gems, and stone of the deepest kind it cuts
+    const gold = Math.round(r.gold * 3600 * (6 + 3 * k));
+    const gems = 2 + meta.depth + k * 2;
+    const st = Math.max(0, ...[0, 1, 2, 3, 4].filter((t) => stoneSource(t) < meta.depth));
+    const stone = Math.round(r.stone[st] * 3600 * 12);
+    const F = FINDS[Math.floor(rand() * FINDS.length)];
+    meta.gold += gold; meta.gems += gems; meta.stone[st] += stone;
+    meta.stats.goldEarned += gold; meta.stats.goldHold = (meta.stats.goldHold || 0) + gold;
+    if (F.k === 'seam') addBuff(meta, 'ore', 0.15, 24, 'A rich seam');
+    const extra = `, ${gems} gems${stone ? ` and ${fmtShort(stone)} ${STONES[st].name.toLowerCase()}` : ''}`;
+    const text = F.t(gold, extra);
+    addLedger(meta, text); moment(meta, '💎', `On the way to ${layer(d.layer).name}: ${text.charAt(0).toLowerCase() + text.slice(1)}`);
+    out.push({ text, gold, gems, stone, st });
+  }
+  return out;
+}
+// returns { layer, relic, finds } when a dig finishes
 export function checkDig(meta, rand = Math.random) {
   if (!meta.dig || now() < meta.dig.endAt) return null;
+  const finds = digFinds(meta, rand);
   const i = meta.dig.layer;
   meta.dig = null;
   meta.depth = Math.max(meta.depth, i + 1);
@@ -788,7 +861,7 @@ export function checkDig(meta, rand = Math.random) {
   life(meta, 'layers'); moment(meta, '⛏', `Broke through into ${layer(i).name}.`);
   for (const d of meta.dwarves) if (d.role === 'miner' && !isHurt(d)) { deed(d, 'layers'); d.deeds.deepest = layer(i).name; }
   const relic = i < NAMED_LAYERS ? findRelic(meta, rand, i) : null;
-  return { layer: i, relic };
+  return { layer: i, relic, finds };
 }
 
 // ---------- Runes ----------
@@ -933,8 +1006,8 @@ export const GOODS = [
 export const GOOD = Object.fromEntries(GOODS.map((g) => [g.id, g]));
 // a crafted good is worth several times the ore that went into it, with all of the hold's gold bonuses
 export const CRAFT_MULT = 0.35; // gold per bar, per unit of layer value, before quality and prices
-export const goodValue = (g, goldMult = 1) => (g.bars * layerValue(g.metal) * CRAFT_MULT + (g.gems || 0) * 4) * goldMult;
-export const craftSlots = (meta) => (meta.rooms.workshop ? Math.min(6, 1 + Math.floor(meta.rooms.workshop / 5)) : 0);
+export const goodValue = (g, goldMult = 1) => (g.bars * layerValue(g.metal) * CRAFT_MULT * ECON.craft + (g.gems || 0) * 4) * goldMult;
+export const craftSlots = (meta) => (meta.rooms.workshop ? Math.min(6, 1 + Math.floor(meta.rooms.workshop / ECON.benchEvery)) : 0);
 export const goodUnlocked = (meta, g) => g.metal < meta.depth;
 function bestLevel(meta, role) { return meta.dwarves.filter((d) => d.role === role).reduce((a, d) => Math.max(a, dwarfLevel(d)), 0); }
 // chance of each quality for the clan's artisans
@@ -945,22 +1018,34 @@ export function qualityOdds(meta) {
 }
 const avgQ = (odds) => odds.reduce((a, p, k) => a + p * QMULT[k], 0);
 // goods per hour one bench turns out
+// bars an hour one bench works through
 export function craftSpeed(meta, r = rates(meta)) {
   const L = meta.rooms.workshop;
-  return L ? (0.1 + 0.02 * L) * (1 + 0.15 * Math.pow(r.artisans, 0.6)) * Math.min(1.3, r.morale) * (fsk(meta, 'artisan') ? 1.2 : 1) * (1 + perkSum(meta, 'craft')) : 0;
+  return L ? ECON.bench * (1 + ECON.benchLv * (L - 1)) * (1 + 0.15 * Math.pow(r.artisans, 0.6)) * Math.min(1.3, r.morale) * (fsk(meta, 'artisan') ? 1.2 : 1) * (1 + perkSum(meta, 'craft')) : 0;
 }
 export function benchRate(meta, r, g, speed = craftSpeed(meta, r), sharing = 1) {
-  return speed / 3600; // goods per second (bars permitting)
+  return speed / Math.max(1, g.bars) / 3600; // goods per second (bars permitting)
 }
-// what an "automatic" slot makes: the most valuable good the bars can keep up with
-export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avoid = []) {
+// goods an hour one bench can keep up, given the bars and gems coming in (or banked)
+export function benchOutput(meta, r, g, speed = craftSpeed(meta, r), sharing = 1, gemSharing = 1, keep = keepBars(meta)) {
+  let per = speed / Math.max(1, g.bars);
+  const spare = meta.bars[g.metal] - keep[g.metal];
+  if (spare < g.bars * per * 12) per = Math.min(per, Math.max((r.bars[g.metal] * 3600) / sharing, spare > g.bars * 3 ? per * 0.25 : 0) / g.bars);
+  if (g.gems) {
+    const free = meta.gems - gemReserve(meta);
+    if (free < g.gems * per * 24) per = Math.min(per, (r.gems * 3600) / gemSharing / g.gems);
+  }
+  return Math.max(0, per);
+}
+// what an "automatic" slot makes: the good worth the most gold an hour that the bars and gems can keep up with
+export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avoid = [], gemUsers = 0) {
   let best = null, bv = 0;
   const keep = keepBars(meta);
   for (const g of GOODS) {
     if (g.farm || !goodUnlocked(meta, g) || avoid.includes(g.metal)) continue;
-    const ok = meta.bars[g.metal] - keep[g.metal] >= g.bars || r.bars[g.metal] * 3600 >= g.bars;
-    if (!ok || (g.gems && meta.gems - gemReserve(meta) < g.gems * 3)) continue;
-    const v = goodValue(g, r.goldMult) * (meta.bars[g.metal] - keep[g.metal] >= g.bars * 3 ? 1 : 0.2);
+    if (meta.bars[g.metal] - keep[g.metal] < g.bars && r.bars[g.metal] * 3600 < g.bars) continue;
+    if (g.gems && meta.gems - gemReserve(meta) < g.gems && r.gems * 3600 < g.gems) continue;
+    const v = goodValue(g, r.goldMult) * benchOutput(meta, r, g, speed, 1, gemUsers + 1, keep);
     if (v > bv) { bv = v; best = g.id; }
   }
   return best;
@@ -969,11 +1054,30 @@ export function autoGood(meta, r = rates(meta), speed = craftSpeed(meta, r), avo
 export function slotGoods(meta, r = rates(meta)) {
   const n = craftSlots(meta), out = Array(n).fill(null);
   const used = [];
-  for (let k = 0; k < n; k++) if (meta.slots[k] && meta.slots[k] !== 'auto') { out[k] = meta.slots[k]; used.push(GOOD[out[k]].metal); }
-  for (let k = 0; k < n; k++) if (!out[k]) { out[k] = autoGood(meta, r, undefined, used) || autoGood(meta, r); if (out[k]) used.push(GOOD[out[k]].metal); }
+  let gemUsers = 0;
+  for (let k = 0; k < n; k++) if (meta.slots[k] && meta.slots[k] !== 'auto') { out[k] = meta.slots[k]; used.push(GOOD[out[k]].metal); if (GOOD[out[k]].gems) gemUsers++; }
+  for (let k = 0; k < n; k++) if (!out[k]) {
+    out[k] = autoGood(meta, r, undefined, used, gemUsers) || autoGood(meta, r, undefined, [], gemUsers);
+    if (out[k]) { used.push(GOOD[out[k]].metal); if (GOOD[out[k]].gems) gemUsers++; }
+  }
   return out;
 }
 export const slotGood = (meta, k, r) => slotGoods(meta, r)[k];
+// about how much gold the benches make an hour, at the hold's usual prices
+export function craftGoldH(meta, r = rates(meta)) {
+  const n = craftSlots(meta);
+  if (!n) return 0;
+  const speed = craftSpeed(meta, r), q = avgQ(qualityOdds(meta)), ids = slotGoods(meta, r), keep = keepBars(meta);
+  const gemUsers = ids.filter((x) => x && GOOD[x].gems).length;
+  let gold = 0;
+  for (let k = 0; k < n; k++) {
+    const g = ids[k] && GOOD[ids[k]];
+    if (!g) continue;
+    const sharing = ids.filter((x) => x && GOOD[x].metal === g.metal).length;
+    gold += benchOutput(meta, r, g, speed, sharing, gemUsers, keep) * goodValue(g, r.goldMult) * q * (1 + impression(meta)) * depotTerms(meta);
+  }
+  return gold;
+}
 // bars the crafters leave alone: enough for the next dig and the next level of every room
 export function keepBars(meta) {
   const keep = Array(NAMED_LAYERS).fill(0);
@@ -1083,12 +1187,13 @@ export function seasonWant(id, t = now()) {
 }
 export const impression = (meta) => 0.06 * meta.rooms.gatehouse + 0.04 * meta.rooms.greathall + 0.01 * displayed(meta).length + artSum(meta, 'favor');
 // each caravan buys up to this share of every good it wants
+export const depotTerms = (meta) => 1 + ECON.depot * (meta.rooms.depot || 0);
 export const depotCapacity = (meta) => Math.min(0.9, 0.3 + 0.04 * meta.rooms.depot);
 export function priceFor(meta, pid, g, t = now()) {
   const P = PEOPLE[pid];
   const like = P.likes[g.kind] || 0;
   const season = seasonWant(pid, t) === g.kind ? 1.5 : 1;
-  return like * season * (1 + 0.05 * favorLevel(meta, pid)) * (1 + impression(meta)) * (fsk(meta, 'merchant') ? 1.15 : 1);
+  return like * season * (1 + 0.05 * favorLevel(meta, pid)) * (1 + impression(meta)) * depotTerms(meta) * (fsk(meta, 'merchant') ? 1.15 : 1);
 }
 export function nextCaravan(meta, pid) {
   const c = meta.caravans[pid];
@@ -1343,7 +1448,8 @@ export function plotCrops(meta) {
     for (const c of CROPS) {
       // value of a crop: how much it fills what is still missing
       let sc = 0;
-      for (const [res, v] of Object.entries(c.makes)) { const miss = Math.max(0, need[res] - have[res]); sc += Math.min(miss, v * y) / Math.max(1, need[res]) * (CROP_PRIORITY[res] || 1); }
+      // what it fills, in the clan's own units, weighted by how much the hold depends on it (food and grain first)
+      for (const [res, v] of Object.entries(c.makes)) { const miss = Math.max(0, need[res] - have[res]); sc += Math.min(miss, v * y) * (CROP_PRIORITY[res] || 1); }
       if (c.id === 'flax' && need.flax) sc = Math.max(sc, 0.05);
       if (sc > bs) { bs = sc; best = c.id; }
     }
@@ -2240,6 +2346,15 @@ export function digWait(meta) {
   let h = 0;
   for (const [m, n] of c.need) { const sh = Math.max(0, n - meta.bars[m]); if (sh > 0) h = Math.max(h, r.bars[m] > 0 ? sh / (r.bars[m] * 3600) : Infinity); }
   return h;
+}
+// crews set by hand that hold back the next dig's bars, against leaving them all on Auto
+export function crewStarve(meta) {
+  if (meta.dig || meta.digFocus || !(meta.crewFix || []).some((v) => v != null)) return null;
+  const set = digWait(meta);
+  if (!(set > 0)) return null;
+  const copy = JSON.parse(JSON.stringify(meta)); copy.crewFix = [];
+  const auto = digWait(copy);
+  return set > auto * 1.3 + 0.5 ? { set, auto } : null;
 }
 export function focusPreview(meta) {
   const copy = JSON.parse(JSON.stringify(meta));

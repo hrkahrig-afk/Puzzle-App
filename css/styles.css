@@ -765,6 +765,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-perk .btn small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
 .dv-step { min-width: 40px; padding: 6px 0; }
 .dv-warn-txt { color: var(--warn, #c0392b); }
+.dv-warn { display: block; color: var(--warn, #c0392b); font-weight: 600; }
 .dv-note { margin: 0 0 14px; text-align: left; }
 .dv-note p { margin: 6px 0 0; font-size: 14px; }
 .dv-asks { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
@@ -806,6 +807,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-yard { border-left: 3px solid #e39a3b; display: flex; flex-direction: column; gap: 6px; }
 .dv-build small { display: block; margin-bottom: 3px; }
 .dv-timed { display: block; color: #c77a1f; font-weight: 600; }
+.dv-gain { display: block; color: #3f8f4f; font-weight: 600; }
 
 .dv-crew { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .dv-crew .chip { padding: 3px 10px; font-size: 12.5px; }

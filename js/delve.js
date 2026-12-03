@@ -134,6 +134,7 @@ export function mount(view, params, ui) {
     const secs = (D.now() - (meta.lastSeen || D.now())) / 1000;
     if (secs >= 60) { meta.lastAway = { secs, cap: D.capHours(meta) * 3600, at: D.now() }; D.away(meta, secs); }
     else if (secs > 0) D.tick(meta, secs);
+    { const fd = D.digFinds(meta); if (fd.length) digNews.push({ finds: fd }); }
     for (;;) { const r = D.checkDig(meta); if (!r) break; digNews.push(r); }
     const rune = D.checkRune(meta);
     if (rune) digNews.push({ rune });
@@ -1161,8 +1162,10 @@ export function mount(view, params, ui) {
       const cd = D.canDig(meta), L = D.layer(meta.depth);
       if (cd.ok) out.push({ key: `dig:${meta.depth}`, tab: 'mines', ic: '⛏', t: `Ready to dig to ${L.name}`, s: `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}.`, go: 'Dig', fn: () => openPage('mines', 'dig') });
       else if (!meta.digFocus && cd.c && cd.c.need.some(([m, n]) => meta.bars[m] < n)) {
-        const pv = D.focusPreview(meta);
-        if (pv && pv.after < pv.before - 0.05) out.push({ key: `focus:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
+        const cs = D.crewStarve(meta);
+        const pv = cs ? null : D.focusPreview(meta);
+        if (cs) out.push({ key: `crews:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Your set crews are slowing the dig', s: `The bars for ${L.name} are ${starveTxt(cs)}`, go: 'All to Auto', fn: allAuto });
+        else if (pv && pv.after < pv.before - 0.05) out.push({ key: `focus:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
       }
     }
     if (r.idleMiners >= 1) out.push({ key: 'idle', tab: 'mines', ic: '⛏', t: `${Math.floor(r.idleMiners)} miner${Math.floor(r.idleMiners) > 1 ? 's have' : ' has'} no place to dig`, s: 'Every shaft is full. Upgrade a shaft for more places.', go: 'Shafts', fn: () => openPage('mines', 'shafts') });
@@ -1351,7 +1354,8 @@ export function mount(view, params, ui) {
       const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
       out.push(h('div', { class: 'dv-card dig' }, h('b', {}, `Digging toward ${D.layer(meta.dig.layer).name}`),
         h('div', { class: 'dv-bar' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } })),
-        h('small', {}, `${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`)));
+        h('small', {}, `${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`),
+        (() => { const nf = D.nextDigFind(meta); return nf ? h('small', { class: 'dv-gain' }, `💎 The diggers may strike something worth having in about ${D.fmtDur(Math.max(0, (nf - D.now()) / 1000))}`) : null; })()));
     } else {
       const cd = D.canDig(meta), L = D.layer(meta.depth);
       out.push(h('div', { class: 'dv-card dig' },
@@ -1362,11 +1366,41 @@ export function mount(view, params, ui) {
     }
     return h('div', {}, ...out);
   }
+  // what one more level would add to the hold's gold an hour (ore sold plus crafted goods), worked out on the spot
+  let gainMemo = { key: '', v: {} };
+  const goldAll = (r) => r.gold * 3600 + D.craftGoldH(meta, r);
+  function nextGain(key, apply, undo) {
+    const sig = `${meta.shafts.join(',')}|${Object.values(meta.rooms).join(',')}|${meta.dwarves.length}|${Math.floor(D.now() / 20000)}`;
+    if (gainMemo.key !== sig) gainMemo = { key: sig, v: {} };
+    if (key in gainMemo.v) return gainMemo.v[key];
+    let g = null;
+    try {
+      const g0 = goldAll(D.rates(meta));
+      apply();
+      try { const g1 = goldAll(D.rates(meta)); g = { abs: g1 - g0, pct: (g1 - g0) / Math.max(1e-9, g0) }; } finally { undo(); }
+    } catch (e) { g = null; }
+    return (gainMemo.v[key] = g);
+  }
+  const gainTxt = (g) => (g && g.abs > 0.05 ? `+${g.abs >= 10 ? f(g.abs) : g.abs.toFixed(1)} gold/h (+${(g.pct * 100).toFixed(g.pct < 0.1 ? 1 : 0)}%)` : null);
+  function shaftGainLine(i, long) {
+    const g = nextGain('s' + i, () => { meta.shafts[i]++; }, () => { meta.shafts[i]--; });
+    const t = gainTxt(g);
+    if (long) return h('p', { class: 'hint', style: { textAlign: 'left' } }, t ? `Next level: ${t}, with the miners you have.` : 'Next level: no more gold yet. Put miners here first, or deepen a deeper shaft.');
+    return h('small', { class: 'dv-gain' }, `Next: miners +${Math.round(D.ECON.shaftLv * 100)}%${t ? ` · ${t}` : ''}`);
+  }
+  const GAIN_ROOMS = new Set(['forge', 'tavern', 'workshop', 'depot', 'greathall', 'gatehouse', 'farm', 'brewery']);
+  function roomGainLine(id) {
+    if (!GAIN_ROOMS.has(id) || !meta.rooms[id] && !D.roomUnlocked(meta, id)) return null;
+    if (D.ROOM[id].grand && meta.rooms[id] >= D.grandMax(id)) return null;
+    const t = gainTxt(nextGain('r' + id, () => { meta.rooms[id]++; }, () => { meta.rooms[id]--; }));
+    return t ? h('small', { class: 'dv-gain' }, `Next level: ${t}`) : null;
+  }
   function shaftsPart() {
     const r = D.rates(meta);
     const out = [];
     // shafts
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'), qtyPick()));
+    if (!meta.dig) { const sc = starveCard(); if (sc) out.push(sc); }
     if (meta.rooms.smelter && meta.depth > 1) {
       const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
       out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
@@ -1380,7 +1414,7 @@ export function mount(view, params, ui) {
       const cost = qty === 'max' && !b.n ? D.shaftCost(i, meta.shafts[i]) : b.cost;
       out.push(h('div', { class: 'dv-item', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled`), crewRow(i, r)),
+          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%`), shaftGainLine(i), crewRow(i, r)),
         btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
     }
     return h('div', {}, ...out);
@@ -1401,7 +1435,7 @@ export function mount(view, params, ui) {
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`),
+        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`), unlocked && !c.max ? roomGainLine(room.id) : null,
           (!unlocked || (c.why && !c.ok && !c.max && !c.building)) && c.gold != null ? h('small', { class: 'dv-dim' }, `${unlocked ? 'Next' : meta.rooms[room.id] ? 'Next level' : room.grand ? 'First stage' : 'To build'}: ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
           unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
           c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
@@ -1411,10 +1445,39 @@ export function mount(view, params, ui) {
     }
     return h('div', {}, ...out);
   }
+  const durH = (hh) => (Number.isFinite(hh) ? `about ${D.fmtDur(hh * 3600)}` : 'never');
+  const starveTxt = (cs) => `ready in ${durH(cs.set)} with the crews you set, ${durH(cs.auto)} with every shaft on Auto. Gold is counted the same either way.`;
+  function allAuto() { (meta.crewFix || []).forEach((v, i) => D.setCrew(meta, i, null)); haptic(10); save(); refresh(); toast('Every shaft is back on Auto.'); }
+  function starveCard() {
+    const cs = D.crewStarve(meta);
+    return cs ? h('div', { class: 'dv-card warn' }, h('b', {}, '⚠ Your set crews are slowing the dig'), h('small', {}, `The bars for ${D.layer(meta.depth).name} are ${starveTxt(cs)}`),
+      h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: allAuto }, 'All to Auto'))) : null;
+  }
+  // what ten more hands in a company would do to the hold's gold, and whether food and ale can stand them
+  function handsLine(rid) {
+    const c = meta.companies[rid];
+    const n = Math.min(10, D.handRoom(meta), D.companyCap(meta) - c.workers);
+    if (n <= 0) return null;
+    const r = D.rates(meta);
+    const room = Math.floor(Math.min(r.foodSupply - r.foodNeed, r.aleSupply - r.aleNeed));
+    const feeds = rid === 'farmer' || rid === 'brewer';
+    const g = nextGain(`h${rid}${n}:${c.workers}:${D.population(meta)}`, () => { c.workers += n; }, () => { c.workers -= n; });
+    const t = g && Math.abs(g.abs) > 0.05 ? `${g.abs > 0 ? '+' : '−'}${f(Math.abs(g.abs))} gold/h` : null;
+    if (feeds) {
+      c.workers += n; let r2; try { r2 = D.rates(meta); } finally { c.workers -= n; }
+      const what = rid === 'farmer' ? 'food' : 'ale', m0 = Math.floor(rid === 'farmer' ? r.foodSupply - r.foodNeed : r.aleSupply - r.aleNeed), m1 = Math.floor(rid === 'farmer' ? r2.foodSupply - r2.foodNeed : r2.aleSupply - r2.aleNeed);
+      return h('small', { class: m1 > m0 ? 'dv-gain' : '' }, `${n} more hands: ${what} to spare ${String(m0).replace("-", "−")} → ${String(m1).replace("-", "−")}${t ? ` · ${t}` : ''}`);
+    }
+    if (room < n) return h('small', { class: 'dv-warn' }, `⚠ Food and ale for ${room > 0 ? `only ${room} more` : 'no more'} mouth${room === 1 ? '' : 's'}. ${n} more hands here${t ? `: ${t}` : ''}, and spirits fall as they go short. Add farmers and brewers first.`);
+    if (g && g.abs < -0.05) return h('small', { class: 'dv-warn' }, `⚠ ${n} more hands here: ${t}. This trade earns no gold, and every new mouth spreads the tavern’s cheer thinner. Worth it only if you need more ${D.ROLES.find((x) => x.id === rid).name.toLowerCase()}s.`);
+    return t ? h('small', { class: 'dv-gain' }, `${n} more hands: ${t}`) : null;
+  }
   // point the miners and the smelter at what the next dig needs
   function digFocusRow(cd) {
     if (meta.digFocus) return h('div', { class: 'dv-row' }, h('small', { class: 'dv-timed' }, `⛏ Miners focused on this dig · bars ready in about ${D.fmtDur(D.digWait(meta) * 3600)}`), h('button', { class: 'btn btn-soft', onclick: () => { D.clearFocus(meta); save(); refresh(); toast('The miners return to their usual places.'); } }, 'Stop'));
     if (cd.ok || !cd.c.need.some(([m, n]) => meta.bars[m] < n)) return null;
+    const sc = starveCard();
+    if (sc) return sc;
     const pv = D.focusPreview(meta);
     if (!pv || !(pv.after < pv.before - 0.05)) return h('small', { class: 'dv-dim' }, `Bars ready in about ${D.fmtDur(D.digWait(meta) * 3600)}.`);
     return h('div', { class: 'dv-row' }, h('small', {}, `Bars ready in about ${D.fmtDur(pv.before * 3600)}; focusing the miners: about ${D.fmtDur(pv.after * 3600)} (gold unchanged).`),
@@ -1457,21 +1520,21 @@ export function mount(view, params, ui) {
       case 'brewery': return `Ale ${f(r.aleSupply)} for ${r.aleNeed} dwarves · spirits ${Math.round(r.morale * 100)}%`;
       case 'storeroom': return `The hold keeps working ${+D.capHours(meta).toFixed(1)} h while you’re away`;
       case 'halls': return `Heroes ${meta.dwarves.length} of ${r.heroBeds} chambers · company hands ${f(r.hands)} of ${f(r.bunks)} bunks`;
-      case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore`;
+      case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore · each level +${Math.round(D.ECON.forge * 100)}%`;
       case 'guildhall': return L ? `${Object.keys(meta.companies).length} of ${D.maxCompanies(meta)} companies · up to ${D.companyCap(meta)} hands each` : 'Build it to charter companies of workers, each led by a hero';
       case 'guard': return `Drives off ${Math.round(D.raidOdds(r.defense, r.threat) * 100)}% of ordinary raids, ${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones`;
       case 'infirmary': return L ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days (grave ones ${+D.healDays(meta, true).toFixed(1)}) · ${meta.dwarves.filter(D.isHurt).length} resting` : 'Build it so wounded heroes heal faster and die less often';
       case 'tomb': return L ? `${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts filled${D.unburied(meta) ? ` · ${D.unburied(meta)} unburied!` : ''}` : (D.unburied(meta) ? `${D.unburied(meta)} fallen lie unburied: spirits suffer` : 'Build it to lay the fallen to rest');
       case 'runehall': return L ? `Rune carving ${10 * L}% faster` : 'Build it to carve runes';
       case 'farm': return L ? `${D.farmPlots(meta)} plots · food ${Math.round(r.farm.frac.food * 100)}% · grain ${Math.round(r.farm.frac.grain * 100)}%` : 'Build it to grow food, grain, paper, honey and flax';
-      case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% (more with ale, musicians and poets)` : 'Build it for music, poetry and higher spirits';
-      case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works ${Math.round(D.craftSpeed(meta, r) * 100)}% of its metal’s bars` : 'Build it to craft goods for caravans';
-      case 'depot': return L ? `Each caravan buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
+      case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% of up to +${Math.round(D.tavernCap(meta) * 100)}% (more with ale, musicians and poets)` : 'Build it for music, poetry and higher spirits';
+      case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works up to ${f(D.craftSpeed(meta, r))} bars/h · goods worth ~${f(D.craftGoldH(meta, r))} gold/h` : 'Build it to craft goods for caravans';
+      case 'depot': return L ? `Caravans pay +${Math.round((D.depotTerms(meta) - 1) * 100)}% · each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
       case 'jail': return L ? `${D.prisonerCount(meta)} of ${D.jailCapacity(meta)} cells full · ${Math.round(D.captureChance(meta, D.raidOdds(r.defense, r.threat)) * 100)}% chance to take a captive` : 'Build it to keep captured raiders';
       case 'library': return L ? `${D.shelves(meta)} shelves · knowledge ${D.knowledge(meta)}` : 'Build it to keep the scribes’ books';
       case 'museum': return L ? `${D.displayed(meta).length} of ${D.museumSlots(meta)} plinths filled` : 'Build it to display legendary artifacts';
       case 'gatehouse': return `${L ? D.GRAND_STAGES.gatehouse[L - 1] : 'A rough-cut tunnel'} · defense +${30 * L}%, caravans pay +${6 * L}%${L < D.grandMax('gatehouse') ? ` · next: ${D.GRAND_STAGES.gatehouse[L]}` : ''}`;
-      case 'greathall': return `${L ? D.GRAND_STAGES.greathall[L - 1] : 'A plain hall'} · spirits and caravan prices rise${L < D.grandMax('greathall') ? ` · next: ${D.GRAND_STAGES.greathall[L]}` : ''}`;
+      case 'greathall': return `${L ? D.GRAND_STAGES.greathall[L - 1] : 'A plain hall'} · spirits +${Math.round(D.hallSpirits(meta) * 100)}%, caravans pay +${4 * L}%${L < D.grandMax('greathall') ? ` · next: ${D.GRAND_STAGES.greathall[L]}` : ''}`;
     }
     return '';
   }
@@ -1541,7 +1604,7 @@ export function mount(view, params, ui) {
           h('div', { class: 'dv-row' }, h('b', {}, `${roleName(rid)}s’ ${R.name}`), h('span', { class: 'dv-lv' }, `${f(c.workers)}/${f(cap)} hands`)),
           h('small', {}, `${D.ROLES.find((x) => x.id === rid).desc} · each hand works at ${Math.round(D.WORKER_POWER * D.companyMult(meta, rid) * 100)}% of a fresh hero${master ? '' : ' (a master would lift that)'}${nextR ? ` · becomes a ${nextR.name} at ${nextR.min} hands${meta.rooms.guildhall < nextR.hall ? ` (needs Guild Hall ${nextR.hall})` : ''}` : ''}`),
           h('div', { class: 'dv-row' }, h('small', {}, 'Master'), mSel),
-          h('div', { class: 'row dv-recruit' }, ...buys),
+          h('div', { class: 'row dv-recruit' }, ...buys), handsLine(rid),
           ...perkRows));
       }
       const free = D.ROLES.filter((x) => !meta.companies[x.id]);
@@ -2013,7 +2076,7 @@ export function mount(view, params, ui) {
     const keep = D.keepBars(meta);
     const out = [h('div', { class: 'dv-card' },
       h('b', {}, `Craft Hall · ${D.craftSlots(meta)} bench${D.craftSlots(meta) > 1 ? 'es' : ''}`),
-      h('small', {}, `Each bench works through ${Math.round(D.craftSpeed(meta, r) * 100)}% of the bars smelted from its metal (more with hall levels, artisans and high spirits). Quality: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}`),
+      h('small', {}, `Each bench works up to ${f(D.craftSpeed(meta, r))} bars an hour: every Craft Hall level adds +${Math.round(D.ECON.benchLv * 100)}% of its first level's pace, and a new bench every ${D.ECON.benchEvery} levels. Artisans and high spirits add more. Goods worth about ${f(D.craftGoldH(meta, r))} gold an hour. Quality: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}`),
       h('small', {}, 'Benches on Auto craft the most valuable goods your bars can keep up with. The crafters never touch bars set aside for your next dig and room upgrades.'))];
     const goods = D.slotGoods(meta, r);
     for (let k = 0; k < D.craftSlots(meta); k++) {
@@ -2139,7 +2202,8 @@ export function mount(view, params, ui) {
     const close = sheet(L.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
       h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Miners'), h('b', {}, `${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])}`))),
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, 'Every level adds room for 3 more miners and digs a little faster. Gold always counts your miners at their best, wherever they dig.'),
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners.${i === 2 ? ' In the Gem Caverns each level also turns up more gems.' : ''}`),
+      shaftGainLine(i, true),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
   }
@@ -2298,8 +2362,8 @@ export function mount(view, params, ui) {
     switch (id) {
       case 'tavern':
         I.lead = 'Ale, songs and company. The tavern’s cheer lifts the whole hold’s spirits, and high spirits speed up every kind of work. A merry tavern draws migrants too.';
-        I.tiles = [['Cheer', r.cheer], ['Spirits from the tavern', r.tavernBonus, '%'], ['Spirits overall', r.morale, '%']];
-        I.helps = [['🎻', 'Musicians and poets', '+3 cheer each, before bonuses', has(r.entertainers, `${f(r.entertainers)} playing`)], ['🍺', 'Enough ale', 'cheer falls with the ale supply', pctS(Math.min(1, r.aleFrac))], ['🏛', 'The Great Hall', '+5 cheer per stage', `stage ${meta.rooms.greathall}`], ['🍯', 'Honey from the farms', 'up to +30% cheer', pctS(r.farm.frac.honey)]];
+        I.tiles = [['Cheer', r.cheer], ['Spirits from the tavern', r.tavernBonus, '%'], ['Most it can give', D.tavernCap(meta), '%']];
+        I.helps = [['🏗', 'Each level', `the tavern can lift spirits +${(D.ECON.tavern[1] * 100).toFixed(1)}% higher`, `up to +${pctS(D.tavernCap(meta))}`], ['🎻', 'Musicians and poets', '+3 cheer each, before bonuses', has(r.entertainers, `${f(r.entertainers)} playing`)], ['🍺', 'Enough ale', 'cheer falls with the ale supply', pctS(Math.min(1, r.aleFrac))], ['🏛', 'The Great Hall', '+5 cheer per stage', `stage ${meta.rooms.greathall}`], ['🍯', 'Honey from the farms', 'up to +30% cheer', pctS(r.farm.frac.honey)]];
         if (r.aleFrac < 1) I.warn = `Ale is short (${pctS(r.aleFrac)} of what the clan drinks), and the tavern’s cheer is cut by as much. Build up the Brewery first.`;
         I.opens = ['Spirits for the whole hold', 'Migrants who hear of a merry hold'];
         break;
@@ -2314,30 +2378,33 @@ export function mount(view, params, ui) {
         I.lead = 'Turns ore into metal bars. Bars pay for digs, room upgrades, armor and the Craft Hall’s goods. Smelting costs nothing: the ore is still sold for gold as it comes up.';
         I.tiles = [['Bars an hour', r.barsH], ['Ore coming in', sumOre, '/h'], ['Most it can use', lim, '/h']];
         I.helps = [['🔨', 'Smiths', '6 bars an hour each, before bonuses', has(r.smiths, `${f(r.smiths)} at work`)], ['ᚱ', 'Rune of the Furnace', '+10% per level', `level ${lvOf('smelt')}`], ['✦', 'Relics', 'the Anvil Fragment and others', relic('smelt') ? `+${pctS(relic('smelt'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Hot Furnaces, Bellows Masters…', perk('smelt') ? `+${pctS(perk('smelt'))}` : 'none yet']];
-        if (L && r.barsH >= lim * 0.92) I.warn = 'At or near its limit. A smelter can only use half the ore the miners bring, so a bigger one will mostly sit idle. Deepen your shafts or add miners first.';
+        if (L && r.barsH >= lim * 0.92) I.warn = 'At or near its limit: a smelter can only use half the ore the miners bring, so more levels will mostly sit idle. More miners and deeper shafts raise that limit. For gold, the Forge, Craft Hall and Trade Depot pay better now.';
         I.note = 'Bars are shared between the metals you mine, the scarcest first. The Mines tab can point the smelter at what the next dig needs.';
         break;
       }
       case 'forge':
         I.lead = 'Smiths work part of the ore into fine goods before it is sold, so every piece fetches more gold.';
-        I.tiles = [['Forge bonus', 0.03 * Math.sqrt(L) + 0.002 * Math.min(r.smiths, 100), '%'], ['Gold from ore, all bonuses', r.goldMult, '×'], ['Gold an hour', r.gold * 3600]];
-        I.helps = [['🔨', 'Smiths', '+0.2% each (up to 100)', has(r.smiths, `${f(r.smiths)}`)], ['ᚱ', 'Rune of Commerce', '+8% gold per level', `level ${lvOf('trade')}`], ['✦', 'Relics', 'the Rusted Lantern, Prism Lens…', relic('gold') ? `+${pctS(relic('gold'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Fine Work, Goldsmiths…', perk('gold') ? `+${pctS(perk('gold'))}` : 'none yet']];
-        I.note = 'Each level adds a little less than the last: the bonus grows with the square root of the level.';
+        I.tiles = [['Forge bonus', D.ECON.forge * L + D.ECON.smith * Math.min(r.smiths, D.ECON.smithCap), '%'], ['Gold from ore, all bonuses', r.goldMult, '×'], ['Gold an hour', r.gold * 3600]];
+        I.helps = [['🏗', 'Each level', `+${Math.round(D.ECON.forge * 100)}% gold from all ore`, `level ${L}`], ['🔨', 'Smiths', `+${(D.ECON.smith * 100).toFixed(1)}% each (up to ${D.ECON.smithCap})`, has(r.smiths, `${f(Math.min(r.smiths, D.ECON.smithCap))}`)], ['ᚱ', 'Rune of Commerce', '+8% gold per level', `level ${lvOf('trade')}`], ['✦', 'Relics', 'the Rusted Lantern, Prism Lens…', relic('gold') ? `+${pctS(relic('gold'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Fine Work, Goldsmiths…', perk('gold') ? `+${pctS(perk('gold'))}` : 'none yet']];
+        I.note = 'Every level adds the same: the Forge never tapers off.';
+        if (r.smiths > D.ECON.smithCap) I.warn = `${f(r.smiths)} smiths at work, but the Forge only has room for ${D.ECON.smithCap}. The rest only smelt.`;
         break;
       case 'workshop': {
         const odds = D.qualityOdds(meta);
         I.lead = 'Artisans turn bars and gems into goods that caravans buy. Skilled artisans make masterworks, and now and then a legendary artifact. It also makes trinkets for heroes.';
-        I.tiles = [['Benches', D.craftSlots(meta)], ['Each bench works', L ? D.craftSpeed(meta, r) : 0, '%'], ['Trinkets at once', D.commissionSlots(meta)]];
-        I.helps = [['🎨', 'Artisans', 'faster benches; the best set the odds of a masterwork', has(r.artisans, `${f(r.artisans)}`)], ['🍺', 'High spirits', 'up to +30% speed', pctS(r.morale)], ['⚒', 'Artisans’ company perks', 'Steady Hands, Workshops…', perk('craft') ? `+${pctS(perk('craft'))}` : 'none yet']];
-        I.grows = [[5, 'A second bench'], [10, 'A third bench, and a second trinket at a time'], [15, 'A fourth bench'], [25, 'Six benches, the most it holds']];
-        I.note = `Quality now: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}.`;
+        I.tiles = [['Benches', D.craftSlots(meta)], ['Bars an hour, each bench', L ? D.craftSpeed(meta, r) : 0], ['Goods worth, gold/h', L ? D.craftGoldH(meta, r) : 0]];
+        I.helps = [['🏗', 'Each level', `+${Math.round(D.ECON.benchLv * 100)}% pace for every bench, and a new bench every ${D.ECON.benchEvery} levels`, `level ${L}`]];
+        I.helps.push(['🎨', 'Artisans', 'faster benches; the best set the odds of a masterwork', has(r.artisans, `${f(r.artisans)}`)], ['🍺', 'High spirits', 'up to +30% speed', pctS(r.morale)], ['⚒', 'Artisans’ company perks', 'Steady Hands, Workshops…', perk('craft') ? `+${pctS(perk('craft'))}` : 'none yet']);
+        I.grows = [2, 3, 4, 5].map((k) => [(k - 1) * D.ECON.benchEvery, `Bench ${k}`]).concat([[5 * D.ECON.benchEvery, 'Six benches, the most it holds']]);
+        I.note = `Trinkets for heroes: ${D.commissionSlots(meta)} at a time. `;
+        I.note += `Quality now: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}.`;
         break;
       }
       case 'depot': {
         const open = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).length;
         I.lead = 'Caravans of other peoples come here to buy your goods, paying in gold and sometimes gems or bars. The more room the depot has, the more each caravan takes.';
-        I.tiles = [['Each caravan buys up to', D.depotCapacity(meta), '%'], ['Peoples trading', open], ['Caravans pay extra', D.impression(meta), '%']];
-        I.helps = [['🏰', 'The Gatehouse and Great Hall', 'impressed visitors pay more', `+${pctS(D.impression(meta))}`], ['📜', 'Poets', 'their songs win favor with traders', has(roleN('poet'), `${f(roleN('poet'))}`)], ['🎨', 'The Craft Hall', 'goods to sell', meta.rooms.workshop ? `level ${meta.rooms.workshop}` : 'not built']];
+        I.tiles = [['Better terms', D.depotTerms(meta) - 1, '%'], ['Each caravan buys up to', D.depotCapacity(meta), '%'], ['Peoples trading', open]];
+        I.helps = [['🏗', 'Each level', `caravans pay +${Math.round(D.ECON.depot * 100)}% for everything, and take a little more`, `+${pctS(D.depotTerms(meta) - 1)}`], ['💬', 'Impressed visitors', 'pay extra on top', `+${pctS(D.impression(meta))}`], ['🏰', 'The Gatehouse and Great Hall', 'impressed visitors pay more', `+${pctS(D.impression(meta))}`], ['📜', 'Poets', 'their songs win favor with traders', has(roleN('poet'), `${f(roleN('poet'))}`)], ['🎨', 'The Craft Hall', 'goods to sell', meta.rooms.workshop ? `level ${meta.rooms.workshop}` : 'not built']];
         I.grows = [[15, 'Caravans buy up to 90% of what they want, the most they will']];
         break;
       }
@@ -2415,7 +2482,7 @@ export function mount(view, params, ui) {
       case 'greathall': {
         const S0 = D.GRAND_STAGES.greathall;
         I.lead = 'The heart of the hold: a vast pillared hall where the clan gathers. Each stage takes real time to build, lifts spirits and awes visitors and migrants.';
-        I.tiles = [['Stage', L ? S0[L - 1] : 'A plain hall'], ['Cheer', 5 * L], ['Caravans pay extra', 0.04 * L, '%']];
+        I.tiles = [['Stage', L ? S0[L - 1] : 'A plain hall'], ['Spirits', D.hallSpirits(meta), '%'], ['Cheer', 5 * L], ['Caravans pay extra', 0.04 * L, '%']];
         I.grows = S0.map((n0, k) => [k + 1, n0]);
         break;
       }
@@ -2594,12 +2661,14 @@ export function mount(view, params, ui) {
     if (!digNews.length) return;
     const n = digNews.shift();
     if (n.rune) toast(`${D.RUNE[n.rune].name} is finished!`, 2600);
+    else if (!n.layer && n.layer !== 0) n.finds.forEach((x, k) => setTimeout(() => toast(`💎 ${x.text}`, 3600), k * 3800));
     else sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${D.layer(n.layer).metal} veins glitter in the dark. A new shaft is open.`),
       n.layer >= D.DEEP_FOES ? h('p', { class: 'dv-motto dark' }, D.SAYING_STIR) : null,
       n.layer >= D.DEEP_FOES ? h('p', { class: 'hint' }, `${D.layer(n.layer).foes.join(', ')} prowl these depths. Look to your Guardhouse.`) : null,
-      n.relic ? h('div', { class: 'big-result' }, 'Relic found', h('b', {}, n.relic.name), D.RELIC_TEXT[n.relic.stat](n.relic.v)) : null));
+      n.relic ? h('div', { class: 'big-result' }, 'Relic found', h('b', {}, n.relic.name), D.RELIC_TEXT[n.relic.stat](n.relic.v)) : null,
+      ...(n.finds || []).map((x) => h('p', { class: 'hint' }, `💎 ${x.text}`))));
     refresh();
   }
   function showPrestige() {
@@ -2675,6 +2744,7 @@ export function mount(view, params, ui) {
       for (const rv of tr.tales.ravens || []) toast(rv.ok ? `🐦 Your raven found ${rv.name.charAt(0).toLowerCase() + rv.name.slice(1)}. They are coming home.` : '🐦 Your raven did not come back.', 3600);
     }
     meta.lastSeen = D.now();
+    for (const x of D.digFinds(meta)) { toast(`💎 ${x.text}`, 4200); haptic(20); refresh(); }
     const dug = D.checkDig(meta);
     if (dug) { digNews.push(dug); fit(); showNews(); }
     const rune = D.checkRune(meta);
