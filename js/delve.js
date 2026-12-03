@@ -2404,7 +2404,7 @@ export function mount(view, params, ui) {
         I.lead = 'Tends the wounded. Wounds heal sooner here, and fewer grave wounds end in death.';
         I.tiles = [['A wound heals in', D.healDays(meta, false), ' days'], ['A grave wound in', D.healDays(meta, true), ' days'], ['Grave wounds survived', D.infirmaryCare(meta), '% more']];
         I.helps = [['🛡', 'Armor', 'fewer wounds, and fewer of them fatal', 'on each hero'], ['📿', 'Trinkets', 'the Mending Amulet and the Oath Torc', 'in the Craft Hall'], ['⚒', 'Company perks', 'some ranks speed healing', 'see Companies']];
-        I.note = 'The protection tapers off: no infirmary can save more than 80% of the gravely wounded.';
+        I.note = 'Each upgrade also shortens the healing of heroes already resting here. The protection against death tapers off: no infirmary can save more than 80% of the gravely wounded.';
         break;
       case 'tomb':
         I.lead = 'Crypts for the fallen. Honored ancestors lift the clan’s spirits, the more so for great deeds; the unburied dead weigh on them.';

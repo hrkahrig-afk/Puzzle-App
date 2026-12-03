@@ -699,7 +699,16 @@ export function upgradeRoom(meta, id) {
   if (c.sc) meta.stone[c.sc.type] -= c.sc.n;
   if (c.secs) { orderBuild(meta, id, c.secs); return 'building'; }
   meta.rooms[id]++;
+  if (id === 'infirmary') infirmaryUpgraded(meta, meta.rooms[id] - 1, meta.rooms[id]);
   return true;
+}
+// a better infirmary speeds the healing of those already resting, not only of wounds to come
+function infirmaryUpgraded(meta, from, to) {
+  const f = (1 + 0.35 * from) / (1 + 0.35 * to), t = now();
+  let n = 0;
+  for (const d of meta.dwarves) if (d.hurt && d.hurt.until > t) { d.hurt.until = t + (d.hurt.until - t) * f; n++; }
+  if (n) addLedger(meta, `The bigger infirmary eases ${n} wounded hero${n > 1 ? 'es' : ''}: they will be back on their feet sooner.`);
+  return n;
 }
 // cost of buying up to n levels of a room at once (n = 'max': as many as you can afford)
 // grand rooms (Gatehouse, Great Hall) are built one stage at a time
@@ -2120,6 +2129,7 @@ export function tickBuilds(meta) {
     if (!fin) break;
     meta.builds = meta.builds.filter((b) => b !== fin);
     meta.rooms[fin.room] = fin.from + 1;
+    if (fin.room === 'infirmary') infirmaryUpgraded(meta, fin.from, fin.from + 1);
     done.push({ room: fin.room, kind: fin.kind, level: fin.from + 1 });
     addLedger(meta, fin.kind === 'new' ? `The ${ROOM[fin.room].name} is raised! By pick and hammer!` : fin.kind === 'reface' ? `The ${ROOM[fin.room].name} gleams in ${REFACE[fin.from].stone}.` : `The ${ROOM[fin.room].name} is raised to its next stage: ${GRAND_STAGES[fin.room][fin.from]}!`);
     // the next job starts when this one ended, not later
