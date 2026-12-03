@@ -55,21 +55,24 @@ export const ECON = {
   cart: 0.5,        // each shaft level: carts and winches bring up this much ore an hour on their own…
   cartDepth: 1.6,   // …more in each deeper shaft
   gemLv: 0.5,       // each Gem Caverns level: +50% of its first level's gems
-  goldScale: 0.45,  // gold per ore, before layer value and bonuses…
+  goldScale: 0.42,  // gold per ore, before layer value and bonuses…
   goldEarly: 0.75,  // …but more in a young hold, easing down to goldScale between these depths
   goldTaper: [3, 7],
   shaftLv: 0.08,    // each shaft level: miners there dig +8% (better props, rails, winches)
-  shaftC0: 6, shaftGrow: 1.5, // shaft prices: base, and growth per level
-  // rooms whose every level is a real step: fewer levels, each worth having
-  grow: { forge: 2, tavern: 2, workshop: 2, depot: 2 },        // price growth per level (others 1.065)
-  c0: { forge: 30, tavern: 15, workshop: 250, depot: 300 },    // base prices
+  shaftC0: 2, shaftGrow: 1.36, // shaft prices in gold: base, and growth per level…
+  shaftBar: 5, shaftBarGrow: 1.7, // …plus bars of the shaft's own metal for its props, rails and winches
+  // rooms whose every level is a real step: fewer levels, each worth having, paid largely in bars and stone
+  grow: { forge: 1.5, tavern: 1.5, workshop: 1.5, depot: 1.5 }, // gold price growth per level (others 1.065)
+  c0: { forge: 20, tavern: 12, workshop: 100, depot: 40 },     // gold base prices
+  matBars: 30, matStone: 250, matGrow: 1.75, // their bars and stone: base, and growth per level
+  matMetal: 2,      // a deeper metal every this many levels (the finest rooms want your newest bars)
   forge: 0.08,      // each Forge level: +8% gold
   smith: 0.015, smithCap: 40, // each smith (hero or hands' worth): +1.5% gold, up to 40 smiths
   bench: 20,        // bars an hour one crafting bench works at Craft Hall level 1
   craft: 0.6,       // scale on what crafted goods fetch
   benchLv: 0.3,     // each Craft Hall level: +30% of that, for every bench
   benchEvery: 2,    // a new bench every this many Craft Hall levels (up to six)
-  depot: 0.1,       // each Trade Depot level: +10% on every caravan price
+  depot: 0.15,      // each Trade Depot level: +15% on every caravan price
   tavern: [0.3, 0.045], // the most spirits the tavern can give: base, and +4.5% more per level
   hall: 0.05,       // each Great Hall stage: +5% spirits
 };
@@ -80,6 +83,7 @@ export const cartOre = (i, L) => ECON.cart * L * Math.pow(ECON.cartDepth, i);
 // the Gem Caverns' own yield: its keeper and carts turn up gems with every level, wherever the miners are
 export const gemShaftH = (meta) => { const L = meta.shafts[2] || 0; return L ? 0.05 * (1 + ECON.gemLv * (L - 1)) * shaftMult(L) : 0; };
 export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
+export const shaftBars = (i, L) => ({ metal: metalOf(i), bars: L < 4 ? 0 : Math.ceil(ECON.shaftBar * Math.pow(L - 2, 1.2) * Math.pow(ECON.shaftBarGrow, L - 2)) }); // none for the first four levels
 export const shaftCost = (i, L) => Math.ceil(ECON.shaftC0 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(ECON.shaftGrow, L) * Math.pow(3, i));
 export const milestone = () => 1;
 export const ORE_PER_BAR = 6;
@@ -143,14 +147,26 @@ export function roomCost(id, L) {
 function grandBars(id, L) { const c = GRAND_COST[id][L]; return { metal: c[1][0], bars: c[1][1] }; }
 function grandStone(id, L) { const c = GRAND_COST[id][L]; return { type: c[2][0], n: c[2][1] }; }
 // bars for buying level L+1 (none for a room's first level)
-export function roomBarCost(L) {
+export const CHUNKY = new Set(['forge', 'tavern', 'workshop', 'depot']);
+function chunkyBars(L) {
+  const lvl = L + 1;
+  if (lvl <= 1) return null;
+  return { metal: Math.min(NAMED_LAYERS - 1, Math.floor((lvl - 2) / ECON.matMetal)), bars: Math.round(ECON.matBars * Math.pow(lvl, 1.5) * Math.pow(ECON.matGrow, lvl)) };
+}
+function chunkyStone(L) {
+  const lvl = L + 1;
+  return { type: Math.min(4, Math.floor((lvl - 1) / (2 * ECON.matMetal))), n: Math.round(ECON.matStone * Math.pow(lvl, 1.5) * Math.pow(ECON.matGrow, lvl) * (1 - Math.min(0.3, perkSum(curMeta, 'stoneCheap')))) };
+}
+export function roomBarCost(L, id) {
+  if (CHUNKY.has(id)) return chunkyBars(L);
   const lvl = L + 1;
   if (lvl <= 1) return null;
   const b = bandOf(lvl);
   const n = [3 * lvl, 10 * (lvl - 8), 30 * (lvl - 23), 80 * (lvl - 48), 200 * (lvl - 98)][b];
   return { metal: BAND_METAL[b], bars: Math.round(n) };
 }
-export function roomStoneCost(L) {
+export function roomStoneCost(L, id) {
+  if (CHUNKY.has(id)) return chunkyStone(L);
   const lvl = L + 1, b = bandOf(lvl);
   const n = [15 * lvl, 200 + 55 * (lvl - 10), 1000 + 165 * (lvl - 25), 5000 + 300 * (lvl - 50), 20000 + 1000 * (lvl - 100)][b];
   return { type: b, n: Math.round(n * (1 - Math.min(0.3, perkSum(curMeta, 'stoneCheap')))) };
@@ -690,30 +706,30 @@ export function findRelic(meta, rand = Math.random, layerIdx = null) {
 export function upgradeShaft(meta, i, n = 1) {
   let bought = 0;
   while (bought < n) {
-    const c = shaftCost(i, meta.shafts[i]);
-    if (meta.gold < c) break;
-    meta.gold -= c; meta.shafts[i]++; bought++;
+    const c = shaftCost(i, meta.shafts[i]), b = shaftBars(i, meta.shafts[i]);
+    if (meta.gold < c || meta.bars[b.metal] < b.bars) break;
+    meta.gold -= c; meta.bars[b.metal] -= b.bars; meta.shafts[i]++; bought++;
   }
   return bought;
 }
 export function shaftBulk(meta, i, n) {
   // cost of n levels (or as many as affordable when n = 'max')
-  let L = meta.shafts[i], cost = 0, k = 0;
-  const lim = n === 'max' ? 1000 : n;
-  while (k < lim) { const c = shaftCost(i, L + k); if (n === 'max' && cost + c > meta.gold) break; cost += c; k++; }
-  return { n: k, cost };
+  let L = meta.shafts[i], cost = 0, bars = 0, k = 0;
+  const lim = n === 'max' ? 1000 : n, m = metalOf(i);
+  while (k < lim) { const c = shaftCost(i, L + k), b = shaftBars(i, L + k).bars; if (n === 'max' && (cost + c > meta.gold || bars + b > meta.bars[m])) break; cost += c; bars += b; k++; }
+  return { n: k, cost, bars, metal: m, ok: k > 0 && cost <= meta.gold && bars <= meta.bars[m] };
 }
 export function roomUnlocked(meta, id) { return meta.depth > ROOM[id].unlock; }
 export function canUpgradeRoom(meta, id) {
   curMeta = meta;
   const L = meta.rooms[id];
   // locked rooms still say what they will cost, so the player can plan for them
-  if (!roomUnlocked(meta, id)) return { ok: false, locked: true, gold: roomCost(id, L), bc: ROOM[id].grand ? grandBars(id, L) : roomBarCost(L), sc: ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L), secs: buildTime(meta, id, L), why: `Reach ${layer(ROOM[id].unlock).name}` };
+  if (!roomUnlocked(meta, id)) return { ok: false, locked: true, gold: roomCost(id, L), bc: ROOM[id].grand ? grandBars(id, L) : roomBarCost(L, id), sc: ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L, id), secs: buildTime(meta, id, L), why: `Reach ${layer(ROOM[id].unlock).name}` };
   if (ROOM[id].grand && L >= grandMax(id)) return { ok: false, max: true, why: 'Complete' };
   if (buildOf(meta, id)) return { ok: false, building: true, why: 'Under construction' };
   const gold = roomCost(id, L);
-  const bc = ROOM[id].grand ? grandBars(id, L) : roomBarCost(L);
-  const sc = ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L);
+  const bc = ROOM[id].grand ? grandBars(id, L) : roomBarCost(L, id);
+  const sc = ROOM[id].grand ? grandStone(id, L) : roomStoneCost(L, id);
   if (bc && bc.metal >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${layer(bc.metal).metal} bars: dig deeper` };
   if (sc && stoneSource(sc.type) >= meta.depth) return { ok: false, gold, bc, sc, why: `Needs ${STONES[sc.type].name}: dig deeper` };
   const secs = buildTime(meta, id, L);
@@ -755,8 +771,8 @@ export function roomBulk(meta, id, n) {
     if (k > 0 && buildTime(meta, id, L)) break; // a timed level is bought on its own
     if (buildOf(meta, id)) break;
     const g = roomCost(id, L);
-    const bc = room.grand ? grandBars(id, L) : roomBarCost(L);
-    const sc = room.grand ? grandStone(id, L) : roomStoneCost(L);
+    const bc = room.grand ? grandBars(id, L) : roomBarCost(L, id);
+    const sc = room.grand ? grandStone(id, L) : roomStoneCost(L, id);
     if (bc && bc.metal >= meta.depth) break;
     if (sc && stoneSource(sc.type) >= meta.depth) break;
     if (n === 'max' && (gold + g > meta.gold || (bc && bars[bc.metal] + bc.bars > meta.bars[bc.metal]) || (sc && stone[sc.type] + sc.n > meta.stone[sc.type]))) break;
@@ -1064,10 +1080,16 @@ export function slotGoods(meta, r = rates(meta)) {
 }
 export const slotGood = (meta, k, r) => slotGoods(meta, r)[k];
 // about how much gold the benches make an hour, at the hold's usual prices
-export function craftGoldH(meta, r = rates(meta)) {
+// (keep: the bars set aside, passed in to judge an upgrade without counting the bars its next level would hold back)
+export function craftGoldH(meta, r = rates(meta), keep = keepBars(meta)) {
   const n = craftSlots(meta);
   if (!n) return 0;
-  const speed = craftSpeed(meta, r), q = avgQ(qualityOdds(meta)), ids = slotGoods(meta, r), keep = keepBars(meta);
+  keepFix = keep;
+  try { return craftGold(meta, r, keep, n); } finally { keepFix = null; }
+}
+let keepFix = null;
+function craftGold(meta, r, keep, n) {
+  const speed = craftSpeed(meta, r), q = avgQ(qualityOdds(meta)), ids = slotGoods(meta, r);
   const gemUsers = ids.filter((x) => x && GOOD[x].gems).length;
   let gold = 0;
   for (let k = 0; k < n; k++) {
@@ -1080,13 +1102,14 @@ export function craftGoldH(meta, r = rates(meta)) {
 }
 // bars the crafters leave alone: enough for the next dig and the next level of every room
 export function keepBars(meta) {
+  if (keepFix) return keepFix;
   const keep = Array(NAMED_LAYERS).fill(0);
   if (!meta.dig) { const c = digCost(meta.depth); keep[c.metal] += c.bars; }
   for (const room of ROOMS) {
     if (!roomUnlocked(meta, room.id)) continue;
     const L = meta.rooms[room.id];
     if (room.grand && L >= grandMax(room.id)) continue;
-    const bc = room.grand ? grandBars(room.id, L) : roomBarCost(L);
+    const bc = room.grand ? grandBars(room.id, L) : roomBarCost(L, room.id);
     if (bc && bc.metal < meta.depth) keep[bc.metal] += bc.bars;
   }
   return keep;

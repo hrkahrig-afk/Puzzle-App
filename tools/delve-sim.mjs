@@ -52,11 +52,13 @@ function buyLoop(horizonH) {
     const opts = [];
     const gph = r.gold * 3600;
     // what the hold earns an hour from its mines and its benches; a purchase is judged by how much it adds
-    const worth = (rr = D.rates(meta)) => rr.gold * 3600 + D.craftGoldH(meta, rr);
+    const keep0 = D.keepBars(meta);
+    const worth = (rr = D.rates(meta)) => rr.gold * 3600 + D.craftGoldH(meta, rr, keep0);
     const w0 = worth(r);
     const gainOf = (mut, undo) => { mut(); const g = worth() - w0; undo(); return g; };
     for (let i = 0; i < meta.depth; i++) {
-      const c = D.shaftCost(i, meta.shafts[i]);
+      const c = D.shaftCost(i, meta.shafts[i]), sb = D.shaftBars(i, meta.shafts[i]);
+      if (meta.bars[sb.metal] < sb.bars || (dc && dc.need.some(([m, n]) => m === sb.metal && meta.bars[m] - sb.bars < n))) continue;
       const gain = gainOf(() => { meta.shafts[i]++; }, () => { meta.shafts[i]--; });
       if (gain > 0) opts.push({ k: 'shaft', i, c, roi: gain / c });
     }

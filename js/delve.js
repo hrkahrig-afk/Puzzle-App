@@ -1368,16 +1368,16 @@ export function mount(view, params, ui) {
   }
   // what one more level would add to the hold's gold an hour (ore sold plus crafted goods), worked out on the spot
   let gainMemo = { key: '', v: {} };
-  const goldAll = (r) => r.gold * 3600 + D.craftGoldH(meta, r);
+  const goldAll = (r, keep) => r.gold * 3600 + D.craftGoldH(meta, r, keep);
   function nextGain(key, apply, undo) {
     const sig = `${meta.shafts.join(',')}|${Object.values(meta.rooms).join(',')}|${meta.dwarves.length}|${Math.floor(D.now() / 20000)}`;
     if (gainMemo.key !== sig) gainMemo = { key: sig, v: {} };
     if (key in gainMemo.v) return gainMemo.v[key];
     let g = null;
     try {
-      const g0 = goldAll(D.rates(meta));
+      const keep = D.keepBars(meta), g0 = goldAll(D.rates(meta), keep);
       apply();
-      try { const g1 = goldAll(D.rates(meta)); g = { abs: g1 - g0, pct: (g1 - g0) / Math.max(1e-9, g0) }; } finally { undo(); }
+      try { const g1 = goldAll(D.rates(meta), keep); g = { abs: g1 - g0, pct: (g1 - g0) / Math.max(1e-9, g0) }; } finally { undo(); }
     } catch (e) { g = null; }
     return (gainMemo.v[key] = g);
   }
@@ -1411,11 +1411,14 @@ export function mount(view, params, ui) {
       const L = D.layer(i);
       const b = D.shaftBulk(meta, i, qty);
       const n = qty === 'max' ? Math.max(1, b.n) : b.n;
+      const one = D.shaftBars(i, meta.shafts[i]);
       const cost = qty === 'max' && !b.n ? D.shaftCost(i, meta.shafts[i]) : b.cost;
+      const bars = qty === 'max' && !b.n ? one.bars : b.bars;
+      const can = qty === 'max' && !b.n ? false : b.ok;
       out.push(h('div', { class: 'dv-item', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
           h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%`), shaftGainLine(i), crewRow(i, r)),
-        btnBuy(`${f(cost)}`, meta.gold >= cost && n > 0, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, n > 1 ? `×${n}` : null, 'shaft' + i)));
+        btnBuy(`${f(cost)}`, can, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i)));
     }
     return h('div', {}, ...out);
   }
@@ -2198,13 +2201,13 @@ export function mount(view, params, ui) {
   // ----- sheets -----
   function showShaft(i) {
     const L = D.layer(i), r = D.rates(meta);
-    const cost = D.shaftCost(i, meta.shafts[i]);
+    const cost = D.shaftCost(i, meta.shafts[i]), sb = D.shaftBars(i, meta.shafts[i]);
     const close = sheet(L.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
       h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Miners'), h('b', {}, `${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])}`))),
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners.${i === 2 ? ' In the Gem Caverns each level also turns up more gems.' : ''}`),
       shaftGainLine(i, true),
-      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold`),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
   }
   // ----- events -----
@@ -2495,7 +2498,8 @@ export function mount(view, params, ui) {
       }
     }
     // every ordinary room: its walls and what its upgrades need, band by band
-    if (!R0.grand) {
+    if (D.CHUNKY.has(id)) I.walls = [2, 4, 6, 8, 10, 12, 14, 16].filter((lv) => lv <= Math.max(L + 5, 6)).map((lv) => { const b = D.roomBarCost(lv - 1, id), st = D.roomStoneCost(lv - 1, id); return [lv, `${D.layer(b.metal).metal.toLowerCase()} bars and ${D.STONES[st.type].name.toLowerCase()}: little gold, mostly bars and stone`]; });
+    else if (!R0.grand) {
       const BANDS = [[1, 'Grey stone walls'], [10, 'Sandstone walls'], [25, 'White marble walls'], [50, 'Green marble with gold trim'], [100, 'Gold-veined marble']];
       const MET = [0, 1, 3, 4, 5];
       I.walls = BANDS.map(([lv, n0], b) => [lv, `${n0} · upgrades take ${D.layer(MET[b]).metal.toLowerCase()} bars and ${D.STONES[b].name.toLowerCase()}`]);
