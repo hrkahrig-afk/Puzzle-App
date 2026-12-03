@@ -1335,7 +1335,7 @@ export function libraryTick(meta, r, dt, rand = Math.random) {
 // Jail
 // =====================================================================
 export const jailCapacity = (meta) => Math.floor(2 * meta.rooms.jail * (1 + perkSum(meta, 'cells')));
-export const PRISON_DAYS = 5; // prisoners are ransomed off after this long
+export const PRISON_DAYS = 5; // prisoners are let go after this long, unless ransomed sooner
 // the chance of taking a prisoner after a won fight: better odds, a bigger jail and more guards help
 export function captureChance(meta, odds = 0.8) {
   if (!meta.rooms.jail) return 0;
@@ -1405,6 +1405,23 @@ export function execute(meta, pid) {
   meta.stats.executions = (meta.stats.executions || 0) + 1;
   addLedger(meta, `The captive ${p.foe.toLowerCase().replace(/s$/, '')} was put to death before the clan. Justice is done.`);
   return true;
+}
+// ransom: the captive's kin pay to have them back, in gold (and gems from the deep tribes); roughed-up captives fetch less
+export function ransomValue(meta, p) {
+  const r = rates(meta);
+  const k = p.asked ? 0.6 : 1;
+  return { gold: Math.round(r.gold * 3600 * (3 + 0.5 * p.layer) * k), gems: p.layer >= 3 ? Math.round((1 + Math.floor(p.layer / 2)) * k) : 0 };
+}
+export function ransom(meta, pid) {
+  const p = prisoners(meta).find((x) => x.id === pid);
+  if (!p) return null;
+  const v = ransomValue(meta, p);
+  meta.prisoners = meta.prisoners.filter((x) => x !== p);
+  meta.gold += v.gold; meta.gems += v.gems;
+  meta.stats.goldEarned += v.gold; meta.stats.goldHold = (meta.stats.goldHold || 0) + v.gold;
+  meta.stats.ransoms = (meta.stats.ransoms || 0) + 1;
+  addLedger(meta, `The captive ${p.foe.toLowerCase().replace(/s$/, '')} was ransomed back to their kin for ${fmtShort(v.gold)} gold${v.gems ? ` and ${v.gems} gems` : ''}.`);
+  return v;
 }
 // prisoners plot their escape; jailers keep them in
 export function breakoutChance(meta) {

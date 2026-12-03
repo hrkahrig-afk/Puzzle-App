@@ -1665,10 +1665,10 @@ export function mount(view, params, ui) {
     out.push(h('div', { class: 'dv-head' }, h('span', {}, `Jail${meta.rooms.jail ? ` · ${D.prisonerCount(meta)}/${D.jailCapacity(meta)}` : ''}`)));
     const ps = D.prisoners(meta);
     if (!meta.rooms.jail) out.push(h('p', { class: 'hint' }, 'No jail yet.'));
-    else if (!ps.length) out.push(h('p', { class: 'hint' }, 'The cells are empty. Captives make every raid a little weaker while they are held, can be questioned for secrets, or put to death to lift the clan’s spirits.'));
+    else if (!ps.length) out.push(h('p', { class: 'hint' }, 'The cells are empty. Captives make every raid a little weaker while they are held, can be questioned for secrets, ransomed back to their kin for gold, or put to death to lift the clan’s spirits.'));
     else {
       const br = D.breakoutChance(meta);
-      out.push(h('p', { class: 'hint' }, `Each captive makes raids 4% weaker while held; they are ransomed off after ${D.PRISON_DAYS} days. Chance of a prison break: ${pct(br)} a day${D.rates(meta) && !meta.dwarves.some((d) => d.role === 'jailer') && !meta.companies.jailer ? ' (jailers would keep them in, and get more out of them)' : ''}.`));
+      out.push(h('p', { class: 'hint' }, `Each captive makes raids 4% weaker while held; they are let go after ${D.PRISON_DAYS} days, so ransom them first if you’d rather have the gold. Captives who were questioned fetch less. Chance of a prison break: ${pct(br)} a day${D.rates(meta) && !meta.dwarves.some((d) => d.role === 'jailer') && !meta.companies.jailer ? ' (jailers would keep them in, and get more out of them)' : ''}.`));
       for (const p0 of ps) {
         const rows = p0.asked ? [h('small', {}, 'Already questioned.')] : D.INTERRO_TIER.map((T, k) => {
           const kind = D.INTERRO_K[p0.offers[k]];
@@ -1678,7 +1678,9 @@ export function mount(view, params, ui) {
           h('div', { class: 'dv-row' }, h('b', {}, `A captive ${p0.foe.toLowerCase().replace(/s$/, '')}`), h('small', {}, `from ${D.layer(p0.layer).name} · ${D.fmtDur((p0.until - D.now()) / 1000)} left`)),
           h('small', {}, p0.asked ? '' : 'Question them: the more you press for, the less likely they talk, the likelier they die trying, and the more the cells stir.'),
           h('div', { class: 'dv-asks' }, ...rows),
-          h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pct(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute'))));
+          (() => { const rv = D.ransomValue(meta, p0); return h('div', { class: 'dv-row' },
+            h('button', { class: 'btn btn-soft', onclick: () => { const v = D.ransom(meta, p0.id); if (v) { haptic(20); save(); refresh(); toast(`Their kin pay up: +${f(v.gold)} gold${v.gems ? ` and ${v.gems} gems` : ''}.`, 2600); } } }, `Ransom · +${f(rv.gold)} gold${rv.gems ? ` + ${rv.gems} gems` : ''}`),
+            h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pct(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute')); })()));
       }
     }
     // the wounded
@@ -2450,7 +2452,7 @@ export function mount(view, params, ui) {
         break;
       }
       case 'jail':
-        I.lead = 'Holds raiders taken in battle. Captives weaken the raids of their kin, can be questioned for secrets, or executed to lift spirits. Too many, poorly kept, and they may break out.';
+        I.lead = 'Holds raiders taken in battle. Captives weaken the raids of their kin, can be questioned for secrets, ransomed for gold, or executed to lift spirits. Too many, poorly kept, and they may break out.';
         I.tiles = [['Cells', D.jailCapacity(meta)], ['Captives', D.prisonerCount(meta)], ['Chance to take one', D.captureChance(meta, D.raidOdds(r.defense, r.threat)), '%']];
         I.helps = [['🔑', 'Jailers', 'better questioning, fewer breaks', has(roleN('jailer'), `${f(roleN('jailer'))}`)], ['🛡', 'Guards', 'a better chance to take captives', has(r.guards, `${f(r.guards)}`)], ['⚒', 'Jailers’ company perks', 'Iron Keys, Deep Cells…', perk('cells') || perk('interro') ? 'some' : 'none yet']];
         break;
