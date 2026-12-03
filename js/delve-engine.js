@@ -229,6 +229,7 @@ export const RUNES = [
   { id: 'ward',    name: 'Rune of Warding',   desc: '+15% defense',               c0: 24,  g: 1.6, t0: 2400,  tg: 1.6 },
   { id: 'kin',     name: 'Rune of Kinship',   desc: '+8% dwarf experience',      c0: 48, g: 1.6, t0: 7200,  tg: 1.6 },
   { id: 'haste',   name: 'Rune of Tunneling', desc: '−4% dig time',               c0: 60, g: 1.6,  t0: 7200,  tg: 1.6, max: 15 },
+  { id: 'hearth',  name: 'Rune of the Hearth', desc: '+8% food and ale',          c0: 30, g: 1.6, t0: 3600,  tg: 1.6, max: 15 },
   { id: 'horn',    name: 'Rune of the Horn',  desc: '−20 min horn recharge, +10% horn haul', c0: 40, g: 1.6, t0: 4800, tg: 1.6, max: 12 },
 ];
 export const RUNE = Object.fromEntries(RUNES.map((r) => [r.id, r]));
@@ -429,8 +430,9 @@ export function rates(meta) {
   const foodSupply = 4 + farm.made.food;
   const foodFrac = Math.min(1, foodSupply / Math.max(1, foodNeed));
   const brewP = rolePower(meta, 'brewer', m0);
-  const aleBase = 3 + meta.rooms.brewery * 3 + brewP * 6 * (1 + 0.05 * meta.rooms.brewery);
-  const aleSupply = aleBase * (0.7 + 0.3 * farm.frac.grain) * (1 + relicSum(meta, 'ale') + perkSum(meta, 'ale')) * mod(meta, 'ale') * (fsk(meta, 'brewer') ? 1.3 : 1);
+  const brewHands = handPower(meta, 'brewer'), brewHeroes = Math.max(0, brewP - brewHands * WORKER_POWER), Lb = meta.rooms.brewery;
+  const aleBase = 3 + Lb * 3 + brewHeroes * 6 * (1 + 0.05 * Lb) + BREW.hand * brewHands * (1 + BREW.perLevel * Lb);
+  const aleSupply = aleBase * (0.7 + 0.3 * farm.frac.grain) * (1 + relicSum(meta, 'ale') + perkSum(meta, 'ale')) * mod(meta, 'ale') * (fsk(meta, 'brewer') ? 1.3 : 1) * hearth(meta);
   const aleNeed = pop + ds.filter((d) => d.trait === 'thirsty').length;
   const aleFrac = Math.min(1, aleSupply / Math.max(1, aleNeed));
   // the tavern: ale plus music and poetry
@@ -1312,9 +1314,21 @@ export function farmNeeds(meta) {
   };
 }
 let farmersNow = 0;
+// food and ale: tunable so a hold of any size can feed itself with a fair share of farmers and brewers
+export const FARM = { plot: 1, perLevel: 0.2, hand: 1.0 };
+export const BREW = { hand: 1.2, perLevel: 0.03 };
+// a company's hands, weighted by its rank and master
+const handPower = (meta, role) => { const c = meta.companies && meta.companies[role]; return c && c.workers ? c.workers * companyMult(meta, role) : 0; };
+// the Rune of the Hearth: more food and ale
+const hearth = (meta) => 1 + 0.08 * runeLv(meta, 'hearth');
 function plotYield(meta) {
   const L = meta.rooms.farm;
-  return L ? (2 + 0.5 * L + 6 * farmersNow) / Math.max(1, farmPlots(meta)) * (fsk(meta, 'farmer') ? 1.3 : 1) * (1 + perkSum(meta, 'harvest')) : 0;
+  if (!L) return 0;
+  // every Farms level makes every plot richer (and every third adds a plot); company farmers each tend a share,
+  // and the clan's own farming heroes count for more
+  const plots = Math.max(1, farmPlots(meta)), hands = handPower(meta, 'farmer'), heroes = Math.max(0, farmersNow - hands * WORKER_POWER);
+  const total = plots * (FARM.plot + FARM.perLevel * L) + 6 * heroes + FARM.hand * hands;
+  return total / plots * (fsk(meta, 'farmer') ? 1.3 : 1) * (1 + perkSum(meta, 'harvest')) * hearth(meta);
 }
 // what each plot grows; Auto plots grow whatever the hold is shortest of
 // what Auto plots look after first: the clan's food and ale before luxuries and trade goods
@@ -1490,7 +1504,7 @@ export function recruitQuote(meta, role, n) {
 export function migrantRate(meta, foodFrac = 1, aleFrac = 1, tavernBonus = 0) {
   if (!meta.companies || !Object.keys(meta.companies).length) return 0;
   const fame = 2 + 1.5 * meta.rooms.greathall + 1 * meta.rooms.gatehouse + 20 * tavernBonus + 0.5 * meta.renown + perkSum(meta, 'migrants') + displayed(meta).length * 0.5;
-  return 0.25 * fame * Math.min(foodFrac, aleFrac);
+  return 0.06 * fame * Math.min(foodFrac, aleFrac);
 }
 export function migrantTick(meta, r, dt, rand = Math.random) {
   if (!r.migrantsPerDay) return 0;

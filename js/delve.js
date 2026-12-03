@@ -2294,6 +2294,7 @@ export function mount(view, params, ui) {
     const has = (n, what) => (n ? what : 'none yet');
     const roleN = (role) => meta.dwarves.filter((d) => d.role === role).length + ((meta.companies[role] && meta.companies[role].workers) || 0);
     const I = { lead: R0.desc + '.', tiles: [], helps: [], grows: [], warn: null, opens: [] };
+    const hearthRow = () => { const lv = D.runeLv(meta, 'hearth'); return ['ᚱ', 'Rune of the Hearth', '+8% food and ale per level (Rune Hall)', lv ? `+${lv * 8}%` : 'not carved']; };
     switch (id) {
       case 'tavern':
         I.lead = 'Ale, songs and company. The tavern’s cheer lifts the whole hold’s spirits, and high spirits speed up every kind of work. A merry tavern draws migrants too.';
@@ -2305,7 +2306,7 @@ export function mount(view, params, ui) {
       case 'brewery':
         I.lead = 'Brews the ale every dwarf drinks. When the ale runs short, spirits sink and the tavern’s cheer with them.';
         I.tiles = [['Ale brewed', r.aleSupply], ['Ale the clan needs', r.aleNeed], ['Spirits', r.morale, '%']];
-        I.helps = [['🍺', 'Brewers', '+6 ale each, before bonuses', has(roleN('brewer'), `${f(roleN('brewer'))}`)], ['🌾', 'Barley from the farms', 'more grain, more ale', pctS(r.farm.frac.grain)], ['✦', 'Relics', 'the Chipped Tankard, +15% ale', relic('ale') ? 'found' : 'not found'], ['⚒', 'Brewers’ company perks', 'Strong Ale, Deep Casks, Mead Halls', perk('ale') ? `+${pctS(perk('ale'))}` : 'none yet']];
+        I.helps = [['🏗', 'Each level', `+3 ale, and +5% from each brewing hero and +${Math.round(D.BREW.perLevel * 100)}% from each company hand`, `level ${L}`], ['🍺', 'Brewers', `+6 ale per hero, +${D.BREW.hand} per company hand (more with rank and master)`, has(roleN('brewer'), `${f(roleN('brewer'))}`)], ['🌾', 'Barley from the farms', 'more grain, more ale', pctS(r.farm.frac.grain)], ['✦', 'Relics', 'the Chipped Tankard, +15% ale', relic('ale') ? 'found' : 'not found'], ['⚒', 'Brewers’ company perks', 'Strong Ale, Deep Casks, Mead Halls', perk('ale') ? `+${pctS(perk('ale'))}` : 'none yet'], hearthRow()];
         if (r.aleSupply < r.aleNeed) I.warn = `The clan drinks ${f(r.aleNeed)} but only ${f(r.aleSupply)} is brewed: spirits suffer. Upgrade the Brewery or add brewers.`;
         break;
       case 'smelter': {
@@ -2359,7 +2360,7 @@ export function mount(view, params, ui) {
       case 'farm':
         I.lead = 'Farm plots grow food, barley for the brewers, paper and wax for the scribes, honey for the tavern and flax for linen. A fed clan works harder.';
         I.tiles = [['Plots', D.farmPlots(meta)], ['Food grown', r.foodSupply], ['Food needed', r.foodNeed]];
-        I.helps = [['🌾', 'Farmers', 'bigger harvests', has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['⚒', 'Farmers’ company perks', 'Rich Loam, Cavern Orchards…', perk('harvest') ? `+${pctS(perk('harvest'))}` : 'none yet']];
+        I.helps = [['🏗', 'Each level', `every plot yields +${D.FARM.perLevel} more, and every third level adds a plot`, `level ${L}`], ['🌾', 'Farmers', `+6 food per hero, +${D.FARM.hand} per company hand (more with rank and master)`, has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['⚒', 'Farmers’ company perks', 'Rich Loam, Cavern Orchards…', perk('harvest') ? `+${pctS(perk('harvest'))}` : 'none yet'], hearthRow()];
         I.grows = [[3, 'A second plot'], [6, 'A third plot'], [9, 'A fourth plot'], [21, 'Eight plots, the most it holds']];
         if (r.foodFrac < 1) I.warn = `Food is short (${pctS(r.foodFrac)} of what the clan eats): spirits fall and migrants stay away. Add farmers or plots.`;
         I.note = 'Choose what each plot grows on the Farms page.';
