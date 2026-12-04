@@ -1088,18 +1088,26 @@ export function craftGoldH(meta, r = rates(meta), keep = keepBars(meta)) {
   try { return craftGold(meta, r, keep, n); } finally { keepFix = null; }
 }
 let keepFix = null;
-function craftGold(meta, r, keep, n) {
+function craftGold(meta, r, keep, n) { return craftFlow(meta, r, keep, n).gold; }
+// what the benches make an hour: goods, the bars and gems they use, and about what caravans pay for them
+export function craftFlow(meta, r = rates(meta), keep = keepBars(meta), n = craftSlots(meta)) {
+  const out = { gold: 0, goods: {}, bars: Array(NAMED_LAYERS).fill(0), gems: 0 };
+  if (!n) return out;
   const speed = craftSpeed(meta, r), q = avgQ(qualityOdds(meta)), ids = slotGoods(meta, r);
   const gemUsers = ids.filter((x) => x && GOOD[x].gems).length;
-  let gold = 0;
   for (let k = 0; k < n; k++) {
     const g = ids[k] && GOOD[ids[k]];
     if (!g) continue;
     const sharing = ids.filter((x) => x && GOOD[x].metal === g.metal).length;
-    gold += benchOutput(meta, r, g, speed, sharing, gemUsers, keep) * goodValue(g, r.goldMult) * q * (1 + impression(meta)) * depotTerms(meta);
+    const per = benchOutput(meta, r, g, speed, sharing, gemUsers, keep);
+    out.goods[g.id] = (out.goods[g.id] || 0) + per;
+    out.bars[g.metal] += per * g.bars; out.gems += per * (g.gems || 0);
+    out.gold += per * goodValue(g, r.goldMult) * q * (1 + impression(meta)) * depotTerms(meta);
   }
-  return gold;
+  return out;
 }
+// about what caravans pay for what is already in the stockpile (at their usual prices)
+export const stockWorth = (meta) => Object.values(meta.stock || {}).reduce((a, s0) => a + s0.value, 0) * (1 + impression(meta)) * depotTerms(meta);
 // bars the crafters leave alone: enough for the next dig and the next level of every room
 export function keepBars(meta) {
   if (keepFix) return keepFix;

@@ -103,7 +103,7 @@ export function mount(view, params, ui) {
 
   // ----- layout: the hold fills the screen; tabs open full-screen pages over it -----
   const SCENE_PAD = 150; // room to scroll the deepest layer above the tab bar
-  const resBar = h('div', { class: 'dv-res' });
+  const resBar = h('div', { class: 'dv-res dv-tap', role: 'button', 'aria-label': 'Your stores and what they make each hour', onclick: () => showStores() });
   const holdBtn = h('button', { class: 'dv-holdbtn', onclick: () => openPage('hold') });
   const topBar = h('div', { class: 'dv-top' },
     h('button', { class: 'dv-round', 'aria-label': 'Back', onclick: () => document.getElementById('backBtn')?.click() }, '‹'),
@@ -1073,6 +1073,40 @@ export function mount(view, params, ui) {
     D.STONES.forEach((st, k) => { if (D.stoneSource(k) < meta.depth || meta.stone[k] >= 1) kids.push(h('div', { class: 'dv-chip stone', style: { '--m': st.color } }, h('i', {}), h('b', {}, f(meta.stone[k])), h('small', {}, STONE_SHORT[k]))); });
     resBar.replaceChildren(...kids);
     pageGold.replaceChildren(h('i', {}), f(meta.gold));
+  }
+  // every store of the hold, with what comes in and goes out each hour, and the goods waiting for caravans
+  function showStores() {
+    const r = D.rates(meta), cf = D.craftFlow(meta, r);
+    const rate = (v) => { const a = Math.abs(v); return `${v < 0 ? '−' : '+'}${a >= 10 ? f(a) : a.toFixed(1)}/h`; };
+    const line = (color, name, have, made, note) => h('div', { class: 'dv-item dv-store', style: { '--m': color } },
+      h('div', { class: 'lbl' }, h('b', {}, name), note ? h('small', {}, note) : null),
+      h('div', { class: 'dv-store-n' }, h('b', {}, f(have)), h('small', { class: made > 0.05 ? 'dv-gain' : made < -0.05 ? 'dv-warn-txt' : 'dv-dim' }, Math.abs(made) > 0.05 ? rate(made) : '—')));
+    const out = [];
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Treasury')));
+    out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}. Raids, events and the horn add more now and then.`));
+    out.push(line('#ff5fa8', 'Gems', meta.gems, r.gems * 3600 - cf.gems, cf.gems > 0.05 ? `${rate(r.gems * 3600)} found · ${rate(-cf.gems)} cut by the crafters, who stop at the ${f(D.gemReserve(meta))} kept for runes` : 'Found by prospectors and in the Gem Caverns. Runes and fine goods use them.'));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Bars')));
+    for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
+      const made = r.bars[i] * 3600, used = cf.bars[i];
+      out.push(line(D.LAYERS[i].color, `${D.LAYERS[i].metal} bars`, meta.bars[i], made - used, used > 0.05 ? `${rate(made)} smelted · ${rate(-used)} into crafted goods` : `${rate(made)} smelted`));
+    }
+    const stones = D.STONES.map((st, k) => [st, k]).filter(([, k]) => D.stoneSource(k) < meta.depth || meta.stone[k] >= 1);
+    if (stones.length) {
+      out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Building stone')));
+      for (const [st, k] of stones) out.push(line(st.color, st.name, meta.stone[k], r.stone[k] * 3600, null));
+    }
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Goods for the caravans')));
+    const made = Object.entries(cf.goods).filter(([, v]) => v > 0.01);
+    const stock = Object.entries(meta.stock || {}).filter(([, s0]) => s0.n > 0.5);
+    const ids = [...new Set([...made.map(([id]) => id), ...stock.map(([id]) => id)])];
+    if (!ids.length) out.push(h('p', { class: 'hint' }, meta.rooms.workshop ? 'Nothing crafted or waiting yet.' : 'Build the Craft Hall to make goods that caravans buy.'));
+    for (const id of ids) {
+      const g = D.GOOD[id], s0 = (meta.stock || {})[id] || { n: 0, value: 0, mw: 0 };
+      out.push(line(g.farm ? '#7fbf5a' : D.LAYERS[g.metal].color, g.name, s0.n, cf.goods[id] || 0, `${s0.n >= 1 ? `worth about ${f(s0.value * (1 + D.impression(meta)) * D.depotTerms(meta))} to caravans` : 'none in store'}${s0.mw ? ` · ${f(s0.mw)} masterwork${meta.sellMasterworks ? '' : ', kept'}` : ''} · ${g.kind}`));
+    }
+    const nexts = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).map((P0) => [P0, D.nextCaravan(meta, P0.id)]).filter(([, t]) => t);
+    if (stock.length) out.push(h('p', { class: 'hint' }, `Everything in store: about ${f(D.stockWorth(meta))} gold. ${nexts.length ? `Next caravans: ${nexts.map(([P0, t]) => `${P0.short} in ${D.fmtDur(Math.max(0, (t - D.now()) / 1000))}`).join(' · ')}.` : 'Build the Trade Depot so caravans come to buy.'}`));
+    sheet('Stores', h('div', { class: 'dv-stores' }, ...out));
   }
   function renderHorn() {
     const ready = D.hornReady(meta);
