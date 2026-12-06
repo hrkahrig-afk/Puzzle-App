@@ -1868,6 +1868,7 @@ export function mount(view, params, ui) {
       h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.ROLES.find((x) => x.id === d.role).name.toLowerCase()}`), d.title ? h('small', { class: 'dv-htitle' }, `“${d.title}”`) : null, h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
       D.isHurt(d) ? h('p', { class: 'hint dv-warn-txt' }, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)}. Back to work in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}.`) : null,
       (() => { const a = D.ageStatus(d), served = Math.floor(D.servedDays(d)); return h('p', { class: 'hint' + (a ? ' dv-warn-txt' : '') }, `Served ${D.yrs(served)}. ${a ? (a.frail ? '⌛ Very old: they may die of old age any year now.' : `⌛ Growing old: about ${D.yrs(a.daysLeft)} of service left.`) : d.span ? `About ${D.yrs(Math.round(d.span - served))} of service left in them.` : ''}`); })(),
+      levelCard(d, L),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
       d.lineage ? h('p', { class: 'hint' }, lineageText(d.lineage)) : null,
       (() => { const ts = HN.heroTitles(meta, d); return ts.length ? h('div', { class: 'dv-card' }, h('b', {}, '🎖 Titles'), ...ts.map((t) => h('small', {}, h('b', {}, t.name), ` · ${t.why}`)), h('small', { class: 'dv-dim' }, 'Earned by their own deeds. Titles are honor only.')) : null; })(),
@@ -1879,6 +1880,23 @@ export function mount(view, params, ui) {
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       trinketCard(d, () => { close(); showHero(d); }, () => close()),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
+  }
+  // what a hero's level does for them, in brief
+  function levelCard(d, L) {
+    const roleN = D.ROLES.find((x) => x.id === d.role).name.toLowerCase();
+    const leads = Object.keys(meta.companies).filter((rid) => { const m = D.masterOf(meta, rid); return m && m.id === d.id; });
+    const rows = [`+${4 * L}% at their work as ${/^[aeiou]/.test(roleN) ? 'an' : 'a'} ${roleN} (+4% a level)`];
+    for (const rid of leads) rows.push(`+${3 * L}% for every hand in the ${D.ROLES.find((x) => x.id === rid).name.toLowerCase()}s’ company they lead (+3% a level)`);
+    if (d.role === 'artisan') rows.push('The best artisan’s level sets the odds of masterworks and legendary pieces');
+    if (d.role === 'scribe') rows.push('The best scribe’s level makes better books');
+    if (d.role === 'poet') rows.push(`+${8 * L}% caravan favor from their songs (+8% a level)`);
+    rows.push(`+${8 * L}% strength on expeditions, and a better chance to drive off horrors`);
+    rows.push('Chosen first for the hold’s matters, with better odds the higher their level');
+    const next = D.xpFor(L + 1), prev = D.xpFor(L), pc = Math.max(0, Math.min(1, (d.xp - prev) / Math.max(1, next - prev)));
+    const goal = L < 20 ? ' · level 20 earns the title Paragon' : L < 30 ? ' · level 30 earns Legend of the Deep' : '';
+    return h('div', { class: 'dv-card' }, h('b', {}, `⭐ Level ${L}`), ...rows.map((t) => h('small', {}, `• ${t}`)),
+      h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (pc * 100).toFixed(1) + '%' } })),
+      h('small', { class: 'dv-dim' }, `${Math.round(pc * 100)}% of the way to level ${L + 1}${goal}. Heroes learn as they work, even while you’re away.`));
   }
   // ----- trinkets -----
   const trinketCostText = () => { const c = D.trinketCost(meta); return `${f(c.gold)} gold + ${f(c.bars.n)} ${D.layer(c.bars.m).metal.toLowerCase()} + ${c.gems} gems`; };
