@@ -1871,32 +1871,31 @@ export function mount(view, params, ui) {
       levelCard(d, L),
       lines.length ? h('div', { class: 'dv-ledger' }, ...lines.map((l) => h('div', { class: 'dv-ledger-line' }, h('span', {}, l)))) : h('p', { class: 'hint' }, 'No great deeds yet.'),
       d.lineage ? h('p', { class: 'hint' }, lineageText(d.lineage)) : null,
-      (() => { const ts = HN.heroTitles(meta, d); return ts.length ? h('div', { class: 'dv-card' }, h('b', {}, '🎖 Titles'), ...ts.map((t) => h('small', {}, h('b', {}, t.name), ` · ${t.why}`)), h('small', { class: 'dv-dim' }, 'Earned by their own deeds. Titles are honor only.')) : null; })(),
+      (() => { const ts = HN.heroTitles(meta, d); return ts.length ? h('div', { class: 'dv-card' }, h('b', {}, '🎖 Titles'), ...ts.map((t) => h('small', {}, h('b', {}, t.name), ` · ${t.why}`))) : null; })(),
       heirCard(d, () => { close(); showHero(d); }),
       marksPart(d, () => { close(); showHero(d); }),
       h('div', { class: 'dv-card' }, h('b', {}, `Armor: ${D.ARMOR_NAMES[d.armor || 0]}`),
-        h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time (it can never drop below ${Math.round(D.DEATH_BASE * 0.2 * 100)}%).`),
+        h('small', {}, `${Math.round((1 - D.injuryResist(meta, { ...d, shelter: false })) * 100)}% fewer wounds. With the infirmary, a grave wound kills ${Math.round(D.deathChance(meta, d) * 100)}% of the time.`),
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       trinketCard(d, () => { close(); showHero(d); }, () => close()),
-      h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', h('small', {}, 'Away from the front line and the worst of the work: wounds 65% rarer, but they work at half pace.')), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
+      h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', d.shelter ? h('small', {}, 'Working at half pace; wounds 65% rarer.') : null), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
   }
   // what a hero's level does for them, in brief
   function levelCard(d, L) {
     const roleN = D.ROLES.find((x) => x.id === d.role).name.toLowerCase();
     const leads = Object.keys(meta.companies).filter((rid) => { const m = D.masterOf(meta, rid); return m && m.id === d.id; });
-    const rows = [`+${4 * L}% at their work as ${/^[aeiou]/.test(roleN) ? 'an' : 'a'} ${roleN} (+4% a level)`];
-    for (const rid of leads) rows.push(`+${3 * L}% for every hand in the ${D.ROLES.find((x) => x.id === rid).name.toLowerCase()}s’ company they lead (+3% a level)`);
+    const rows = [`+${4 * L}% at their work as ${/^[aeiou]/.test(roleN) ? 'an' : 'a'} ${roleN}`];
+    for (const rid of leads) rows.push(`+${3 * L}% for every hand in the ${D.ROLES.find((x) => x.id === rid).name.toLowerCase()}s’ company they lead`);
     if (d.role === 'artisan') rows.push('The best artisan’s level sets the odds of masterworks and legendary pieces');
     if (d.role === 'scribe') rows.push('The best scribe’s level makes better books');
-    if (d.role === 'poet') rows.push(`+${8 * L}% caravan favor from their songs (+8% a level)`);
-    rows.push(`+${8 * L}% strength on expeditions, and a better chance to drive off horrors`);
-    rows.push('Chosen first for the hold’s matters, with better odds the higher their level');
+    if (d.role === 'poet') rows.push(`+${8 * L}% caravan favor from their songs`);
+    rows.push(`+${8 * L}% strength on expeditions`);
     const next = D.xpFor(L + 1), prev = D.xpFor(L), pc = Math.max(0, Math.min(1, (d.xp - prev) / Math.max(1, next - prev)));
     const goal = L < 20 ? ' · level 20 earns the title Paragon' : L < 30 ? ' · level 30 earns Legend of the Deep' : '';
     return h('div', { class: 'dv-card' }, h('b', {}, `⭐ Level ${L}`), ...rows.map((t) => h('small', {}, `• ${t}`)),
       h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (pc * 100).toFixed(1) + '%' } })),
-      h('small', { class: 'dv-dim' }, `${Math.round(pc * 100)}% of the way to level ${L + 1}${goal}. Heroes learn as they work, even while you’re away.`));
+      h('small', { class: 'dv-dim' }, `${Math.round(pc * 100)}% of the way to level ${L + 1}${goal}`));
   }
   // ----- trinkets -----
   const trinketCostText = () => { const c = D.trinketCost(meta); return `${f(c.gold)} gold + ${f(c.bars.n)} ${D.layer(c.bars.m).metal.toLowerCase()} + ${c.gems} gems`; };
@@ -1905,13 +1904,12 @@ export function mount(view, params, ui) {
     const ch = D.chestOf(meta);
     const out = [];
     if (d.trinket) out.push(h('b', {}, `${D.TRINKET[d.trinket.id].icon} ${D.trinketName(d.trinket)}`), h('small', {}, `${D.trinketText(d.trinket)}.`));
-    else out.push(h('b', {}, '💍 No trinket'), h('small', {}, 'The Craft Hall can make a trinket for a hero: a small charm or tool they carry everywhere, even on expeditions. An heir inherits it.'));
+    else out.push(h('b', {}, '💍 No trinket'));
     if (job) out.push(h('small', { class: 'dv-dim' }, `The artisans are making a ${D.TRINKET[job.kind].name.toLowerCase()} for ${d.name}: ready in ${D.fmtDur(Math.max(0, (job.end - D.now()) / 1000))}.${d.trinket ? ' The old one goes to the chest.' : ''}`));
     const btns = [];
     if (!job && meta.rooms.workshop) { const can = D.canCommission(meta, d); btns.push(h('button', { class: 'btn btn-soft', onclick: () => { closeSheet(); showCommission(d); } }, d.trinket ? 'Commission another' : 'Commission one')); if (!can.ok && can.why === 'The artisans are busy') out.push(h('small', { class: 'dv-dim' }, 'The artisans are busy with another trinket.')); }
     if (ch.length && !d.away) btns.push(h('button', { class: 'btn btn-soft', onclick: () => { closeSheet(); showChest(d); } }, `From the chest (${ch.length})`));
     if (d.trinket && !d.away) btns.push(h('button', { class: 'btn btn-soft', onclick: () => { if (D.takeOffTrinket(meta, d.id)) { save(); refresh(); reopen(); } } }, 'Put in the chest'));
-    if (!meta.rooms.workshop && !d.trinket) out.push(h('small', { class: 'dv-dim' }, 'Build the Craft Hall to make trinkets.'));
     return h('div', { class: 'dv-card' }, ...out, btns.length ? h('div', { class: 'row dv-wrap' }, ...btns) : null);
   }
   function showCommission(d) {
@@ -1973,9 +1971,8 @@ export function mount(view, params, ui) {
     }
     const can = D.canApprentice(meta, d), from = D.apprenticeFrom(meta, d);
     return h('div', { class: 'dv-card' }, h('b', {}, '🌱 No heir yet'),
-      h('small', {}, `Kin come of age in the halls in time. Or take an apprentice${from ? ` from the ${D.companyName(meta, from)}` : ''}: they learn at ${pr} side and step up if ${sub} falls.${meta.companies && meta.companies[d.role] ? ` With no heir, someone from the ${D.companyName(meta, d.role)} may step up anyway, with far less skill.` : ''}`),
-      from ? h('div', { class: 'dv-row' }, h('span', {}), btnBuy(can.ok ? `Take an apprentice · ${f(D.apprenticeCost(meta))}` : can.why, can.ok, () => { const a = D.takeApprentice(meta, d.id); if (a) { haptic(20); save(); refresh(); reopen(); toast(`${a.first} ${a.epithet} is now ${d.name}’s apprentice.`, 2600); } }))
-        : h('small', { class: 'dv-dim' }, 'Apprentices come from the companies, once the Guild Hall has chartered one.'));
+      meta.companies && meta.companies[d.role] ? h('small', {}, `Should ${sub} fall, someone from the ${D.companyName(meta, d.role)} may step up, with far less skill.`) : null,
+      from ? h('div', { class: 'dv-row' }, h('span', {}), btnBuy(can.ok ? `Take an apprentice · ${f(D.apprenticeCost(meta))}` : can.why, can.ok, () => { const a = D.takeApprentice(meta, d.id); if (a) { haptic(20); save(); refresh(); reopen(); toast(`${a.first} ${a.epithet} is now ${d.name}’s apprentice.`, 2600); } })) : null);
   }
   // deeds and titles earned
   function honorNews(r0) {
