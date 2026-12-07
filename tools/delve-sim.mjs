@@ -39,7 +39,7 @@ function snapshot(label) {
   lastSnap = cur; lastFallen = (meta.fallen || []).length;
 }
 let spentBars = 0; const spentStone = [0, 0, 0, 0, 0]; let soldGoods = 0;
-const ROLE_ORDER = ['miner', 'farmer', 'brewer', 'mason', 'smith', 'guard', 'artisan', 'prospector', 'jailer', 'musician', 'scribe', 'poet'];
+const ROLE_ORDER = ['miner', 'farmer', 'smith', 'guard', 'skald'];
 function buyLoop(horizonH) {
   for (let guard = 0; guard < 4000; guard++) {
     const r = D.rates(meta);
@@ -102,7 +102,7 @@ function buyLoop(horizonH) {
     else if (o.k === 'room') D.upgradeRoom(meta, o.id);
     else if (o.k === 'hire') {
       const counts = {}; for (const d of meta.dwarves) counts[d.role] = (counts[d.role] || 0) + 1;
-      const want = meta.rooms.jail && !counts.jailer && meta.depth >= 3 ? 'jailer' : r.foodFrac < 0.95 && !meta.companies.farmer && (counts.farmer || 0) < 3 ? 'farmer' : r.aleFrac < 0.95 && !meta.companies.brewer && (counts.brewer || 0) < 2 ? 'brewer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : !counts.mason ? 'mason' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && !counts.artisan ? 'artisan' : meta.depth >= 3 && !counts.prospector ? 'prospector' : 'miner';
+      const want = meta.rooms.jail && !counts.guard && meta.depth >= 3 ? 'guard' : (r.foodFrac < 0.95 || r.aleFrac < 0.95) && !meta.companies.farmer && (counts.farmer || 0) < 4 ? 'farmer' : (counts.miner || 0) < 3 ? 'miner' : !counts.smith ? 'smith' : r.defense < r.threat ? 'guard' : meta.rooms.workshop && (counts.smith || 0) < 2 ? 'smith' : meta.rooms.tavern >= 2 && !counts.skald ? 'skald' : 'miner';
       D.hire(meta, want, rand);
     } else if (o.k === 'charter') {
       const role = ROLE_ORDER.find((x) => !meta.companies[x]);
@@ -117,11 +117,11 @@ function buyLoop(horizonH) {
   let spent = 0;
   for (let k = 0; k < 200 && spent < spare; k++) {
     const r = D.rates(meta);
-    let role = r.foodFrac < 0.97 && meta.companies.farmer ? 'farmer' : r.aleFrac < 0.97 && meta.companies.brewer ? 'brewer' : null;
+    let role = (r.foodFrac < 0.97 || r.aleFrac < 0.97) && meta.companies.farmer ? 'farmer' : null;
     if (!role) {
       const base = D.rates(meta), w0 = base.gold * 3600 + D.craftGoldH(meta, base);
       let best = 0;
-      for (const id of Object.keys(meta.companies)) { const c = meta.companies[id]; c.workers += 5; const rr = D.rates(meta); const g = rr.gold * 3600 + D.craftGoldH(meta, rr) - w0 + (id === 'guard' && D.raidOdds(rr.defense, rr.threat) < 0.9 ? 1e6 : 0) + (id === 'mason' ? 0.002 * w0 : 0); c.workers -= 5; if (g > best) { best = g; role = id; } }
+      for (const id of Object.keys(meta.companies)) { const c = meta.companies[id]; c.workers += 5; const rr = D.rates(meta); const g = rr.gold * 3600 + D.craftGoldH(meta, rr) - w0 + (id === 'guard' && D.raidOdds(rr.defense, rr.threat) < 0.9 ? 1e6 : 0); c.workers -= 5; if (g > best) { best = g; role = id; } }
     }
     if (!role) break;
     const cost = D.workerCost(meta);

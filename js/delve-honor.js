@@ -54,7 +54,7 @@ export const DEEDS = [
   { id: 'song', g: 'Remembrance', name: 'Remembered in Song', tiers: [35, 140, 300], what: (n) => `A fallen hero’s renown reaches ${n} (${D.renownTitle(n).toLowerCase()})`, m: (meta) => Math.max(0, ...(meta.fallen || []).map((f) => Math.round(f.renown || 0))) },
   // hidden until earned
   { id: 'intime', g: 'Hidden', hidden: true, name: 'Just in Time', tiers: [1], what: () => 'A raven reaches a doomed party and brings them home', m: (meta) => L(meta, 'saved') },
-  { id: 'perfect', g: 'Hidden', hidden: true, name: 'A Perfect Thing', tiers: [1], what: () => 'The artisans make a masterwork trinket', m: (meta) => L(meta, 'mwTrinket') },
+  { id: 'perfect', g: 'Hidden', hidden: true, name: 'A Perfect Thing', tiers: [1], what: () => 'The smiths make a masterwork trinket', m: (meta) => L(meta, 'mwTrinket') },
   { id: 'gone', g: 'Hidden', hidden: true, name: 'Gone into the Dark', tiers: [1], what: () => 'A party never comes home', m: (meta) => L(meta, 'lostParties') },
   { id: 'quiet', g: 'Hidden', hidden: true, name: 'The Deep Is Quiet', tiers: [1], what: () => 'Every horror the clan has named is banished (at least three)', m: (meta) => { const hz = meta.horrors || []; return hz.length >= 3 && hz.every((h) => h.banished) ? 1 : 0; } },
 ];

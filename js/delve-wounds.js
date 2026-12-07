@@ -241,7 +241,7 @@ export const CAUSES = {
 const FOE_FAMILY = [[/goblin/i, 'goblin'], [/kobold/i, 'kobold'], [/spider/i, 'spider'], [/troll/i, 'troll'], [/crawler/i, 'crawler'], [/worm/i, 'worm'], [/drake/i, 'drake'], [/wraith/i, 'wraith'], [/ghoul/i, 'ghoul'], [/wight/i, 'wight'], [/drowned/i, 'drowned'], [/stalker/i, 'stalker'], [/hollow/i, 'hollow'], [/nameless/i, 'nameless'], [/wyrm/i, 'wyrm']];
 export const foeFamily = (foe) => { for (const [re, k] of FOE_FAMILY) if (re.test(foe || '')) return k; return 'goblin'; };
 // the cause behind a hero's everyday work
-export const WORK_CAUSE = { miner: 'cavein', prospector: 'cavein', mason: 'block', smith: 'forge', farmer: 'farm', brewer: 'brew', guard: 'training', artisan: 'craft', jailer: 'prisoner' };
+export const WORK_CAUSE = { miner: 'cavein', prospector: 'cavein', mason: 'block', smith: 'forge', farmer: 'farm', brewer: 'brew', guard: 'training', artisan: 'craft', jailer: 'prisoner', skald: 'brawl' };
 // guess the cause key from an old free-text cause (for wounds recorded before this existed)
 export function causeKeyFromText(text, role) {
   const t = (text || '').toLowerCase();
@@ -315,31 +315,31 @@ export const MARKS = [
   { id: 'veteran', good: true, name: 'Respected veteran', when: (w, d) => ((d.deeds || {}).wounds || 0) >= 3, eff: { xp: 0.05 },
     texts: ['Has bled for the hold more than most; the young listen', 'Every scar a lesson, and they teach them all', 'The scars earned them a seat by the hearth'], fx: 'Learns 5% faster' },
   // --- bad (each has a way to soften or remove it) ---
-  { id: 'fingers', good: false, name: 'Missing fingers', when: (w) => w.grave && has(w, 'hand', 'fingers') && ['crush', 'cut', 'bite', 'burn'].includes(w.dmg), eff: { work: -0.05 }, free: ['guard', 'jailer', 'poet'],
+  { id: 'fingers', good: false, name: 'Missing fingers', when: (w) => w.grave && has(w, 'hand', 'fingers') && ['crush', 'cut', 'bite', 'burn'].includes(w.dmg), eff: { work: -0.05 }, free: ['guard', 'skald'],
     texts: ['Lost two fingers, and fumbles fine work', 'Three fingers on one hand now', 'Short a finger or two, and the grip suffers'], remedy: { craft: 'Iron finger-caps', gold: 120, bars: [1, 15] }, fx: 'Works 5% slower (not as guard, jailer or poet)' },
-  { id: 'limp', good: false, name: 'Permanent limp', when: (w) => w.grave && has(w, 'knee', 'thigh', 'shin', 'ankle', 'foot', 'hip', 'toes'), eff: { work: -0.05 }, free: ['scribe', 'artisan', 'jailer', 'poet', 'smith'],
+  { id: 'limp', good: false, name: 'Permanent limp', when: (w) => w.grave && has(w, 'knee', 'thigh', 'shin', 'ankle', 'foot', 'hip', 'toes'), eff: { work: -0.05 }, free: ['skald', 'smith'],
     texts: ['Walks with a limp since the wound', 'Favours one leg and leans on an iron-shod cane', 'The leg never set right'], remedy: { craft: 'Steel leg brace', gold: 150, bars: [1, 20] }, fx: 'Works 5% slower (not in a seated trade)' },
-  { id: 'eye', good: false, name: 'Lost an eye', when: (w) => w.grave && has(w, 'eye', 'face'), eff: { work: -0.05 }, only: ['guard', 'prospector', 'artisan'],
+  { id: 'eye', good: false, name: 'Lost an eye', when: (w) => w.grave && has(w, 'eye', 'face'), eff: { work: -0.05 }, only: ['guard', 'miner', 'smith'],
     texts: ['Lost an eye and judges distance poorly', 'One eye now, and squints with the other', 'An empty socket, and a blind side raiders could use'], remedy: { craft: 'Elven glass eye', gold: 200, gems: 10, favor: 'elf' }, fx: 'Works 5% slower as guard, prospector or artisan' },
-  { id: 'lungs', good: false, name: 'Bad lungs', when: (w) => w.dmg === 'ill' || (w.key === 'forge' && w.grave) || (w.dmg === 'burn' && has(w, 'chest')), eff: { work: -0.04 }, only: ['miner', 'smith', 'mason', 'prospector'],
+  { id: 'lungs', good: false, name: 'Bad lungs', when: (w) => w.dmg === 'ill' || (w.key === 'forge' && w.grave) || (w.dmg === 'burn' && has(w, 'chest')), eff: { work: -0.04 }, only: ['miner', 'smith'],
     texts: ['Coughs in the dust and the forge smoke', 'Wheezes on every ladder', 'The lungs never fully cleared'], remedy: { passive: 'infirmary', text: 'An Infirmary of level 5 or more keeps them breathing easy' }, fx: 'Works 4% slower in the mines and forge' },
   { id: 'nightmares', good: false, name: 'Nightmares', when: (w) => w.key === 'horror' || (w.grave && ['collapse', 'cavein'].includes(w.key)), eff: { cheer: -0.01 },
-    texts: ['Wakes the hall screaming most nights', 'Will not sleep without a lamp lit', 'Dreams of the dark closing in'], remedy: { passive: 'tavern', text: 'A Tavern of level 4 or more with a musician or poet calms them; nightmares of a horror end if it is banished' }, fx: 'The hold’s spirits −1%' },
-  { id: 'back', good: false, name: 'Bad back', when: (w) => has(w, 'back', 'hip') && w.dmg === 'crush', eff: { work: -0.04 }, only: ['miner', 'mason', 'farmer', 'prospector'],
+    texts: ['Wakes the hall screaming most nights', 'Will not sleep without a lamp lit', 'Dreams of the dark closing in'], remedy: { passive: 'tavern', text: 'A Tavern of level 4 or more with a skald calms them; nightmares of a horror end if it is banished' }, fx: 'The hold’s spirits −1%' },
+  { id: 'back', good: false, name: 'Bad back', when: (w) => has(w, 'back', 'hip') && w.dmg === 'crush', eff: { work: -0.04 }, only: ['miner', 'farmer'],
     texts: ['Can’t bend like they used to', 'The back seizes on cold mornings', 'Groans with every heavy lift'], remedy: { craft: 'Leather back brace', gold: 90, bars: [0, 20] }, fx: 'Works 4% slower at heavy work' },
-  { id: 'ears', good: false, name: 'Ringing ears', when: (w) => has(w, 'skull', 'ear', 'jaw') && ['crush', 'burn', 'cut'].includes(w.dmg), eff: { work: -0.03 }, only: ['guard', 'musician', 'jailer'],
+  { id: 'ears', good: false, name: 'Ringing ears', when: (w) => has(w, 'skull', 'ear', 'jaw') && ['crush', 'burn', 'cut'].includes(w.dmg), eff: { work: -0.03 }, only: ['guard', 'skald'],
     texts: ['Hears a ringing that never stops', 'Half deaf in one ear since', 'Misses the horn call more than once'], remedy: { craft: 'Silver ear-trumpet', gold: 100, bars: [2, 10] }, fx: 'Works 3% slower as guard, musician or jailer' },
-  { id: 'shaky', good: false, name: 'Shaky hands', when: (w) => (w.dmg === 'burn' && has(w, 'hand', 'forearm', 'fingers')) || w.dmg === 'ill', eff: { work: -0.04 }, only: ['artisan', 'smith', 'scribe'],
+  { id: 'shaky', good: false, name: 'Shaky hands', when: (w) => (w.dmg === 'burn' && has(w, 'hand', 'forearm', 'fingers')) || w.dmg === 'ill', eff: { work: -0.04 }, only: ['smith', 'skald'],
     texts: ['Hands that tremble at fine work', 'Can’t hold a graver steady any more', 'A tremor that came and never left'], remedy: { passive: 'ale', text: 'Steady with a mug in them: a Brewery of level 3 or more settles it' }, fx: 'Works 4% slower at fine work' },
-  { id: 'grip', good: false, name: 'Weak grip', when: (w) => has(w, 'wrist', 'forearm') && ['cut', 'crush', 'bite'].includes(w.dmg), eff: { work: -0.04 }, only: ['miner', 'mason', 'guard'],
+  { id: 'grip', good: false, name: 'Weak grip', when: (w) => has(w, 'wrist', 'forearm') && ['cut', 'crush', 'bite'].includes(w.dmg), eff: { work: -0.04 }, only: ['miner', 'guard'],
     texts: ['The wrist never got its strength back', 'Drops the pick more than they’d like to admit', 'A weak grip on the haft since'], remedy: { craft: 'Leather wrist-wraps', gold: 60, bars: [0, 10] }, fx: 'Works 4% slower as miner, mason or guard' },
-  { id: 'dark', good: false, name: 'Fear of the dark', when: (w) => w.grave && ['cavein', 'collapse'].includes(w.key), eff: { work: -0.05 }, only: ['miner', 'prospector', 'mason'],
+  { id: 'dark', good: false, name: 'Fear of the dark', when: (w) => w.grave && ['cavein', 'collapse'].includes(w.key), eff: { work: -0.05 }, only: ['miner'],
     texts: ['Freezes when the lamps gutter', 'Will not go into a fresh tunnel first', 'The dark presses on them since they were buried'], remedy: { craft: 'Ever-burning lantern', gold: 150, gems: 8 }, fx: 'Works 5% slower underground' },
   { id: 'old_burns', good: false, name: 'Aching burns', when: (w) => w.dmg === 'burn' && w.grave, eff: { work: -0.03 },
     texts: ['Old burns that tighten and ache', 'The burn scars crack in the cold', 'The skin pulls tight across the old burn'], remedy: { passive: 'honey', text: 'Honey salve soothes them: plant beehives on a farm plot' }, fx: 'Works 3% slower' },
   { id: 'temper', good: false, name: 'Short temper', when: (w) => w.key === 'brawl' || FOE_SET.has(w.key), eff: { brawl: 0.3 },
-    texts: ['Starts fights over nothing since', 'Spoiling for a brawl every night', 'Quick to anger, quicker to swing'], remedy: { passive: 'tavern', text: 'A Tavern of level 4 or more with a musician or poet keeps the peace' }, fx: 'Caught up in more brawls' },
-  { id: 'arm', good: false, name: 'Lame arm', when: (w) => w.grave && has(w, 'shoulder', 'collarbone', 'arm', 'elbow') && ['crush', 'bite', 'pierce'].includes(w.dmg), eff: { work: -0.05 }, only: ['miner', 'mason', 'smith', 'guard'],
+    texts: ['Starts fights over nothing since', 'Spoiling for a brawl every night', 'Quick to anger, quicker to swing'], remedy: { passive: 'tavern', text: 'A Tavern of level 4 or more with a skald keeps the peace' }, fx: 'Caught up in more brawls' },
+  { id: 'arm', good: false, name: 'Lame arm', when: (w) => w.grave && has(w, 'shoulder', 'collarbone', 'arm', 'elbow') && ['crush', 'bite', 'pierce'].includes(w.dmg), eff: { work: -0.05 }, only: ['miner', 'smith', 'guard'],
     texts: ['Can’t raise the arm above the shoulder', 'The arm hangs weak since', 'Swings left-handed now, and badly'], remedy: { craft: 'Iron arm-brace', gold: 140, bars: [1, 15] }, fx: 'Works 5% slower at heavy work' },
   { id: 'bones', good: false, name: 'Aching bones', when: (w) => w.grave && w.dmg === 'crush', eff: { heal: 0.15 },
     texts: ['Old breaks that ache and heal slowly', 'Bones that never knit quite right', 'Feels every change of weather'], remedy: { passive: 'infirmary3', text: 'An Infirmary of level 3 or more eases them' }, fx: 'Heals 15% slower' },

@@ -118,7 +118,7 @@ export const ROOMS = [
   { id: 'jail',      name: 'Jail',        c0: 60, desc: 'Holds captured raiders, who give away their kin’s plans', unlock: 1 },
   { id: 'infirmary', name: 'Infirmary',   c0: 20, desc: 'Tends the wounded: faster healing and fewer deaths', unlock: 1 },
   { id: 'tomb',      name: 'Tombs',       c0: 40, desc: 'Crypts for the fallen; honored ancestors lift spirits', unlock: 2 },
-  { id: 'library',   name: 'Library',     c0: 5000, desc: 'Shelves for the scribes’ books: a luxury of a settled hold', unlock: 4 },
+  { id: 'library',   name: 'Library',     c0: 5000, desc: 'Shelves for the skalds’ books: a luxury of a settled hold', unlock: 4 },
   { id: 'runehall',  name: 'Rune Hall',   c0: 800, desc: 'Carves runes of power; faster rune carving', unlock: 2 },
   { id: 'museum',    name: 'Museum',      c0: 40000, desc: 'Displays legendary artifacts: a luxury of a great hold', unlock: 5 },
   { id: 'greathall', name: 'Great Hall',  grand: true, desc: 'A vast pillared hall: spirits rise, migrants and visitors are awed', unlock: 1 },
@@ -176,19 +176,17 @@ export const capHours = (meta) => 12 + 0.5 * (meta.rooms.storeroom - 1) + 1 * ru
 
 // ---------- Dwarves ----------
 export const ROLES = [
-  { id: 'miner',      name: 'Miner',      desc: 'More ore from every shaft' },
-  { id: 'smith',      name: 'Smith',      desc: 'Faster smelting, finer goods' },
-  { id: 'brewer',     name: 'Brewer',     desc: 'More ale for the clan' },
-  { id: 'guard',      name: 'Guard',      desc: 'Stronger defense against raids' },
-  { id: 'prospector', name: 'Prospector', desc: 'Finds gems and lost relics' },
-  { id: 'artisan',    name: 'Artisan',    desc: 'Crafts goods in the Craft Hall; skilled ones make masterworks' },
-  { id: 'musician',   name: 'Musician',   desc: 'Plays in the tavern: spirits rise' },
-  { id: 'poet',       name: 'Poet',       desc: 'Recites in the tavern; their songs win favor with traders' },
-  { id: 'scribe',     name: 'Scribe',     desc: 'Writes books for the library' },
-  { id: 'farmer',     name: 'Farmer',     desc: 'Tends the farms: food for the clan' },
-  { id: 'mason',      name: 'Mason',      desc: 'Cuts building stone from every shaft' },
-  { id: 'jailer',     name: 'Jailer',     desc: 'Keeps the cells: better interrogations, fewer prison breaks' },
+  { id: 'miner',  name: 'Miner',  desc: 'Digs the ore that becomes gold; turns up gems and relics, and speeds building' },
+  { id: 'smith',  name: 'Smith',  desc: 'Smelts bars, adds to the gold, and crafts goods in the Craft Hall' },
+  { id: 'farmer', name: 'Farmer', desc: 'Grows the food and brews the ale' },
+  { id: 'guard',  name: 'Guard',  desc: 'Holds off raids and keeps the cells' },
+  { id: 'skald',  name: 'Skald',  desc: 'Sings in the tavern, wins traders’ favor, and writes books' },
 ];
+// the old trades, folded into the five above (for saves and stories from before)
+export const ROLE_MERGE = { prospector: 'miner', mason: 'miner', artisan: 'smith', brewer: 'farmer', jailer: 'guard', musician: 'skald', poet: 'skald', scribe: 'skald' };
+export const roleOf = (id) => ROLE_MERGE[id] || id;
+export const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+export const roleName = (id) => (ROLE[roleOf(id)] || ROLES[0]).name;
 export const TRAITS = {
   stout:    { name: 'Stout',     desc: '+15% at their work' },
   tireless: { name: 'Tireless',  desc: 'Gains experience 50% faster' },
@@ -323,14 +321,14 @@ export const LOOK = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
 export const FOUNDER_SKILLS = [
   { id: 'miner',      name: 'Master Miner',   role: 'miner',      desc: '+15% ore from every shaft' },
   { id: 'smith',      name: 'Forgemaster',    role: 'smith',      desc: '+25% smelting and +10% gold from ore' },
-  { id: 'brewer',     name: 'Brewmaster',     role: 'brewer',     desc: '+30% ale and +10% tavern cheer' },
+  { id: 'brewer',     name: 'Brewmaster',     role: 'farmer',     desc: '+30% ale and +10% tavern cheer' },
   { id: 'warden',     name: 'Warden',         role: 'guard',      desc: '+30% defense against raids' },
-  { id: 'prospector', name: 'Seer of Stone',  role: 'prospector', desc: '+30% gems and relic finds' },
-  { id: 'artisan',    name: 'Master Artisan', role: 'artisan',    desc: '+20% crafting and better masterwork odds' },
-  { id: 'lore',       name: 'Loremaster',     role: 'scribe',     desc: '+20% dwarf experience and 15% faster runes' },
-  { id: 'merchant',   name: 'Merchant Prince', role: 'poet',      desc: '+15% caravan prices and faster favor' },
+  { id: 'prospector', name: 'Seer of Stone',  role: 'miner',      desc: '+30% gems and relic finds' },
+  { id: 'artisan',    name: 'Master Artisan', role: 'smith',      desc: '+20% crafting and better masterwork odds' },
+  { id: 'lore',       name: 'Loremaster',     role: 'skald',      desc: '+20% dwarf experience and 15% faster runes' },
+  { id: 'merchant',   name: 'Merchant Prince', role: 'skald',     desc: '+15% caravan prices and faster favor' },
   { id: 'farmer',     name: 'Harvest Keeper', role: 'farmer',     desc: '+30% harvests on every farm plot' },
-  { id: 'mason',      name: 'Master Mason',   role: 'mason',      desc: '+30% building stone and finer marble' },
+  { id: 'mason',      name: 'Master Mason',   role: 'miner',      desc: '+30% building stone and finer marble' },
 ];
 export const FOUNDER_SKILL = Object.fromEntries(FOUNDER_SKILLS.map((x) => [x.id, x]));
 // the current hold's founder bonus
@@ -387,7 +385,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
     gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
-    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 1, crewFix: [], smeltFocus: null, companies: {}, quotas: { miner: 40, farmer: 16, brewer: 16, mason: 10, smith: 8, guard: 6, artisan: 4 }, migrantCarry: 0,
+    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 1, crewFix: [], smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, rolesV: 1, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -439,6 +437,7 @@ export function migrate(m) {
     }
   }
   if (!m.buffs) m.buffs = [];
+  foldRoles(m);
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
   // companies chartered before a charter brought its first hands get them now, once
@@ -450,6 +449,31 @@ export function migrate(m) {
     }
   }
   return m;
+}
+
+// the twelve old trades were folded into five: heroes take up the trade their old one became,
+// and companies of folded trades join that trade's company (every company chooses its perks afresh)
+function foldRoles(m) {
+  if (m.rolesV >= 1) return;
+  m.rolesV = 1;
+  let heroes = 0;
+  for (const d of m.dwarves || []) {
+    const to = roleOf(d.role);
+    if (to !== d.role) { d.role = to; heroes++; }
+    const lr = d.deeds && d.deeds.ledRoles;
+    if (lr) { const n = {}; for (const [k, v] of Object.entries(lr)) n[roleOf(k)] = (n[roleOf(k)] || 0) + v; d.deeds.ledRoles = n; }
+  }
+  const out = {};
+  const had = Object.entries(m.companies || {}).sort(([a], [b]) => (roleOf(a) === a ? 0 : 1) - (roleOf(b) === b ? 0 : 1));
+  for (const [role, c] of had) {
+    const to = roleOf(role), t = out[to];
+    if (!t) out[to] = { ...c, perks: [] };
+    else { t.workers += c.workers; if (t.master == null) t.master = c.master; if (c.founded && (!t.founded || c.founded < t.founded)) t.founded = c.founded; }
+  }
+  const merged = had.length - Object.keys(out).length, perks = had.some(([, c]) => (c.perks || []).some((k) => k != null));
+  m.companies = out;
+  if (m.quotas) { const q = {}; for (const [k, v] of Object.entries(m.quotas)) { const to = roleOf(k); q[to] = k === 'brewer' ? Math.max(q[to] || 0, v) : (q[to] || 0) + v; } m.quotas = q; }
+  if (heroes || merged || perks) addLedger(m, `The clan's trades are reckoned anew: miners, smiths, farmers, guards and skalds.${heroes ? ` ${heroes} hero${heroes > 1 ? 'es take' : ' takes'} up the trade nearest their old one.` : ''}${merged ? ` Companies of the same trade join together.` : ''}${perks ? ' Each company may choose its perks afresh.' : ''}`);
 }
 
 // ---------- Rates ----------
@@ -471,18 +495,20 @@ export function rates(meta) {
   const pop = population(meta);
   const m0 = 1; // morale guess for trait effects in the supply sums
   // food and ale: every dwarf eats and drinks
-  const farm = farmOutput(meta, rolePower(meta, 'farmer', m0));
+  const farmP = rolePower(meta, 'farmer', m0);
+  const farm = farmOutput(meta, farmP);
   const foodNeed = pop;
   const foodSupply = 4 + farm.made.food;
   const foodFrac = Math.min(1, foodSupply / Math.max(1, foodNeed));
-  const brewP = rolePower(meta, 'brewer', m0);
-  const brewHands = handPower(meta, 'brewer'), brewHeroes = Math.max(0, brewP - brewHands * WORKER_POWER), Lb = meta.rooms.brewery;
+  // farmers brew as well as grow
+  const brewP = farmP;
+  const brewHands = handPower(meta, 'farmer'), brewHeroes = Math.max(0, brewP - brewHands * WORKER_POWER), Lb = meta.rooms.brewery;
   const aleBase = 3 + Lb * 3 + brewHeroes * 6 * (1 + 0.05 * Lb) + BREW.hand * brewHands * (1 + BREW.perLevel * Lb);
   const aleSupply = aleBase * (0.7 + 0.3 * farm.frac.grain) * (1 + relicSum(meta, 'ale') + perkSum(meta, 'ale')) * mod(meta, 'ale') * (fsk(meta, 'brewer') ? 1.3 : 1) * hearth(meta);
   const aleNeed = pop + ds.filter((d) => d.trait === 'thirsty').length;
   const aleFrac = Math.min(1, aleSupply / Math.max(1, aleNeed));
-  // the tavern: ale plus music and poetry
-  const ent = rolePower(meta, 'musician', m0) + rolePower(meta, 'poet', m0);
+  // the tavern: ale plus the skalds' songs
+  const ent = rolePower(meta, 'skald', m0);
   const cheer = (meta.rooms.tavern * 2 + 3 * ent + 5 * meta.rooms.greathall) * aleFrac * (1 + artSum(meta, 'cheer') + perkSum(meta, 'cheer')) * (1 + 0.3 * farm.frac.honey) * (fsk(meta, 'brewer') ? 1.1 : 1);
   const tavernBonus = meta.rooms.tavern ? tavernCap(meta) * (1 - Math.exp(-cheer / (10 + pop / 4))) : 0;
   const herbs = Math.min(0.1, 0.02 * favorLevel(meta, 'elf'));
@@ -490,7 +516,8 @@ export function rates(meta) {
   const morale = Math.max(0.3, 0.55 + 0.3 * foodFrac + 0.3 * aleFrac + tavernBonus + hallSpirits(meta) + herbs + Math.min(0.12, buffSum(meta, 'cheer')) + tombMorale(meta) + holdMarks.cheer);
   const fed = 0.3 * foodFrac;
   const miners = rolePower(meta, 'miner', morale), smiths = rolePower(meta, 'smith', morale), guards = rolePower(meta, 'guard', morale);
-  const prospectors = rolePower(meta, 'prospector', morale), masons = rolePower(meta, 'mason', morale);
+  // miners turn up gems and relics as they dig (a tenth as well as a prospector once did, for gems)
+  const prospectors = 0.1 * miners;
   const global = morale * renownMult(meta);
   const mineMult = (1 + (fsk(meta, 'miner') ? 0.15 : 0) + 0.08 * runeLv(meta, 'delve') + relicSum(meta, 'ore') + artSum(meta, 'ore') + perkSum(meta, 'ore') + buffSum(meta, 'ore')) * mod(meta, 'ore');
   // miners spread over the open shafts, deepest first, up to each shaft's room for workers
@@ -523,23 +550,24 @@ export function rates(meta) {
   const forgeMult = 1 + ECON.forge * meta.rooms.forge + ECON.smith * Math.min(smiths, ECON.smithCap);
   const goldMult = (forgeMult + (fsk(meta, 'smith') ? 0.1 : 0) + 0.06 * runeLv(meta, 'trade') + relicSum(meta, 'gold') + perkSum(meta, 'gold') + artSum(meta, 'gold') + buffSum(meta, 'sell')) * mod(meta, 'gold');
   const gold = goldOreH.reduce((a, o, i) => a + (o / 3600) * layerValue(i), 0) * goldMult * goldScaleAt(meta.depth);
-  // building stone comes up with the ore; masons cut more of it, and finer
+  // building stone comes up with the ore
   const stone = [0, 0, 0, 0, 0];
-  const masonMult = (1 + 0.08 * masons) * (fsk(meta, 'mason') ? 1.3 : 1) * (1 + perkSum(meta, 'stone'));
+  const masonMult = (fsk(meta, 'mason') ? 1.3 : 1) * (1 + perkSum(meta, 'stone'));
   const fine = 1 + perkSum(meta, 'fine') + (fsk(meta, 'mason') ? 0.15 : 0);
   oreH.forEach((o, i) => { const y = stoneYield(i); for (let k = 0; k < 5; k++) stone[k] += (o * y[k] * masonMult * (k >= 2 ? fine : 1)) / 3600; });
-  // gems from the Gem Caverns and prospectors
-  const keen = ds.filter((d) => d.trait === 'keen' && d.role !== 'prospector').length * 0.5;
+  // gems from the Gem Caverns and the miners
+  const keen = ds.filter((d) => d.trait === 'keen').length * 0.5;
   const gemsH = (meta.depth >= 3 ? gemShaftH(meta) : 0) + 0.15 * Math.pow(prospectors + keen, 0.8);
   const gems = gemsH / 3600 * (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
   const G = meta.rooms.guard;
   const mercs = Math.min(1, 0.1 * favorLevel(meta, 'human'));
   const defense = (1 + holdMarks.def) * (3 + 6 * G * Math.pow(1.12, G)) * (1 + 0.15 * guards) * (1 + 0.15 * runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def') + perkSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1) * Math.max(0.5, 1 + buffSum(meta, 'def'));
   const threat = raidStrength(meta);
-  const artisans = rolePower(meta, 'artisan', morale), scribes = rolePower(meta, 'scribe', morale), poets = rolePower(meta, 'poet', morale);
+  // smiths craft; skalds sing and write
+  const artisans = smiths, skalds = rolePower(meta, 'skald', morale), scribes = skalds, poets = skalds;
   const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
-  return { ore, oreH, goldOreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, masons, artisans, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
-    relicChance: prospectors * 0.0008 * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
+  return { ore, oreH, goldOreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, skalds, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
+    relicChance: 0.0004 * Math.sqrt(miners) * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
 }
 export function raidStrength(meta) {
   const d = meta.depth;
@@ -614,7 +642,7 @@ export function away(meta, seconds, rand = Math.random) {
   // raids while away (roughly one every 2-3 hours)
   const n = Math.min(6, Math.floor(seconds / (6 * 3600) + rand())); // about four raids a day
   for (let k = 0; k < n && meta.depth >= 1; k++) p.raids.push(resolveRaid(meta, r, rand, p));
-  // prospectors may find relics
+  // the miners may find relics
   const chance = 1 - Math.pow(1 - r.relicChance, worked / 3600);
   if (rand() < chance) { const rel = findRelic(meta, rand); if (rel) p.relics.push(rel.id); }
   return p;
@@ -795,10 +823,10 @@ export function hire(meta, role, rand = Math.random) {
   meta.gold -= c;
   const d = makeDwarf(meta, rand, role);
   meta.dwarves.push(d); meta.stats.hired = (meta.stats.hired || 0) + 1;
-  addLedger(meta, `${d.name} joins the clan as a ${ROLES.find((r) => r.id === role).name.toLowerCase()}.`);
+  addLedger(meta, `${d.name} joins the clan as a ${roleName(role).toLowerCase()}.`);
   return d;
 }
-export function setRole(meta, id, role) { const d = meta.dwarves.find((x) => x.id === id); if (d) d.role = role; }
+export function setRole(meta, id, role) { const d = meta.dwarves.find((x) => x.id === id); if (d && ROLE[role]) d.role = role; }
 
 // ---------- Digging ----------
 export function digTime(meta, i) {
@@ -1026,9 +1054,9 @@ export const goodValue = (g, goldMult = 1) => (g.bars * layerValue(g.metal) * CR
 export const craftSlots = (meta) => (meta.rooms.workshop ? Math.min(6, 1 + Math.floor(meta.rooms.workshop / ECON.benchEvery)) : 0);
 export const goodUnlocked = (meta, g) => g.metal < meta.depth;
 function bestLevel(meta, role) { return meta.dwarves.filter((d) => d.role === role).reduce((a, d) => Math.max(a, dwarfLevel(d)), 0); }
-// chance of each quality for the clan's artisans
+// chance of each quality for the clan's smiths
 export function qualityOdds(meta) {
-  const s = bestLevel(meta, 'artisan') + (fsk(meta, 'artisan') ? 5 : 0);
+  const s = bestLevel(meta, 'smith') + (fsk(meta, 'artisan') ? 5 : 0);
   const mw = Math.min(0.012, 0.0002 + 0.00008 * s + 0.25 * perkSum(meta, 'mw')) * ((meta.stats && meta.stats.masterworks) ? 1 : 8), ex = 0.02 + 0.003 * s, sup = 0.08 + 0.005 * s, fine = 0.22 + 0.004 * s;
   return [Math.max(0, 1 - mw - ex - sup - fine), fine, sup, ex, mw];
 }
@@ -1162,13 +1190,13 @@ export function craftTick(meta, r, dt, rand = Math.random) {
     made[id] = (made[id] || 0) + items;
     if (mw) {
       meta.stats.masterworks = (meta.stats.masterworks || 0) + mw;
-      const maker = meta.dwarves.filter((d) => d.role === 'artisan').sort((a, b) => b.xp - a.xp)[0];
+      const maker = meta.dwarves.filter((d) => d.role === 'smith').sort((a, b) => b.xp - a.xp)[0];
       if (maker) deed(maker, 'mw', mw);
-      if (now() - (meta.lastMwNote || 0) > 3600000) meta.lastMwNote = now(), addLedger(meta, `${maker ? maker.name : 'An artisan'} crafted ${mw > 1 ? mw + ' masterwork ' + g.name.toLowerCase() : 'a masterwork ' + g.name.toLowerCase().replace(/s$/, '')}!`);
+      if (now() - (meta.lastMwNote || 0) > 3600000) meta.lastMwNote = now(), addLedger(meta, `${maker ? maker.name : 'A smith'} crafted ${mw > 1 ? mw + ' masterwork ' + g.name.toLowerCase() : 'a masterwork ' + g.name.toLowerCase().replace(/s$/, '')}!`);
     }
     // a legendary artifact, now and then, from the clan's finest hands
-    // (about one every few days per busy slot with a skilled master artisan)
-    const lead = bestLevel(meta, 'artisan');
+    // (about one every few days per busy slot with a skilled master smith)
+    const lead = bestLevel(meta, 'smith');
     if (lead >= 5 && g.metal >= 1) {
       const perHour = 0.00005 * (1 + lead / 15);
       if (rand() < 1 - Math.exp(-perHour * dt / 3600)) makeArtifact(meta, g, rand);
@@ -1182,10 +1210,10 @@ const ART_ENDS = ['breaker', 'song', 'warden', 'fall', 'heart', 'crown', 'bane',
 export const ART_STATS = ['gold', 'ore', 'def', 'cheer', 'xp', 'favor'];
 export const ART_TEXT = { gold: (v) => `+${Math.round(v * 100)}% gold`, ore: (v) => `+${Math.round(v * 100)}% ore`, def: (v) => `+${Math.round(v * 100)}% defense`, cheer: (v) => `+${Math.round(v * 100)}% tavern cheer`, xp: (v) => `+${Math.round(v * 100)}% dwarf experience`, favor: (v) => `+${Math.round(v * 100)}% caravan prices` };
 function makeArtifact(meta, g, rand) {
-  const maker = meta.dwarves.filter((d) => d.role === 'artisan').sort((a, b) => b.xp - a.xp)[0];
+  const maker = meta.dwarves.filter((d) => d.role === 'smith').sort((a, b) => b.xp - a.xp)[0];
   const title = ART_WORDS[Math.floor(rand() * ART_WORDS.length)] + ART_ENDS[Math.floor(rand() * ART_ENDS.length)];
   const stat = ART_STATS[Math.floor(rand() * ART_STATS.length)];
-  const a = { id: 'a' + (meta.nextArt = (meta.nextArt || 0) + 1), name: `“${title}”`, item: g.name.replace(/s$/, ''), maker: maker ? maker.name : 'an unknown artisan', stat, v: Math.round((0.05 + rand() * 0.07 + 0.01 * g.metal) * 100) / 100, at: now(), hold: meta.holdNo };
+  const a = { id: 'a' + (meta.nextArt = (meta.nextArt || 0) + 1), name: `“${title}”`, item: g.name.replace(/s$/, ''), maker: maker ? maker.name : 'an unknown smith', stat, v: Math.round((0.05 + rand() * 0.07 + 0.01 * g.metal) * 100) / 100, at: now(), hold: meta.holdNo };
   meta.artifacts.push(a);
   if (maker) { deed(maker, 'arts'); maker.deeds.artNames = [...(maker.deeds.artNames || []), a.name]; }
   addLedger(meta, `LEGENDARY: ${a.maker} has forged ${a.name}, a ${a.item.toLowerCase()} of unmatched craft! (${ART_TEXT[stat](a.v)} on display)`);
@@ -1268,7 +1296,7 @@ export function caravanVisit(meta, pid, rand = Math.random, pending = null, t = 
     into.gold += res.gold; into.gems += res.gems;
     if (res.bars) into.bars[metalOf(res.metal)] += res.bars;
     if (!pending) { meta.stats.goldEarned += res.gold; meta.stats.goldHold += res.gold; }
-    const poets = meta.dwarves.filter((d) => d.role === 'poet').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
+    const poets = meta.dwarves.filter((d) => d.role === 'skald').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
     meta.favor[pid] = (meta.favor[pid] || 0) + (bought.length >= 2 ? 2 : 1) * (1 + 0.1 * poets) * (fsk(meta, 'merchant') ? 1.25 : 1);
     meta.stats.trades = (meta.stats.trades || 0) + 1;
     // dwarven kin may stay on
@@ -1308,7 +1336,7 @@ function caravanCatchUp(meta, rand, pending) {
 }
 
 // =====================================================================
-// Library and scribes
+// Library and the skalds' books
 // =====================================================================
 export const BOOK_Q = ['Common', 'Fine', 'Superior', 'Exceptional', 'Masterwork', 'Legendary'];
 const BOOK_W = [1, 2, 4, 8, 20, 60];
@@ -1326,15 +1354,15 @@ export function libraryTick(meta, r, dt, rand = Math.random) {
   const fr = r.farm ? r.farm.frac : { paper: 0, wax: 0, vellum: 0 };
   meta.bookProgress = (meta.bookProgress || 0) + Math.pow(r.scribes, 0.7) * (1 + fr.paper + 0.3 * fr.wax) * (1 + perkSum(meta, 'books')) * dt / 86400; // about one book per scribe per day (faster with paper and candles)
   let n = 0;
-  const s = bestLevel(meta, 'scribe') + Math.round(4 * fr.vellum); // fine vellum makes for finer books
+  const s = bestLevel(meta, 'skald') + Math.round(4 * fr.vellum); // fine vellum makes for finer books
   while (meta.bookProgress >= 1) {
     meta.bookProgress -= 1; n++;
     const leg = Math.min(0.01, 0.0005 * s), mw = Math.min(0.06, 0.003 + 0.0015 * s), ex = 0.04 + 0.004 * s, sup = 0.12 + 0.006 * s, fine = 0.3 + 0.004 * s;
     const x = rand();
     const q = x < leg ? 5 : x < leg + mw ? 4 : x < leg + mw + ex ? 3 : x < leg + mw + ex + sup ? 2 : x < leg + mw + ex + sup + fine ? 1 : 0;
     meta.books[q]++;
-    { const sc0 = meta.dwarves.filter((d) => d.role === 'scribe').sort((a, b) => b.xp - a.xp)[0]; if (sc0) { deed(sc0, 'books'); if (q >= 4) deed(sc0, 'lbooks'); } }
-    if (q >= 4) { const sc = meta.dwarves.filter((d) => d.role === 'scribe').sort((a, b) => b.xp - a.xp)[0]; addLedger(meta, `${sc ? sc.name : 'A scribe'} finished a ${BOOK_Q[q].toLowerCase()} book${q === 5 ? '. Scholars will speak of it for ages' : ''}!`); }
+    { const sc0 = meta.dwarves.filter((d) => d.role === 'skald').sort((a, b) => b.xp - a.xp)[0]; if (sc0) { deed(sc0, 'books'); if (q >= 4) deed(sc0, 'lbooks'); } }
+    if (q >= 4) { const sc = meta.dwarves.filter((d) => d.role === 'skald').sort((a, b) => b.xp - a.xp)[0]; addLedger(meta, `${sc ? sc.name : 'A skald'} finished a ${BOOK_Q[q].toLowerCase()} book${q === 5 ? '. Scholars will speak of it for ages' : ''}!`); }
   }
   return n;
 }
@@ -1356,8 +1384,8 @@ export const INTERRO = [
   { id: 'maps',  name: 'Tunnel maps', text: (m) => `the current dig ${Math.round(6 * m)} hours shorter (or gems if none)` },
 ];
 export const INTERRO_TIER = [{ name: 'A little', mult: 1, base: 0.65, brk: 0.03 }, { name: 'Much', mult: 2.2, base: 0.4, brk: 0.1 }, { name: 'Everything', mult: 4, base: 0.2, brk: 0.25 }];
-// pressing hard stirs the cells: a chance the captives rise up (jailers and their perks calm them)
-export function interroBreakChance(meta, tier) { return INTERRO_TIER[tier].brk * (1 - Math.min(0.6, 0.12 * Math.sqrt(rolePower(meta, 'jailer', 1)))) * (1 - Math.min(0.8, 0.5 * perkSum(meta, 'breakout'))); }
+// pressing hard stirs the cells: a chance the captives rise up (guards and their perks calm them)
+export function interroBreakChance(meta, tier) { return INTERRO_TIER[tier].brk * (1 - Math.min(0.6, 0.12 * Math.sqrt(rolePower(meta, 'guard', 1)))) * (1 - Math.min(0.8, 0.5 * perkSum(meta, 'breakout'))); }
 export const INTERRO_K = Object.fromEntries(INTERRO.map((x) => [x.id, x]));
 function capture(meta, foe, li, rand, n = 1) {
   meta.prisoners = (meta.prisoners || []).filter((p) => p.until > now());
@@ -1370,9 +1398,9 @@ function capture(meta, foe, li, rand, n = 1) {
 }
 export const prisonerCount = (meta) => (meta.prisoners || []).filter((p) => p.until > now()).length;
 export const prisoners = (meta) => (meta.prisoners || []).filter((p) => p.until > now());
-// jailers (and the Warden founder) make questioning work
+// guards (and the Warden founder) make questioning work
 export function interroChance(meta, tier) {
-  const j = rolePower(meta, 'jailer', 1);
+  const j = rolePower(meta, 'guard', 1);
   return Math.max(0.02, Math.min(0.95, INTERRO_TIER[tier].base + Math.min(0.3, 0.07 * Math.sqrt(j)) + perkSum(meta, 'interro') + (fsk(meta, 'warden') ? 0.05 : 0)));
 }
 export function interrogate(meta, pid, tier, rand = Math.random) {
@@ -1391,7 +1419,7 @@ export function interrogate(meta, pid, tier, rand = Math.random) {
       if (meta.dig) { const cut = Math.min((meta.dig.endAt - now()) * 0.5, 6 * m * 3600000); meta.dig.endAt -= Math.max(0, cut); res.cut = cut / 1000; }
       else { res.gems = Math.round(3 * m); meta.gems += res.gems; }
     }
-    const j = meta.dwarves.filter((d) => d.role === 'jailer').sort((a, b) => b.xp - a.xp)[0];
+    const j = meta.dwarves.filter((d) => d.role === 'guard').sort((a, b) => b.xp - a.xp)[0];
     if (j) deed(j, 'interro');
     life(meta, 'interro');
     addLedger(meta, `The captive ${p.foe.toLowerCase().replace(/s$/, '')} talked: ${INTERRO_K[kind].name.toLowerCase()}.`);
@@ -1431,11 +1459,11 @@ export function ransom(meta, pid) {
   addLedger(meta, `The captive ${p.foe.toLowerCase().replace(/s$/, '')} was ransomed back to their kin for ${fmtShort(v.gold)} gold${v.gems ? ` and ${v.gems} gems` : ''}.`);
   return v;
 }
-// prisoners plot their escape; jailers keep them in
+// prisoners plot their escape; guards keep them in
 export function breakoutChance(meta) {
   const n = prisonerCount(meta);
   if (!n) return 0;
-  return Math.min(0.5, 0.03 * n * (1 - Math.min(0.8, perkSum(meta, 'breakout'))) / (1 + 0.6 * Math.sqrt(rolePower(meta, 'jailer', 1))));
+  return Math.min(0.5, 0.03 * n * (1 - Math.min(0.8, perkSum(meta, 'breakout'))) / (1 + 0.6 * Math.sqrt(rolePower(meta, 'guard', 1))));
 }
 export const jailMult = (meta) => 1 - Math.min(0.45, 0.04 * prisonerCount(meta));
 
@@ -1445,7 +1473,7 @@ export const jailMult = (meta) => 1 - Math.min(0.45, 0.04 * prisonerCount(meta))
 export const CROPS = [
   { id: 'mushroom', name: 'Cave mushrooms', desc: 'Food for the clan', makes: { food: 1 }, color: '#c98a5c' },
   { id: 'barley',   name: 'Barley',         desc: 'Grain for the brewery: more ale', makes: { grain: 1 }, color: '#e8c25a' },
-  { id: 'reeds',    name: 'Paper reeds',    desc: 'Paper for the scribes: books come faster', makes: { paper: 1 }, color: '#8fbf6a' },
+  { id: 'reeds',    name: 'Paper reeds',    desc: 'Paper for the skalds: books come faster', makes: { paper: 1 }, color: '#8fbf6a' },
   { id: 'goats',    name: 'Goats',          desc: 'Cheese to eat, and vellum for finer books', makes: { food: 0.5, vellum: 0.3 }, color: '#e9e2d4' },
   { id: 'bees',     name: 'Beehives',       desc: 'Honey for mead in the tavern, wax for library candles', makes: { honey: 0.5, wax: 0.5 }, color: '#ffc52e' },
   { id: 'flax',     name: 'Flax',           desc: 'Linen garments to sell to caravans', makes: { flax: 0.5 }, color: '#7fa8ff' },
@@ -1455,7 +1483,7 @@ export const CROP = Object.fromEntries(CROPS.map((c) => [c.id, c]));
 export const farmPlots = (meta) => (meta.rooms.farm ? Math.min(8, 1 + Math.floor(meta.rooms.farm / 3)) : 0);
 export function farmNeeds(meta) {
   const pop = population(meta);
-  const scribes = meta.dwarves.filter((d) => d.role === 'scribe').length + ((meta.companies && meta.companies.scribe) ? meta.companies.scribe.workers : 0);
+  const scribes = meta.dwarves.filter((d) => d.role === 'skald').length + ((meta.companies && meta.companies.skald) ? meta.companies.skald.workers : 0);
   return {
     food: Math.max(0, pop - 4),
     grain: 1 + meta.rooms.brewery * 1.5,
@@ -1467,7 +1495,7 @@ export function farmNeeds(meta) {
   };
 }
 let farmersNow = 0;
-// food and ale: tunable so a hold of any size can feed itself with a fair share of farmers and brewers
+// food and ale: tunable so a hold of any size can feed itself with a fair share of farmers
 export const FARM = { plot: 1, perLevel: 0.2, hand: 1.0 };
 export const BREW = { hand: 1.2, perLevel: 0.03 };
 // a company's hands, weighted by its rank and master
@@ -1538,7 +1566,7 @@ export const TUTORIAL = [
   { reward: { gold: 20, copper: 10, stone: 40 }, title: 'Plant the Farms', text: 'Farms grow food, barley, honey and more. A well-fed, well-watered clan works harder.', tab: 'hold', target: 'room-farm', done: (m) => m.rooms.farm >= 1 },
   { reward: { gold: 20 }, title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', tab: 'hold', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
   { reward: { gold: 15 }, title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', tab: 'hold', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },
-  { reward: { gold: 40 }, title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Artisans turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', tab: 'hold', target: 'room-workshop', done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
+  { reward: { gold: 40 }, title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Smiths turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', tab: 'hold', target: 'room-workshop', done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
   { reward: { gold: 200 }, title: 'Charter a company', text: 'Build the Guild Hall and charter your first company: a band of workers in one trade, led by a hero. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', tab: (m) => (m.rooms.guildhall ? 'clan' : 'hold'), target: (m) => (m.rooms.guildhall ? 'charter' : 'room-guildhall'), done: (m) => Object.keys(m.companies || {}).length >= 1, needs: (m) => m.depth >= 4, wait: 'Unlocks when you reach the Silver Deep.' },
   { title: 'The daily rhythm', text: 'That’s the loop: come back once or twice a day, collect the haul, spend it, and leave. Dig ever deeper. The Deep provides.', tab: 'hold', target: null, done: () => false, final: true },
 ];
@@ -1577,18 +1605,11 @@ export const charterCost = (meta) => Math.round(2000 * Math.pow(1.6, Object.keys
 // perks: one choice at each rank
 const P = (name, desc, eff) => ({ name, desc, eff });
 export const PERKS = {
-  miner:      [[P('Deep Veins', '+10% ore', { ore: 0.1 }), P('Ore Sense', '+25% gems', { gems: 0.25 })], [P('Night Shift', '+1 h storeroom time', { cap: 1 }), P('Strong Backs', '+10% ore', { ore: 0.1 })], [P('Seam Masters', '+15% ore', { ore: 0.15 }), P('Treasure Nose', '+40% gems', { gems: 0.4 })], [P('Mountain Shakers', '+25% ore', { ore: 0.25 }), P('Endless Shifts', '+3 h storeroom time', { cap: 3 })]],
-  smith:      [[P('Hot Furnaces', '+15% smelting', { smelt: 0.15 }), P('Fine Work', '+5% gold', { gold: 0.05 })], [P('Bellows Masters', '+15% smelting', { smelt: 0.15 }), P('Goldsmiths', '+8% gold', { gold: 0.08 })], [P('Ember Crucibles', '+25% smelting', { smelt: 0.25 }), P('Master Assayers', '+12% gold', { gold: 0.12 })], [P('Forge of Ages', '+40% smelting', { smelt: 0.4 }), P('Kingsmiths', '+20% gold', { gold: 0.2 })]],
-  brewer:     [[P('Strong Ale', '+15% ale', { ale: 0.15 }), P('Merry Cellars', '+15% tavern cheer', { cheer: 0.15 })], [P('Deep Casks', '+20% ale', { ale: 0.2 }), P('Songs and Toasts', '+25% tavern cheer', { cheer: 0.25 })], [P('Mead Halls', '+30% ale', { ale: 0.3 }), P('Famous Brews', '+2 migrants a day', { migrants: 2 })], [P('Brew of Legends', '+40% ale', { ale: 0.4 }), P('Feast Masters', '+50% tavern cheer', { cheer: 0.5 })]],
-  farmer:     [[P('Rich Loam', '+15% harvests', { harvest: 0.15 }), P('Hearty Stews', '+10% harvests', { harvest: 0.1 })], [P('Cavern Orchards', '+20% harvests', { harvest: 0.2 }), P('Root Cellars', '+1 h storeroom time', { cap: 1 })], [P('Glowcap Groves', '+30% harvests', { harvest: 0.3 }), P('Granaries', '+2 migrants a day', { migrants: 2 })], [P('Endless Fields', '+40% harvests', { harvest: 0.4 }), P('Feast Days', '+20% tavern cheer', { cheer: 0.2 })]],
-  mason:      [[P('Sharp Chisels', '+15% stone', { stone: 0.15 }), P('Fine Cutting', '+15% marble', { fine: 0.15 })], [P('Quarrymen', '+20% stone', { stone: 0.2 }), P('Master Builders', '−10% stone for rooms', { stoneCheap: 0.1 })], [P('Stone Singers', '+30% stone', { stone: 0.3 }), P('Marble Eyes', '+30% marble', { fine: 0.3 })], [P('Mountain Carvers', '+40% stone', { stone: 0.4 }), P('Grand Architects', '−20% stone for rooms', { stoneCheap: 0.2 })]],
-  guard:      [[P('Shield Wall', '+20% defense', { def: 0.2 }), P('Watchful', '+10% defense', { def: 0.1 })], [P('Iron Discipline', '+25% defense', { def: 0.25 }), P('Wardens', '+25% defense', { def: 0.25 })], [P('Hammerguard', '+40% defense', { def: 0.4 }), P('Bounty Hunters', '+10% gold', { gold: 0.1 })], [P('Unbreakable', '+60% defense', { def: 0.6 }), P('Legion of the Gate', '+40% defense', { def: 0.4 })]],
-  prospector: [[P('Keen Eyes', '+30% gems', { gems: 0.3 }), P('Old Maps', '+10% ore', { ore: 0.1 })], [P('Gem Hounds', '+40% gems', { gems: 0.4 }), P('Lucky Strikes', '+10% ore', { ore: 0.1 })], [P('Seers', '+60% gems', { gems: 0.6 }), P('Vein Readers', '+15% ore', { ore: 0.15 })], [P('Stone Whisperers', '+100% gems', { gems: 1 }), P('Mother Lodes', '+25% ore', { ore: 0.25 })]],
-  artisan:    [[P('Steady Hands', '+15% crafting', { craft: 0.15 }), P('Eye for Detail', 'better masterwork odds', { mw: 0.003 })], [P('Workshops', '+25% crafting', { craft: 0.25 }), P('Masters’ Marks', 'better masterwork odds', { mw: 0.005 })], [P('Guild Standards', '+40% crafting', { craft: 0.4 }), P('Legend Makers', 'better masterwork odds', { mw: 0.008 })], [P('Halls of Craft', '+60% crafting', { craft: 0.6 }), P('Artisans of Ages', 'better masterwork odds', { mw: 0.012 })]],
-  musician:   [[P('Drums and Horns', '+20% cheer', { cheer: 0.2 }), P('Wandering Bards', '+1 migrant a day', { migrants: 1 })], [P('Choirs', '+30% cheer', { cheer: 0.3 }), P('Ballads of the Hold', '+2 migrants a day', { migrants: 2 })], [P('Great Organ', '+40% cheer', { cheer: 0.4 }), P('Famed Halls', '+3 migrants a day', { migrants: 3 })], [P('Songs Eternal', '+60% cheer', { cheer: 0.6 }), P('Legend of the Hold', '+5 migrants a day', { migrants: 5 })]],
-  poet:       [[P('Silver Tongues', '+5% caravan prices', { favor: 0.05 }), P('Sagas', '+15% cheer', { cheer: 0.15 })], [P('Envoys', '+8% caravan prices', { favor: 0.08 }), P('Epics', '+25% cheer', { cheer: 0.25 })], [P('Court Poets', '+12% caravan prices', { favor: 0.12 }), P('Chroniclers', '+20% dwarf experience', { xp: 0.2 })], [P('Voices of Kings', '+20% caravan prices', { favor: 0.2 }), P('Living Legends', '+40% dwarf experience', { xp: 0.4 })]],
-  jailer:     [[P('Iron Keys', '−25% prison breaks', { breakout: 0.25 }), P('Hard Questions', '+5% interrogation success', { interro: 0.05 })], [P('Double Locks', '−25% prison breaks', { breakout: 0.25 }), P('Cunning Questions', '+8% interrogation success', { interro: 0.08 })], [P('Deep Cells', 'the jail holds 50% more', { cells: 0.5 }), P('Truth Seekers', '+12% interrogation success', { interro: 0.12 })], [P('The Pit', '−50% prison breaks', { breakout: 0.5 }), P('Masters of Secrets', '+15% interrogation success', { interro: 0.15 })]],
-  scribe:     [[P('Quick Quills', '+20% books', { books: 0.2 }), P('Tutors', '+10% dwarf experience', { xp: 0.1 })], [P('Scriptoria', '+30% books', { books: 0.3 }), P('Academies', '+15% dwarf experience', { xp: 0.15 })], [P('Grand Archives', '+50% books', { books: 0.5 }), P('Rune Scholars', '+25% dwarf experience', { xp: 0.25 })], [P('Libraries of Ages', '+80% books', { books: 0.8 }), P('Sages', '+40% dwarf experience', { xp: 0.4 })]],
+  miner:  [[P('Deep Veins', '+10% ore', { ore: 0.1 }), P('Ore Sense', '+30% gems', { gems: 0.3 })], [P('Quarrymen', '+20% building stone', { stone: 0.2 }), P('Strong Backs', '+10% ore', { ore: 0.1 })], [P('Seam Masters', '+15% ore', { ore: 0.15 }), P('Treasure Nose', '+60% gems', { gems: 0.6 })], [P('Mountain Shakers', '+25% ore', { ore: 0.25 }), P('Grand Architects', '−20% stone for rooms', { stoneCheap: 0.2 })]],
+  smith:  [[P('Hot Furnaces', '+15% smelting', { smelt: 0.15 }), P('Steady Hands', '+15% crafting', { craft: 0.15 })], [P('Goldsmiths', '+8% gold', { gold: 0.08 }), P('Masters’ Marks', 'better masterwork odds', { mw: 0.005 })], [P('Ember Crucibles', '+25% smelting', { smelt: 0.25 }), P('Guild Standards', '+40% crafting', { craft: 0.4 })], [P('Kingsmiths', '+20% gold', { gold: 0.2 }), P('Halls of Craft', '+60% crafting', { craft: 0.6 })]],
+  farmer: [[P('Rich Loam', '+15% harvests', { harvest: 0.15 }), P('Strong Ale', '+20% ale', { ale: 0.2 })], [P('Cavern Orchards', '+20% harvests', { harvest: 0.2 }), P('Root Cellars', '+1 h storeroom time', { cap: 1 })], [P('Glowcap Groves', '+30% harvests', { harvest: 0.3 }), P('Famous Brews', '+2 migrants a day', { migrants: 2 })], [P('Endless Fields', '+40% harvests', { harvest: 0.4 }), P('Feast Masters', '+40% tavern cheer', { cheer: 0.4 })]],
+  guard:  [[P('Shield Wall', '+20% defense', { def: 0.2 }), P('Iron Keys', '−30% prison breaks', { breakout: 0.3 })], [P('Iron Discipline', '+25% defense', { def: 0.25 }), P('Hard Questions', '+8% interrogation success', { interro: 0.08 })], [P('Hammerguard', '+40% defense', { def: 0.4 }), P('Deep Cells', 'the jail holds 50% more', { cells: 0.5 })], [P('Unbreakable', '+60% defense', { def: 0.6 }), P('Bounty Hunters', '+10% gold', { gold: 0.1 })]],
+  skald:  [[P('Silver Tongues', '+5% caravan prices', { favor: 0.05 }), P('Drums and Horns', '+20% tavern cheer', { cheer: 0.2 })], [P('Scriptoria', '+30% books', { books: 0.3 }), P('Ballads of the Hold', '+2 migrants a day', { migrants: 2 })], [P('Court Poets', '+12% caravan prices', { favor: 0.12 }), P('Songs Eternal', '+40% tavern cheer', { cheer: 0.4 })], [P('Voices of Kings', '+20% caravan prices', { favor: 0.2 }), P('Sages', '+40% dwarf experience', { xp: 0.4 })]],
 };
 export function perkSum(meta, key) {
   if (!meta || !meta.companies) return 0;
@@ -1617,7 +1638,7 @@ export function charter(meta, role, masterId) {
   // the charter brings its first hands with it, as many as the bunks can hold
   const hands = Math.min(CHARTER_HANDS, handRoom(meta));
   meta.companies[role] = { workers: hands, master: masterId ?? null, perks: [], founded: now() };
-  addLedger(meta, `The ${ROLES.find((x) => x.id === role).name}s’ company is chartered${hands ? `, and ${hands} hand${hands > 1 ? 's' : ''} sign${hands > 1 ? '' : 's'} on at once` : ''}.`);
+  addLedger(meta, `The ${roleName(role)}s’ company is chartered${hands ? `, and ${hands} hand${hands > 1 ? 's' : ''} sign${hands > 1 ? '' : 's'} on at once` : ''}.`);
   return hands || true;
 }
 export const CHARTER_HANDS = 5;
@@ -1750,7 +1771,7 @@ function kill(meta, d, cause, wound = null, rand = Math.random) {
   // the company they led longest (still named as it stood when they fell)
   const lr = Object.entries((d.deeds || {}).ledRoles || {}).sort((a, b) => b[1] - a[1])[0];
   if (lr && meta.companies[lr[0]]) rec.company = { role: lr[0], hold: meta.holdNo, name: companyName(meta, lr[0]) };
-  else if (lr) rec.company = { role: lr[0], hold: meta.holdNo, name: `${ROLES.find((x) => x.id === lr[0]).name}s’ company` };
+  else if (lr) rec.company = { role: lr[0], hold: meta.holdNo, name: `${roleName(lr[0])}s’ company` };
   if (wound) rec.wound = { text: wound.text, key: wound.key };
   rec.marks = (d.marks || []).map((m) => ({ id: m.id }));
   rec.tales = (d.tales || []).map((x) => x.text);
@@ -1877,7 +1898,8 @@ export function renownScore(rec) {
 }
 const TITLES = [[0, 'A dwarf of obscurity'], [6, 'A dwarf of little renown'], [15, 'A steady hand of the hold'], [35, 'Honored among the clan'], [70, 'A hero of the hold'], [140, 'Remembered in song'], [300, 'A legend of the Deep']];
 export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of TITLES) if (score >= n) t = s; return t; }
-const ROLE_NAMES = { miner: 'miner', smith: 'smith', brewer: 'brewer', guard: 'guard', prospector: 'prospector', artisan: 'artisan', musician: 'musician', poet: 'poet', scribe: 'scribe', farmer: 'farmer', mason: 'mason', jailer: 'jailer' };
+// the fallen keep the trade they had in life, old trades included
+const ROLE_NAMES = { miner: 'miner', smith: 'smith', brewer: 'brewer', guard: 'guard', prospector: 'prospector', artisan: 'artisan', musician: 'musician', poet: 'poet', scribe: 'scribe', farmer: 'farmer', mason: 'mason', jailer: 'jailer', skald: 'skald' };
 export function epitaph(rec) {
   const x = rec.deeds || {}, lines = [];
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
@@ -1910,7 +1932,7 @@ export function tombMorale(meta) {
 }
 // ---------- Day-to-day danger ----------
 // wounds a day for an unprotected hero at their work, before the depth makes it worse
-const WORK_RISK = { miner: 0.016, prospector: 0.013, mason: 0.011, smith: 0.008, guard: 0.006, jailer: 0.006, farmer: 0.005, brewer: 0.005, artisan: 0.005, poet: 0.003, musician: 0.003, scribe: 0.002 };
+const WORK_RISK = { miner: 0.016, smith: 0.008, guard: 0.006, farmer: 0.005, skald: 0.003 };
 // the deeper the hold, the more dangerous everything is
 export const depthDanger = (meta) => 0.15 * Math.pow(Math.min(meta.depth, 6), 1.3) + 0.12 * Math.max(0, meta.depth - 6);
 export const workRisk = (meta, d) => (WORK_RISK[d.role] || 0.003) * depthDanger(meta);
@@ -1935,7 +1957,7 @@ export function perilTick(meta, r, dt, rand = Math.random) {
   // dangerous work
   for (const d of meta.dwarves.slice()) {
     if (isHurt(d) || d.away || rand() >= chance(workRisk(meta, d) * injuryResist(meta, d) * (1 + markEffects(meta, d).workRisk))) continue;
-    const cause = { miner: 'a cave-in', mason: 'a falling block', prospector: 'a cave-in', smith: 'a forge accident', guard: 'a training bout', farmer: 'a farm accident', brewer: 'a brewery accident', jailer: 'a prisoner’s blade', artisan: 'a workshop accident' }[d.role] || 'a nasty fall';
+    const cause = { miner: 'a cave-in', mason: 'a falling block', prospector: 'a cave-in', smith: 'a forge accident', guard: 'a training bout', farmer: 'a farm accident', brewer: 'a brewery accident', jailer: 'a prisoner’s blade', artisan: 'a workshop accident', skald: 'a tavern brawl' }[d.role] || 'a nasty fall';
     const h = hurtHero(meta, d, cause, rand, GRAVE.work, 1, W.WORK_CAUSE[d.role] || 'fall');
     if (h) ev.push({ name: d.name, cause, ...h });
   }
@@ -1976,7 +1998,7 @@ export function perilTick(meta, r, dt, rand = Math.random) {
   }
   return ev;
 }
-// captives fight their way out; jailers and guards stand in the way
+// captives fight their way out; the guards stand in the way
 export function prisonBreak(meta, rand = Math.random, extra = null) {
   const ev = [];
   const ps = prisoners(meta);
@@ -1987,7 +2009,7 @@ export function prisonBreak(meta, rand = Math.random, extra = null) {
   addLedger(meta, `A prison break! ${lost} captive${lost > 1 ? 's' : ''} fought their way out${extra ? ` (${extra})` : ''}.`);
   ev.push({ breakout: lost });
   for (const d of meta.dwarves.slice()) {
-    const base = d.role === 'jailer' ? 0.35 : d.role === 'guard' ? 0.15 : 0;
+    const base = d.role === 'guard' ? 0.2 : 0;
     if (base && !isHurt(d) && !d.away && rand() < base * injuryResist(meta, d)) { const h = hurtHero(meta, d, 'a prison break', rand, GRAVE.breakout, 1, 'breakout'); if (h) ev.push({ name: d.name, cause: 'a prison break', ...h }); }
   }
   return ev;
@@ -1996,7 +2018,7 @@ export function prisonBreak(meta, rand = Math.random, extra = null) {
 export function companyName(meta, role) {
   const c = meta.companies[role];
   const R = RANKS[rankOf(c ? c.workers : 0)];
-  return `${ROLES.find((x) => x.id === role).name}s’ ${R.name}`;
+  return `${roleName(role)}s’ ${R.name}`;
 }
 
 // ---------- Dangers of the deep ----------
@@ -2012,13 +2034,13 @@ function loseHands(meta, n, roles = null) {
   for (const [, c] of cs) { const k = Math.min(c.workers, Math.round(n * c.workers / Math.max(1, total))); c.workers -= k; lost += k; }
   return lost;
 }
-// a shaft gives way: miners and prospectors are buried
+// a shaft gives way: miners are buried
 export function collapse(meta, rand = Math.random) {
   const ev = [];
   const where = layer(Math.max(0, meta.depth - 1 - Math.floor(rand() * Math.min(3, meta.depth)))).name;
-  const pool = meta.dwarves.filter((d) => (d.role === 'miner' || d.role === 'prospector' || d.role === 'mason') && !isHurt(d));
+  const pool = meta.dwarves.filter((d) => d.role === 'miner' && !isHurt(d));
   const n = Math.min(pool.length, 1 + Math.floor(rand() * 3));
-  const hands = loseHands(meta, Math.round(((meta.companies.miner || { workers: 0 }).workers) * (0.01 + 0.03 * rand())), ['miner', 'mason', 'prospector']);
+  const hands = loseHands(meta, Math.round(((meta.companies.miner || { workers: 0 }).workers) * (0.01 + 0.03 * rand())), ['miner']);
   addLedger(meta, `A collapse in the ${where}!${hands ? ` ${hands} hand${hands > 1 ? 's' : ''} lost beneath the rock.` : ''}`);
   ev.push({ event: 'collapse', where, hands });
   for (let k = 0; k < n; k++) {
@@ -2178,7 +2200,7 @@ const passiveRemedy = (meta, kind) => {
   switch (kind) {
     case 'infirmary': return meta.rooms.infirmary >= 5;
     case 'infirmary3': return meta.rooms.infirmary >= 3;
-    case 'tavern': return meta.rooms.tavern >= 4 && (meta.dwarves.some((x) => x.role === 'musician' || x.role === 'poet') || !!(meta.companies && (meta.companies.musician || meta.companies.poet)));
+    case 'tavern': return meta.rooms.tavern >= 4 && (meta.dwarves.some((x) => x.role === 'skald') || !!(meta.companies && meta.companies.skald));
     case 'ale': return meta.rooms.brewery >= 3;
     case 'honey': return plotCrops(meta).includes('bees');
     case 'food': return meta.rooms.farm >= 6;
@@ -2265,14 +2287,14 @@ export const NEW_ROOM_SECS = { infirmary: 1800, jail: 1800, guildhall: 7200, run
 // re-facing the hall in finer stone
 export const REFACE = { 24: { secs: 43200, stone: 'white marble' }, 49: { secs: 86400, stone: 'green marble' }, 99: { secs: 172800, stone: 'gold-veined marble' } };
 export const GRAND_SECS = [7200, 28800, 86400, 259200, 604800];
-// how long the upgrade from level L takes, before masons speed it (0 = at once)
+// how long the upgrade from level L takes, before the miners speed it (0 = at once)
 export function baseBuildTime(id, L) {
   if (ROOM[id].grand) return GRAND_SECS[L] || 0;
   if (L === 0 && NEW_ROOM_SECS[id]) return NEW_ROOM_SECS[id];
   return REFACE[L] ? REFACE[L].secs : 0;
 }
-// masons speed the work: up to half the time with a great many of them
-export const masonSpeed = (meta) => Math.max(0.5, 1 / (1 + 0.02 * rolePower(meta, 'mason', 1)));
+// miners cut the stone and speed the work: up to half the time with a great many of them
+export const masonSpeed = (meta) => Math.max(0.5, 1 / (1 + 0.005 * rolePower(meta, 'miner', 1)));
 export const buildTime = (meta, id, L) => { const b = baseBuildTime(id, L); return b ? Math.round(b * masonSpeed(meta)) : 0; };
 export const buildKind = (id, L) => (ROOM[id].grand ? 'grand' : L === 0 ? 'new' : 'reface');
 export const buildOf = (meta, id) => (meta.builds || []).find((b) => b.room === id);
@@ -2425,7 +2447,7 @@ export const atHome = (d) => !isHurt(d) && !d.away;
 const capF = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 const goldH = (meta, r) => Math.max(30, r.gold * 3600);
 const pick1 = (a, rand) => a[Math.floor(rand() * a.length)];
-const ROLE_A = { miner: 'a miner', smith: 'a smith', brewer: 'a brewer', guard: 'a guard', prospector: 'a prospector', artisan: 'an artisan', musician: 'a musician', poet: 'a poet', scribe: 'a scribe', farmer: 'a farmer', mason: 'a mason', jailer: 'a jailer' };
+const ROLE_A = { miner: 'a miner', smith: 'a smith', brewer: 'a brewer', guard: 'a guard', prospector: 'a prospector', artisan: 'an artisan', musician: 'a musician', poet: 'a poet', scribe: 'a scribe', farmer: 'a farmer', mason: 'a mason', jailer: 'a jailer', skald: 'a skald' };
 const whoText = (who) => who.split('|').map((k) => ROLE_A[k] || `someone ${(TRAITS[k] ? TRAITS[k].name : k).toLowerCase()}`).join(' or ');
 // what a wound key reads as in the chronicle and on a tomb
 const CAUSE_TEXT = { goblin: 'goblins', kobold: 'kobolds', spider: 'a cave spider', troll: 'a troll', crawler: 'a deep crawler', worm: 'a tunnel worm', drake: 'a drake', wraith: 'an ember wraith', ghoul: 'ash ghouls', wight: 'a stone wight', drowned: 'the drowned dead', stalker: 'a crystal stalker', hollow: 'the Hollow Ones', nameless: 'the Nameless Deep', wyrm: 'an elder wyrm', cavein: 'a cave-in', block: 'a falling block', forge: 'fire', farm: 'a farm accident', brew: 'a brewery accident', training: 'a training bout', craft: 'a workshop accident', prisoner: 'a prisoner', fall: 'a fall', brawl: 'a brawl', breakout: 'a prison break', collapse: 'a collapse', fever: 'a fever', horror: 'a thing from the deep', beast: 'a wild beast' };
@@ -2468,7 +2490,7 @@ function condCheck(meta, cond, chain = false, rand = Math.random) {
 function makeCtx(meta, rand, chk, saved = null) {
   const c = saved ? { ...saved } : {};
   const d = chk.hero || (saved && meta.dwarves.find((x) => x.id === saved.heroId && !x.away)) || heroPick(meta, chk.pref, rand);
-  if (d) { c.heroId = d.id; c.hero = d.name; c.role = (ROLES.find((x) => x.id === d.role) || { name: '' }).name.toLowerCase(); c.g = d.gender; }
+  if (d) { c.heroId = d.id; c.hero = d.name; c.role = roleName(d.role).toLowerCase(); c.g = d.gender; }
   const d2 = heroPick(meta, null, rand, d ? [d.id] : []);
   if (!c.hero2) c.hero2 = d2 ? d2.name : 'a young miner';
   const L = layer(meta.depth - 1);
@@ -2729,7 +2751,7 @@ function applyFx(meta, fx, info, rand, r = rates(meta)) {
       if (rand() < +m[1] / 100) { const rel = findRelic(meta, rand); if (rel) chips.push({ good: true, text: `Relic found: ${rel.name} (${RELIC_TEXT[rel.stat](rel.v)})` }); }
     } else if (tk === 'hero') {
       if (heroRoom(meta)) {
-        const role = pick1(['miner', 'miner', 'mason', 'smith', 'farmer', 'brewer', 'guard', 'prospector'], rand);
+        const role = pick1(['miner', 'miner', 'miner', 'smith', 'farmer', 'farmer', 'guard', 'skald'], rand);
         const d = makeDwarf(meta, rand, role); meta.dwarves.push(d);
         addLedger(meta, `${d.name} joins the clan as a ${role}.`);
         chips.push({ good: true, hero: true, text: `${d.name} joins the clan` });
@@ -3132,7 +3154,7 @@ export function notifyPlan(meta, on = () => true) {
     const R = ROOM[b.room]; if (!R) continue;
     add('build', end, `🏗 ${R.name} finished`, b.kind === 'new' ? `The builders have finished the ${R.name}.` : `The builders have raised the ${R.name} to level ${b.from + 1}.`);
   }
-  for (const j of meta.commissions || []) { const d = meta.dwarves.find((x) => x.id === j.hero); if (TRINKET[j.kind]) add('build', j.end, `💍 ${TRINKET[j.kind].name} finished`, `The artisans have finished it${d ? ` for ${d.name}` : ''}. Come and see how fine it is.`); }
+  for (const j of meta.commissions || []) { const d = meta.dwarves.find((x) => x.id === j.hero); if (TRINKET[j.kind]) add('build', j.end, `💍 ${TRINKET[j.kind].name} finished`, `The smiths have finished it${d ? ` for ${d.name}` : ''}. Come and see how fine it is.`); }
   // the dig
   if (meta.dig) add('dig', meta.dig.endAt, '⛏ The miners broke through', `They have reached ${layer(meta.dig.layer).name}. Come and see what they found.`);
   // parties on the road
@@ -3196,7 +3218,7 @@ export function canCommission(meta, d) {
   if (!meta.rooms.workshop) return { ok: false, why: 'Needs the Craft Hall' };
   const cs = meta.commissions || [];
   if (cs.some((c) => c.hero === d.id)) return { ok: false, why: 'Already being made' };
-  if (cs.length >= commissionSlots(meta)) return { ok: false, why: 'The artisans are busy' };
+  if (cs.length >= commissionSlots(meta)) return { ok: false, why: 'The smiths are busy' };
   const c = trinketCost(meta);
   if (meta.gold < c.gold || meta.gems < c.gems || meta.bars[c.bars.m] < c.bars.n) return { ok: false, why: `Needs ${fmtShort(c.gold)} gold, ${fmtShort(c.bars.n)} ${layer(c.bars.m).metal.toLowerCase()} and ${c.gems} gems` };
   return { ok: true };
@@ -3209,7 +3231,7 @@ export function commissionTrinket(meta, heroId, kind) {
   meta.commissions = meta.commissions || [];
   const t = now(), job = { kind, hero: d.id, start: t, end: t + commissionSecs(meta) * 1000 };
   meta.commissions.push(job);
-  addLedger(meta, `The artisans begin a ${TRINKET[kind].name.toLowerCase()} for ${d.name}.`);
+  addLedger(meta, `The smiths begin a ${TRINKET[kind].name.toLowerCase()} for ${d.name}.`);
   return job;
 }
 // finished work: quality is decided at the bench
@@ -3225,8 +3247,8 @@ function trinketTick(meta, rand = Math.random) {
     const d = meta.dwarves.find((x0) => x0.id === job.hero);
     const old = d && d.trinket;
     if (d) { if (old) chestOf(meta).push({ ...old }); d.trinket = tr; } else chestOf(meta).push(tr);
-    addLedger(meta, `The artisans finished a ${trinketName(tr).toLowerCase()}${d ? ` for ${d.name}` : ', and it waits in the chest'}: ${trinketText(tr)}.`);
-    life(meta, 'trinkets'); if (q >= 4) { life(meta, 'mwTrinket'); moment(meta, '💍', `The artisans made a masterwork ${TRINKET[tr.id].name.toLowerCase()}${d ? ` for ${d.name}` : ''}.`); }
+    addLedger(meta, `The smiths finished a ${trinketName(tr).toLowerCase()}${d ? ` for ${d.name}` : ', and it waits in the chest'}: ${trinketText(tr)}.`);
+    life(meta, 'trinkets'); if (q >= 4) { life(meta, 'mwTrinket'); moment(meta, '💍', `The smiths made a masterwork ${TRINKET[tr.id].name.toLowerCase()}${d ? ` for ${d.name}` : ''}.`); }
     done.push({ name: d ? d.name : null, trinket: tr, old });
   }
   return done;
