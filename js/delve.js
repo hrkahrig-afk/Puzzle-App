@@ -1189,8 +1189,8 @@ export function mount(view, params, ui) {
     if (gw.length) out.push({ key: `wound:${gw.map((d) => d.id).sort().join(',')}`, who: gw.map((d) => d.id), tab: 'watch', ic: '🩹', t: `${gw.map((d) => d.name).join(', ')} ${gw.length > 1 ? 'are' : 'is'} gravely wounded`, s: meta.rooms.infirmary ? 'A grave wound can still kill. Shelter them while they heal, or raise the Infirmary.' : 'Build the Infirmary: wounds heal faster and kill less often.', go: gw.length === 1 ? 'See' : 'Infirmary', fn: () => (gw.length === 1 ? showHero(gw[0]) : openPage('watch', 'infirmary')) });
     const frail = meta.dwarves.filter((d) => { const a = D.ageStatus(d); return a && a.frail; });
     if (frail.length) out.push({ key: `frail:${frail.map((d) => d.id).sort().join(',')}`, who: frail.map((d) => d.id), tab: 'clan', ic: '⌛', t: `${frail.map((d) => d.name).join(', ')} may die of old age any day`, s: 'Make the most of them while they last, and raise successors.', go: 'Clan', fn: () => openPage('clan', 'heroes') });
-    if (r.foodFrac < 1) out.push({ key: 'food', tab: 'make', ic: '🌾', t: 'Food is short', s: `${f(r.foodSupply)} for ${f(r.foodNeed)} dwarves. Add farmers or farm plots.`, go: 'Farms', fn: () => openPage('make', 'farms') });
-    if (r.aleFrac < 1) out.push({ key: 'ale', tab: 'make', ic: '🍺', t: 'Ale is short', s: `${f(r.aleSupply)} for ${f(r.aleNeed)} dwarves: spirits sag. Add farmers or raise the Brewery.`, go: 'Brewery', fn: () => showRoom('brewery') });
+    if (r.foodFrac < 1) out.push({ key: 'food', tab: 'make', ic: '🌾', t: 'Food is short', s: `${f(r.foodSupply)} grown, ${f(r.foodNeed)} eaten. Add farmers or farm plots.`, go: 'Farms', fn: () => openPage('make', 'farms') });
+    if (r.aleFrac < 1) out.push({ key: 'ale', tab: 'make', ic: '🍺', t: 'Ale is short', s: `${f(r.aleSupply)} brewed, ${f(r.aleNeed)} drunk: spirits sag. Add farmers or raise the Brewery.`, go: 'Brewery', fn: () => showRoom('brewery') });
     if (perkPending()) out.push({ key: 'perk', tab: 'clan', ic: '⚒', t: 'A company can choose a perk', s: 'A company has risen in rank: pick its perk.', go: 'Companies', fn: () => openPage('clan', 'companies') });
     if (D.prisoners(meta).some((p0) => !p0.asked)) out.push({ key: `captives:${D.prisoners(meta).filter((p0) => !p0.asked).map((p0) => p0.id).sort().join(',')}`, tab: 'watch', ic: '⛓', t: 'Captives wait to be questioned', s: 'Question them for secrets, or put them to death to lift spirits.', go: 'Jail', fn: () => openPage('watch', 'jail') });
     if (!meta.dig) {
@@ -1497,7 +1497,7 @@ export function mount(view, params, ui) {
     const n = Math.min(10, D.handRoom(meta), D.companyCap(meta) - c.workers);
     if (n <= 0) return null;
     const r = D.rates(meta);
-    const room = Math.floor(Math.min(r.foodSupply - r.foodNeed, r.aleSupply - r.aleNeed));
+    const room = Math.floor(Math.min(r.foodSupply - r.foodNeed, r.aleSupply - r.aleNeed) / D.ECON.handUpkeep); // hands the spare food and ale can keep
     const feeds = rid === 'farmer';
     const g = nextGain(`h${rid}${n}:${c.workers}:${D.population(meta)}`, () => { c.workers += n; }, () => { c.workers -= n; });
     const t = g && Math.abs(g.abs) > 0.05 ? `${g.abs > 0 ? '+' : '−'}${f(Math.abs(g.abs))} gold/h` : null;
@@ -1506,7 +1506,7 @@ export function mount(view, params, ui) {
       const neg = (x) => String(x).replace('-', '−'), fd = (q) => Math.floor(q.foodSupply - q.foodNeed), al = (q) => Math.floor(q.aleSupply - q.aleNeed);
       return h('small', { class: fd(r2) + al(r2) > fd(r) + al(r) ? 'dv-gain' : '' }, `${n} more hands: food to spare ${neg(fd(r))} → ${neg(fd(r2))}, ale ${neg(al(r))} → ${neg(al(r2))}${t ? ` · ${t}` : ''}`);
     }
-    if (room < n) return h('small', { class: 'dv-warn' }, `⚠ Food and ale for ${room > 0 ? `only ${room} more` : 'no more'} mouth${room === 1 ? '' : 's'}. ${n} more hands here${t ? `: ${t}` : ''}, and spirits fall as they go short. Add farmers first.`);
+    if (room < n) return h('small', { class: 'dv-warn' }, `⚠ Food and ale for ${room > 0 ? `only ${room} more` : 'no more'} hand${room === 1 ? '' : 's'}. ${n} more hands here${t ? `: ${t}` : ''}, and spirits fall as they go short. Add farmers first.`);
     if (g && g.abs < -0.05) return h('small', { class: 'dv-warn' }, `⚠ ${n} more hands here: ${t}. This trade earns no gold, and every new mouth spreads the tavern’s cheer thinner. Worth it only if you need more ${D.roleName(rid).toLowerCase()}s.`);
     return t ? h('small', { class: 'dv-gain' }, `${n} more hands: ${t}`) : null;
   }
@@ -1555,7 +1555,7 @@ export function mount(view, params, ui) {
     const L = meta.rooms[id];
     switch (id) {
       case 'smelter': return L ? `${f(r.barsH)} bars an hour, shared between the metals you mine (it doesn’t reduce gold)` : 'Build it to start making bars';
-      case 'brewery': return `Ale ${f(r.aleSupply)} for ${r.aleNeed} dwarves · spirits ${Math.round(r.morale * 100)}%`;
+      case 'brewery': return `Ale ${f(r.aleSupply)} of ${f(r.aleNeed)} needed · spirits ${Math.round(r.morale * 100)}%`;
       case 'storeroom': return `The hold keeps working ${+D.capHours(meta).toFixed(1)} h while you’re away`;
       case 'halls': return `Heroes ${meta.dwarves.length} of ${r.heroBeds} chambers · company hands ${f(r.hands)} of ${f(r.bunks)} bunks`;
       case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore · each level +${Math.round(D.ECON.forge * 100)}%`;
@@ -2171,7 +2171,7 @@ export function mount(view, params, ui) {
         h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(0) + '%' } })), h('small', {}, `${f(F.made[key])} / ${f(n)} per hour`));
     };
     out.push(h('div', { class: 'dv-card' }, h('b', {}, 'What the farms provide'),
-      need('food', 'Food', (p) => `Every dwarf past the first four must be fed. ${p < 1 ? 'Hungry dwarves work worse and migrants stay away' : 'The clan is well fed'}`),
+      need('food', 'Food', (p) => `Every hero past the first four must be fed, and each company hand eats a quarter as much. ${p < 1 ? 'Hungry dwarves work worse and migrants stay away' : 'The clan is well fed'}`),
       need('grain', 'Barley for the brewery', (p) => `Ale ${Math.round(70 + 30 * p)}% of full strength`),
       need('honey', 'Honey for mead', (p) => `Tavern cheer +${Math.round(30 * p)}%`),
       need('paper', 'Paper for skalds', (p) => `Books written ${Math.round(100 * p)}% faster`),

@@ -75,6 +75,7 @@ export const ECON = {
   depot: 0.15,      // each Trade Depot level: +15% on every caravan price
   tavern: [0.3, 0.045], // the most spirits the tavern can give: base, and +4.5% more per level
   hall: 0.05,       // each Great Hall stage: +5% spirits
+  handUpkeep: 0.25, // a company hand eats and drinks this much of a hero's share (they do far less work)
 };
 export const goldScaleAt = (depth) => ECON.goldEarly + (ECON.goldScale - ECON.goldEarly) * Math.min(1, Math.max(0, (depth - ECON.goldTaper[0]) / (ECON.goldTaper[1] - ECON.goldTaper[0])));
 export const shaftMult = (L) => 1 + ECON.shaftLv * L; // each level: every miner in the shaft digs this much more
@@ -494,10 +495,10 @@ export function rates(meta) {
   const ds = meta.dwarves;
   const pop = population(meta);
   const m0 = 1; // morale guess for trait effects in the supply sums
-  // food and ale: every dwarf eats and drinks
+  // food and ale: every hero eats and drinks a full share, every company hand a quarter of one
   const farmP = rolePower(meta, 'farmer', m0);
   const farm = farmOutput(meta, farmP);
-  const foodNeed = pop;
+  const foodNeed = mouths(meta);
   const foodSupply = 4 + farm.made.food;
   const foodFrac = Math.min(1, foodSupply / Math.max(1, foodNeed));
   // farmers brew as well as grow; barley from the farms adds the last 30%
@@ -1487,7 +1488,7 @@ export function farmNeeds(meta) {
   const pop = population(meta);
   const scribes = meta.dwarves.filter((d) => d.role === 'skald').length + ((meta.companies && meta.companies.skald) ? meta.companies.skald.workers : 0);
   return {
-    food: Math.max(0, pop - 4),
+    food: Math.max(0, mouths(meta) - 4),
     // barley only when the brewery can't keep up without it
     grain: (1 + meta.rooms.brewery * 1.5) * Math.max(0, Math.min(1, (1.05 * aleWanted(meta) / Math.max(1, aleFull(meta, farmersNow)) - 0.7) / 0.3)),
     paper: meta.rooms.library ? 1 + 2 * scribes : 0,
@@ -1501,14 +1502,16 @@ let farmersNow = 0;
 // food and ale: tunable so a hold of any size can feed itself with a fair share of farmers
 export const FARM = { plot: 1, perLevel: 0.2, hand: 1.0 };
 // farmers brew too, at half the rate they grow food (ale only needs to keep up with the clan)
-export const BREW = { hero: 3, hand: 0.6, perLevel: 0.03 };
+export const BREW = { hero: 3, hand: 0.35, perLevel: 0.03 };
 // the ale the brewery would make with all the barley it wants
 function aleFull(meta, farmP) {
   const hands = handPower(meta, 'farmer'), heroes = Math.max(0, farmP - hands * WORKER_POWER), Lb = meta.rooms.brewery;
   const base = 3 + Lb * 3 + heroes * BREW.hero * (1 + 0.05 * Lb) + BREW.hand * hands * (1 + BREW.perLevel * Lb);
   return base * (1 + relicSum(meta, 'ale') + perkSum(meta, 'ale')) * mod(meta, 'ale') * (fsk(meta, 'brewer') ? 1.3 : 1) * hearth(meta);
 }
-const aleWanted = (meta) => population(meta) + meta.dwarves.filter((d) => d.trait === 'thirsty').length;
+// a hero eats and drinks a full share; a company hand only part of one
+export const mouths = (meta) => meta.dwarves.length + ECON.handUpkeep * handsOf(meta);
+const aleWanted = (meta) => mouths(meta) + meta.dwarves.filter((d) => d.trait === 'thirsty').length;
 // a company's hands, weighted by its rank and master
 const handPower = (meta, role) => { const c = meta.companies && meta.companies[role]; return c && c.workers ? c.workers * companyMult(meta, role) : 0; };
 // the Rune of the Hearth: more food and ale
