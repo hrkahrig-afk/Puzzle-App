@@ -1064,7 +1064,7 @@ export function mount(view, params, ui) {
   function renderRes() {
     const r = D.rates(meta);
     const kids = [
-      h('div', { class: 'dv-chip gold' }, h('i', {}), h('b', {}, f(meta.gold)), h('small', {}, `${f(r.gold * 3600)}/h`)),
+      h('div', { class: 'dv-chip gold' }, h('i', {}), h('b', {}, f(meta.gold)), h('small', {}, `${f(r.gold * 3600 * (D.hornLeft(meta) > 0 ? 2 : 1))}/h`)),
       h('div', { class: 'dv-chip gem' }, h('i', {}), h('b', {}, f(meta.gems))),
     ];
     for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
@@ -1083,7 +1083,7 @@ export function mount(view, params, ui) {
       h('div', { class: 'dv-store-n' }, h('b', {}, f(have)), h('small', { class: made > 0.05 ? 'dv-gain' : made < -0.05 ? 'dv-warn-txt' : 'dv-dim' }, Math.abs(made) > 0.05 ? rate(made) : '—')));
     const out = [];
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Treasury')));
-    out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}. Raids, events and the horn add more now and then.`));
+    out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}. Raids and events add more now and then${D.hornLeft(meta) > 0 ? `. The war horn doubles gold, bars, stone and gems for ${D.fmtDur(D.hornLeft(meta))} more` : ', and the war horn doubles it all for half an hour'}.`));
     out.push(line('#ff5fa8', 'Gems', meta.gems, r.gems * 3600 - cf.gems, cf.gems > 0.05 ? `${rate(r.gems * 3600)} found · ${rate(-cf.gems)} cut by the crafters, who stop at the ${f(D.gemReserve(meta))} kept for runes` : 'Found by the miners and in the Gem Caverns. Runes and fine goods use them.'));
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Bars')));
     for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
@@ -1109,9 +1109,10 @@ export function mount(view, params, ui) {
     sheet('Stores', h('div', { class: 'dv-stores' }, ...out));
   }
   function renderHorn() {
-    const ready = D.hornReady(meta);
+    const ready = D.hornReady(meta), left = D.hornLeft(meta);
     hornBtn.classList.toggle('ready', ready);
-    hornBtn.replaceChildren('📯', h('small', {}, ready ? 'Ready' : D.fmtDur((meta.horn.readyAt - D.now()) / 1000)));
+    hornBtn.classList.toggle('blowing', left > 0);
+    hornBtn.replaceChildren('📯', h('small', {}, left > 0 ? `2× ${D.fmtDur(left)}` : ready ? 'Ready' : D.fmtDur((meta.horn.readyAt - D.now()) / 1000)));
   }
   collectBtn.hidden = !meta.pending;
 
@@ -2658,7 +2659,7 @@ export function mount(view, params, ui) {
   function showAway() {
     const p = meta.pending;
     if (!p) return;
-    const kids = [h('p', { class: 'hint' }, `You were away ${D.fmtDur(p.away)}.${p.away > p.secs + 60 ? ` The storerooms filled after ${D.fmtDur(p.secs)}: build them up so the clan can keep working longer.` : ''}`),
+    const kids = [h('p', { class: 'hint' }, `You were away ${D.fmtDur(p.away)}.${p.away > p.secs + 60 ? ` The storerooms filled after ${D.fmtDur(p.secs)}: build them up so the clan can keep working longer.` : ''}${p.horn ? ` The war horn doubled the work for ${D.fmtDur(p.horn)} of it.` : ''}`),
       h('p', { class: 'dv-motto' }, 'The Deep provides.'),
       h('div', { class: 'big-result' }, 'Mined and sold', h('b', {}, `${f(p.gold)} gold`))];
     const bars = p.bars.map((b, i) => [b, i]).filter(([b]) => b >= 1);
@@ -2753,7 +2754,7 @@ export function mount(view, params, ui) {
       h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. Raids vary in size, from a handful to a great host. Your defense sets the odds of driving each one off: every Guardhouse level, guard and ward tips them further your way. Won fights bring loot and sometimes a captive; lost ones cost gold and wound your heroes.'),
       h('p', {}, h('b', {}, 'Captives. '), 'Prisoners in the Jail make raids weaker. In the Watch tab you can question them, pressing for a little (likely) or everything (unlikely, and they may die), or put them to death to lift spirits. Guards make questioning work and stop prison breaks.'),
       h('p', {}, h('b', {}, 'Wounds and the fallen. '), 'Heroes can be hurt in raids, tavern brawls, prison breaks and dangerous work, and a grave wound can kill. The Infirmary heals them faster and saves lives; armor and sheltering protect your best. The Tombs keep the fallen and their deeds, and honored ancestors lift spirits, while the unburied weigh on them.'),
-      h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours for an instant double shift (${Math.round(D.hornHaulSecs(meta) / 60)} minutes of output). Glittering veins sometimes appear while you watch: tap them for a bonus.`),
+      h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours and every hand works a double shift: twice the gold, bars, stone and gems for ${Math.round(D.hornHaulSecs(meta) / 60)} minutes, even if you close the game. Glittering veins sometimes appear while you watch: tap them for a bonus.`),
       h('p', {}, h('b', {}, 'Crafting and trade. '), 'Smiths in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'),
       h('p', {}, h('b', {}, 'Tavern. '), 'Ale and the skalds’ songs lift spirits, which speeds up everything. Their songs also win favor with traders.'),
       h('p', {}, h('b', {}, 'Library. '), 'Skalds write books. A well-stocked library makes every dwarf learn faster and lets new dwarves arrive already skilled.'),
@@ -2771,8 +2772,8 @@ export function mount(view, params, ui) {
     const haul = D.soundHorn(meta);
     if (!haul) return;
     shake = 8; haptic(40);
-    floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.35, text: `+${f(haul.gold)}`, col: '#ffd34d', t: 0 });
-    toast(`By pick and hammer! The war horn sounds and a double shift of work pours in${haul.hurried ? `, and the builders gain ${D.fmtDur(haul.hurried)}` : ''}.`, 2800);
+    floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.35, text: '2×', col: '#ffd34d', t: 0 });
+    toast(`By pick and hammer! The war horn sounds: twice the gold, bars, stone and gems for ${D.fmtDur(haul.secs)}${haul.hurried ? `, and the builders gain ${D.fmtDur(haul.hurried)}` : ''}.`, 3000);
     save(); refresh();
   }
 

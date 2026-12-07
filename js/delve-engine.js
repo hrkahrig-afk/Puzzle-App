@@ -272,7 +272,7 @@ export const RUNES = [
   { id: 'kin',     name: 'Rune of Kinship',   desc: '+8% dwarf experience',      c0: 48, g: 1.6, t0: 7200,  tg: 1.6 },
   { id: 'haste',   name: 'Rune of Tunneling', desc: '−4% dig time',               c0: 60, g: 1.6,  t0: 7200,  tg: 1.6, max: 15 },
   { id: 'hearth',  name: 'Rune of the Hearth', desc: '+8% food and ale',          c0: 30, g: 1.6, t0: 3600,  tg: 1.6, max: 15 },
-  { id: 'horn',    name: 'Rune of the Horn',  desc: '−20 min horn recharge, +10% horn haul', c0: 40, g: 1.6, t0: 4800, tg: 1.6, max: 12 },
+  { id: 'horn',    name: 'Rune of the Horn',  desc: '−20 min horn recharge, its double shift 10% longer', c0: 40, g: 1.6, t0: 4800, tg: 1.6, max: 12 },
 ];
 export const RUNE = Object.fromEntries(RUNES.map((r) => [r.id, r]));
 export const runeLv = (meta, id) => meta.runes[id] || 0;
@@ -296,7 +296,7 @@ export const RELICS = [
   ['Deepheart Ember', 'gold', 0.15], ['First King’s Seal', 'ore', 0.15], ['Song of the Stone', 'xp', 0.2],
 ].map(([name, stat, v], k) => ({ id: 'r' + k, name, stat, v, layer: Math.floor(k / 3) }));
 export const relicSum = (meta, stat) => RELICS.reduce((a, r) => a + (meta.relics.includes(r.id) && r.stat === stat ? r.v : 0), 0);
-export const RELIC_TEXT = { gold: (v) => `+${Math.round(v * 100)}% gold`, ore: (v) => `+${Math.round(v * 100)}% ore`, cap: (v) => `+${v} h storeroom time`, def: (v) => `+${Math.round(v * 100)}% defense`, smelt: (v) => `+${Math.round(v * 100)}% smelting`, ale: (v) => `+${Math.round(v * 100)}% ale`, gems: (v) => `+${Math.round(v * 100)}% gems`, horn: (v) => `+${Math.round(v * 100)}% horn haul`, xp: (v) => `+${Math.round(v * 100)}% dwarf experience`, dig: (v) => `−${Math.round(v * 100)}% dig time` };
+export const RELIC_TEXT = { gold: (v) => `+${Math.round(v * 100)}% gold`, ore: (v) => `+${Math.round(v * 100)}% ore`, cap: (v) => `+${v} h storeroom time`, def: (v) => `+${Math.round(v * 100)}% defense`, smelt: (v) => `+${Math.round(v * 100)}% smelting`, ale: (v) => `+${Math.round(v * 100)}% ale`, gems: (v) => `+${Math.round(v * 100)}% gems`, horn: (v) => `the horn’s double shift ${Math.round(v * 100)}% longer`, xp: (v) => `+${Math.round(v * 100)}% dwarf experience`, dig: (v) => `−${Math.round(v * 100)}% dig time` };
 
 // ---------- Mountains (a new hold on each) ----------
 export const MOUNTAINS = [
@@ -385,7 +385,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
     gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
-    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 1, crewFix: [], smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, rolesV: 1, migrantCarry: 0,
+    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 1, crewFix: [], smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -578,7 +578,7 @@ export function raidStrength(meta) {
 // Live play: everything goes straight into the treasury.
 export function tick(meta, dt, rand = Math.random) {
   const r = rates(meta);
-  gainRates(meta, r, dt);
+  gainRates(meta, r, dt + hornOverlap(meta, dt));
   xpTick(meta, dt);
   craftTick(meta, r, dt, rand);
   libraryTick(meta, r, dt, rand);
@@ -614,8 +614,10 @@ export function away(meta, seconds, rand = Math.random) {
   if (p.migrants == null) p.migrants = 0;
   for (const k of ['crafted', 'caravans', 'books', 'artifacts', 'masterworks']) if (!p[k]) p[k] = k === 'crafted' ? {} : k === 'masterworks' ? 0 : [];
   const before = meta.dwarves.map(dwarfLevel);
-  gainRates(meta, r, worked, p);
+  const horn = hornOverlap(meta, seconds, worked);
+  gainRates(meta, r, worked + horn, p);
   p.secs += worked; p.away += seconds;
+  if (horn) p.horn = (p.horn || 0) + horn;
   xpTick(meta, seconds);
   meta.dwarves.forEach((d, k) => { const L = dwarfLevel(d); if (L > before[k]) p.levels.push({ name: d.name, level: L }); });
   // the craft hall and library work too (from what is in store now plus what was smelted)
@@ -931,21 +933,24 @@ export function checkRune(meta) {
 export const HORN_HOURS = 6;
 export const hornCooldown = (meta) => Math.max(1, HORN_HOURS - runeLv(meta, 'horn') / 3) * 3600 * 1000;
 export const hornReady = (meta) => now() >= meta.horn.readyAt;
+// how long the horn doubles the hold's output (runes and relics lengthen it)
 export const hornHaulSecs = (meta) => 1800 * (1 + 0.1 * runeLv(meta, 'horn') + relicSum(meta, 'horn'));
+// seconds of the horn's double shift still to run
+export const hornLeft = (meta) => Math.max(0, ((meta.horn && meta.horn.until) || 0) - now()) / 1000;
+// of the `dt` seconds ending at `end` (or the first `worked` of them), how many fell inside the double shift
+function hornOverlap(meta, dt, worked = dt) {
+  const u = (meta.horn && meta.horn.until) || 0, t0 = now() - dt * 1000;
+  return Math.max(0, Math.min(u, t0 + worked * 1000) - t0) / 1000;
+}
 export function soundHorn(meta) {
   if (!hornReady(meta)) return null;
-  const r = rates(meta);
   const secs = hornHaulSecs(meta);
-  const haul = { gold: r.gold * secs, gems: r.gems * secs, bars: r.bars.map((b) => b * secs), stone: r.stone.map((x) => x * secs) };
-  meta.gold += haul.gold; meta.gems += haul.gems;
-  haul.bars.forEach((b, i) => { meta.bars[i] += b; });
-  haul.stone.forEach((v, k) => { meta.stone[k] += v; });
-  meta.stats.goldEarned += haul.gold; meta.stats.goldHold += haul.gold;
+  meta.horn.until = now() + secs * 1000;
   meta.horn.readyAt = now() + hornCooldown(meta);
   meta.stats.horns++;
-  haul.hurried = hurryBuild(meta);
-  addLedger(meta, `The war horn sounds! A double shift brings in ${fmtShort(haul.gold)} gold.`);
-  return haul;
+  const res = { secs, hurried: hurryBuild(meta) };
+  addLedger(meta, `The war horn sounds! Every hand works a double shift: twice the gold, bars, stone and gems for ${fmtDur(secs)}.`);
+  return res;
 }
 // a glittering vein (only while watching): a couple of minutes of output and maybe gems
 // a rich vein: twenty minutes of what the mines bring in (gold, bars and stone), and often gems
@@ -1562,7 +1567,7 @@ export const TUTORIAL = [
   { reward: { gold: 20 }, title: 'Build a Brewery', text: 'Dwarves work better with ale in their bellies. The Brewery keeps spirits up, and spirits speed up everything.', tab: 'hold', target: 'room-brewery', done: (m) => m.rooms.brewery >= 1 },
   { reward: { gold: 20, copper: 20 }, title: 'Hire a dwarf', text: 'More hands, more ore. Open the Clan tab, pick a role (a miner is a good start) and hire.', tab: 'clan', target: 'hire', done: (m) => m.dwarves.length >= 2 },
   { reward: { gold: 25 }, title: 'Dig to the Granite Halls', text: 'Start a dig to the next layer. It costs gold and copper bars and takes real time. Deeper layers hold richer ore.', tab: 'hold', target: 'dig', done: (m) => !!m.dig || m.depth >= 2 },
-  { reward: { gold: 10 }, title: 'Sound the war horn', text: 'Tap the horn on the right of the hold for an instant double shift. It recharges every few hours.', tab: 'hold', target: 'horn', done: (m) => m.stats.horns >= 1 },
+  { reward: { gold: 10 }, title: 'Sound the war horn', text: 'Tap the horn on the right of the hold: for half an hour every hand works a double shift, doubling gold, bars, stone and gems. It recharges every few hours.', tab: 'hold', target: 'horn', done: (m) => m.stats.horns >= 1 },
   { reward: { gold: 20, copper: 10, stone: 40 }, title: 'Plant the Farms', text: 'Farms grow food, barley, honey and more. A well-fed, well-watered clan works harder.', tab: 'hold', target: 'room-farm', done: (m) => m.rooms.farm >= 1 },
   { reward: { gold: 20 }, title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', tab: 'hold', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
   { reward: { gold: 15 }, title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', tab: 'hold', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },

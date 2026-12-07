@@ -647,6 +647,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-collect { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); flex: none; box-shadow: 0 4px 18px rgba(0,0,0,.45); animation: dvpulse 1.4s ease-in-out infinite; }
 @keyframes dvpulse { 50% { transform: translateX(-50%) scale(1.05); } }
 .dv-horn.ready { background: var(--dwarf); color: #fff; border-color: var(--dwarf); animation: dvglow 1.6s ease-in-out infinite; }
+.dv-horn.blowing { border-color: #ffd34d; color: #ffd34d; }
 @keyframes dvglow { 50% { box-shadow: 0 0 14px color-mix(in srgb, var(--dwarf) 70%, transparent); } }
 .dv-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-tabs { margin: 8px 10px 0; display: flex; }
