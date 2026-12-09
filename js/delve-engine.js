@@ -386,7 +386,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
   const m = {
     v: VERSION, created: t, lastSeen: t, holdNo: 1, mountain: 'greyhorn',
     gold: START_GOLD, gems: 0, bars: Array(NAMED_LAYERS).fill(0).map((_, i) => (i ? 0 : START_COPPER)), stone: [START_STONE, 0, 0, 0, 0],
-    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 1, crewFix: [], smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, migrantCarry: 0,
+    fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 2, crewFix: [], minePrio: [], handsAt: [], focusCrew: null, smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
     renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
@@ -418,6 +418,14 @@ export function migrate(m) {
   if (!m.crewV) { m.staffed = (m.shafts || []).slice(); m.crewV = 1; }
   while (m.staffed.length < (m.shafts || []).length) m.staffed.push(m.shafts[m.staffed.length]);
   if (!m.crewFix) m.crewFix = [];
+  // crews used to be set as a number of miners per shaft; now each shaft has a priority, heroes can be
+  // placed at a shaft, and a shaft can take a set number of company hands
+  if (m.crewV < 2) {
+    m.minePrio = (m.shafts || []).map((L, i) => (m.crewFix[i] == null ? 2 : m.crewFix[i] > 0 ? 3 : 0));
+    m.handsAt = []; m.focusCrew = m.digFocus ? m.crewFix.slice() : null; m.crewFix = []; m.crewV = 2;
+  }
+  if (!m.minePrio) m.minePrio = [];
+  if (!m.handsAt) m.handsAt = [];
   if (!m.horrors) m.horrors = [];
   if (!m.motherHold) m.motherHold = randomHoldName(Math.random);
   if (!m.holdNames) m.holdNames = {};
@@ -526,7 +534,7 @@ export function rates(meta) {
   { let gl = miners; for (let i = meta.shafts.length - 1; i >= 0 && gl > 0; i--) { const room = Math.max(0, shaftSpots(meta.shafts[i]) - gCrew[i]); const n = Math.min(room, gl); gCrew[i] += n; gl -= n; } }
   const goldOreH = meta.shafts.map((L, i) => (gCrew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
   // the ore for the furnaces and the masons follows where the miners actually work
-  const { crew, idle: idleMiners } = placeMiners(meta, miners, base);
+  const place = placeMiners(meta, morale, base), { crew, idle: idleMiners } = place;
   const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
   const ore = oreH.map((o) => o / 3600);
   const totalOreH = oreH.reduce((a, b) => a + b, 0);
@@ -564,7 +572,7 @@ export function rates(meta) {
   // smiths craft; skalds sing and write
   const artisans = smiths, skalds = rolePower(meta, 'skald', morale), scribes = skalds, poets = skalds;
   const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
-  return { ore, oreH, goldOreH, crew, idleMiners, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, skalds, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
+  return { ore, oreH, goldOreH, crew, idleMiners, place, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, skalds, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
     relicChance: 0.0004 * Math.sqrt(miners) * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
 }
 export function raidStrength(meta) {
@@ -844,7 +852,7 @@ export function startDig(meta) {
   meta.gold -= d.c.gold; for (const [m, n] of d.c.need) meta.bars[m] -= n;
   const t = now();
   meta.dig = { layer: d.i, startAt: t, endAt: t + digTime(meta, d.i) * 1000 };
-  if (meta.digFocus) { meta.digFocus = false; meta.crewFix = []; meta.smeltFocus = null; addLedger(meta, 'The dig is under way; the miners return to their usual places.'); }
+  if (meta.digFocus) { meta.digFocus = false; meta.focusCrew = null; meta.smeltFocus = null; addLedger(meta, 'The dig is under way; the miners return to their usual places.'); }
   addLedger(meta, `The clan begins digging toward ${layer(d.i).name}.`);
   return true;
 }
@@ -982,7 +990,8 @@ export function foundHold(meta, mountain, founder = null) {
   meta.companies = {}; // the companies stay behind; the heroes come along
   meta.depth = 1; meta.shafts = [1]; meta.dig = null; meta.pending = null;
   meta.rooms = Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0]));
-  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = []; meta.builds = []; meta.staffed = [1]; meta.crewFix = []; meta.smeltFocus = null; meta.digFocus = false;
+  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = []; meta.builds = []; meta.staffed = [1]; meta.crewFix = []; meta.minePrio = []; meta.handsAt = []; meta.focusCrew = null; meta.smeltFocus = null; meta.digFocus = false;
+  for (const d of meta.dwarves) delete d.shaft;
   for (const d of meta.dwarves) d.hurt = null;
   meta.horn.readyAt = t;
   meta.stats.goldHold = 0;
@@ -2370,33 +2379,74 @@ export const nextBuildNote = (meta, id) => {
 // =====================================================================
 // Where the miners work
 // =====================================================================
-// Miners stay where they are: a shaft's crew only grows past the size it was last staffed for
-// when there are spare miners, and set crews come first.
+// Each shaft has a priority (Off, Low, Normal, High). Heroes can be placed at a shaft and a shaft can
+// take a set number of company hands; everyone else fills the shafts by priority, deepest first among equals.
+// A shaft's room is counted in a hero's work: a hero fills about one place, a company hand a fraction of one.
+export const PRIO = ['Off', 'Low', 'Normal', 'High'];
+export const prioOf = (meta, i) => { const p = (meta.minePrio || [])[i]; return p == null ? 2 : p; };
 const baseHands = (meta, i) => 1 + (i === 0 && meta.shafts[0] >= 3 ? 1 : 0);
-export function placeMiners(meta, miners, base = meta.shafts.map((L, i) => baseHands(meta, i))) {
-  const n = meta.shafts.length, crew = base.slice(), fix = meta.crewFix || [], staffed = meta.staffed || [];
-  let left = miners;
-  // set crews first
-  for (let i = n - 1; i >= 0 && left > 0; i--) if (fix[i] != null) { const k = Math.min(Math.max(0, fix[i]), Math.max(0, shaftSpots(meta.shafts[i]) - crew[i]), left); crew[i] += k; left -= k; }
-  // then the places each shaft was last staffed for, deepest first
-  for (let i = n - 1; i >= 0 && left > 0; i--) if (fix[i] == null) { const cap = shaftSpots(Math.min(meta.shafts[i], staffed[i] == null ? meta.shafts[i] : staffed[i])); const k = Math.min(Math.max(0, cap - crew[i]), left); crew[i] += k; left -= k; }
-  // spare miners fill any new places, deepest first
-  for (let i = n - 1; i >= 0 && left > 0; i--) if (fix[i] == null) { const k = Math.min(Math.max(0, shaftSpots(meta.shafts[i]) - crew[i]), left); crew[i] += k; left -= k; }
-  return { crew, idle: Math.max(0, left) };
+export const handPow = (meta) => WORKER_POWER * companyMult(meta, 'miner');
+export const mineHands = (meta) => (meta.companies && meta.companies.miner ? meta.companies.miner.workers : 0);
+export const heroMiners = (meta) => meta.dwarves.filter((d) => d.role === 'miner');
+// shafts in the order the miners fill them: highest priority first, deepest first among equals
+export const shaftOrder = (meta) => meta.shafts.map((L, i) => i).sort((a, b) => prioOf(meta, b) - prioOf(meta, a) || b - a);
+export function placeMiners(meta, morale = 1, base = meta.shafts.map((L, i) => baseHands(meta, i))) {
+  const n = meta.shafts.length, crew = base.slice();
+  const room = (i) => Math.max(0, shaftSpots(meta.shafts[i]) - crew[i]);
+  const heroesAt = meta.shafts.map(() => []), handsHere = meta.shafts.map(() => 0), bumped = [];
+  const hp = handPow(meta);
+  let hands = mineHands(meta), idle = 0;
+  // while the miners are focused on a dig, they all go where the dig needs them
+  const focus = meta.digFocus && meta.focusCrew ? meta.focusCrew : null;
+  const handSet = focus ? [] : (meta.handsAt || []);
+  const order = shaftOrder(meta);
+  const put = (i, d, p) => { const k = Math.min(p, room(i)); crew[i] += k; heroesAt[i].push(d.id); idle += p - k; };
+  const putHands = (i, want) => { const k = Math.max(0, Math.min(want, hands, Math.floor(room(i) / hp + 1e-9))); crew[i] += k * hp; handsHere[i] += k; hands -= k; };
+  const pool = [];
+  // heroes placed at a shaft go there, if it has room for them
+  for (const d of heroMiners(meta)) {
+    const p = dwarfPower(meta, d, morale);
+    if (p <= 0) continue;
+    const at = focus ? null : d.shaft;
+    if (at != null && at < n && room(at) >= p - 1e-9) put(at, d, p);
+    else { if (at != null && at < n) bumped.push(d.id); pool.push([d, p]); }
+  }
+  pool.sort((a, b) => b[1] - a[1]);
+  // set numbers of hands, in priority order
+  if (hp > 0) for (const i of order) if (handSet[i] != null) putHands(i, handSet[i]);
+  // a dig focus: fill each needed vein to the size worked out for it
+  if (focus) for (let i = n - 1; i >= 0; i--) {
+    if (focus[i] == null) continue;
+    const want = () => Math.min(room(i), focus[i] - (crew[i] - base[i]));
+    for (let k = 0; k < pool.length && want() > 0.25; k++) if (pool[k][1] <= want() + 0.25) { put(i, pool[k][0], pool[k][1]); pool.splice(k--, 1); }
+    if (hp > 0 && want() > 0) putHands(i, Math.floor(want() / hp + 1e-9));
+  }
+  // everyone else fills the shafts by priority (Off shafts keep only their own hands)
+  const open = order.filter((i) => prioOf(meta, i) > 0 && (!focus || focus[i] == null));
+  for (const [d, p] of pool) {
+    let at = open.find((i) => room(i) >= p - 1e-9);
+    if (at == null) at = open.reduce((best, i) => (room(i) > 0.01 && (best == null || room(i) > room(best)) ? i : best), null);
+    if (at == null) { idle += p; continue; }
+    put(at, d, p);
+  }
+  if (hp > 0) for (const i of open) if (handSet[i] == null) putHands(i, hands);
+  const idleHeroes = heroMiners(meta).filter((d) => dwarfPower(meta, d, morale) > 0 && !heroesAt.some((a) => a.includes(d.id))).length;
+  return { crew, idle: idle + hands * hp, idleHands: hands, idleHeroes, heroesAt, handsHere, bumped, handPow: hp };
 }
-// free places a shaft has that its miners have not been moved into
-export function freePlaces(meta, i) {
-  if ((meta.crewFix || [])[i] != null) return 0;
-  const st = (meta.staffed || [])[i];
-  return st == null || st >= meta.shafts[i] ? 0 : shaftSpots(meta.shafts[i]) - shaftSpots(st);
-}
+export const freePlaces = () => 0; // (miners used to wait to be moved into new places)
 export function staffShaft(meta, i) { meta.staffed = meta.staffed || []; meta.staffed[i] = meta.shafts[i]; }
 export function restaffAll(meta) { meta.staffed = meta.shafts.slice(); }
-export function setCrew(meta, i, n) {
-  meta.crewFix = meta.crewFix || [];
-  if (n == null) { meta.crewFix[i] = null; return; }
-  meta.crewFix[i] = Math.max(0, Math.min(shaftSpots(meta.shafts[i]) - baseHands(meta, i), Math.round(n)));
+export function setPrio(meta, i, p) { meta.minePrio = meta.minePrio || []; meta.minePrio[i] = Math.max(0, Math.min(3, p)); endFocus(meta); }
+export function setHands(meta, i, n) {
+  meta.handsAt = meta.handsAt || [];
+  meta.handsAt[i] = n == null ? null : Math.max(0, Math.min(mineHands(meta), Math.round(n)));
+  endFocus(meta);
 }
+export function placeHero(meta, id, i) { const d = meta.dwarves.find((x) => x.id === id); if (!d) return; if (i == null) delete d.shaft; else d.shaft = i; endFocus(meta); }
+// every shaft back to Normal, every hero and hand placed by priority
+export function resetCrews(meta) { meta.minePrio = []; meta.handsAt = []; for (const d of meta.dwarves) delete d.shaft; endFocus(meta); }
+const endFocus = (meta) => { if (meta.digFocus) { meta.digFocus = false; meta.focusCrew = null; } };
+export function setCrew(meta, i, n) { setHands(meta, i, n); } // (older callers)
 export function setSmeltFocus(meta, m) { meta.smeltFocus = m == null ? null : m; }
 // point the miners and the smelter at what the next dig still needs
 export function focusDig(meta) {
@@ -2406,16 +2456,15 @@ export function focusDig(meta) {
   // give each miner, one at a time, to whichever needed vein finishes last, then favour the slowest metal at the smelter
   const shafts = meta.shafts.map((L, i) => i).filter((i) => short.some(([m]) => metalOf(i) === m));
   const total = rates(meta).miners;
-  meta.crewFix = meta.shafts.map((L, i) => (shafts.includes(i) ? 0 : 0));
+  meta.digFocus = true;
+  meta.focusCrew = meta.shafts.map((L, i) => (shafts.includes(i) ? 0 : null));
   const finish = () => { const r = rates(meta); return Math.max(...short.map(([m, n]) => n / Math.max(1e-6, r.bars[m] * 3600))); };
   for (let k = 0; k < Math.ceil(total); k++) {
     let best = null, bt = Infinity;
-    for (const i of shafts) { if (meta.crewFix[i] >= shaftSpots(meta.shafts[i]) - baseHands(meta, i)) continue; meta.crewFix[i]++; const t = finish(); meta.crewFix[i]--; if (t < bt) { bt = t; best = i; } }
+    for (const i of shafts) { if (meta.focusCrew[i] >= shaftSpots(meta.shafts[i]) - baseHands(meta, i)) continue; meta.focusCrew[i]++; const t = finish(); meta.focusCrew[i]--; if (t < bt) { bt = t; best = i; } }
     if (best == null) break;
-    meta.crewFix[best]++;
+    meta.focusCrew[best]++;
   }
-  // miners not needed for the dig keep to the deepest veins
-  for (let i = meta.shafts.length - 1; i >= 0; i--) if (!shafts.includes(i)) meta.crewFix[i] = null;
   const r1 = rates(meta);
   meta.smeltFocus = short.map(([m, n]) => [m, n / Math.max(1e-6, r1.bars[m] * 3600)]).sort((a, b) => b[1] - a[1])[0][0];
   if (finish() >= (() => { const keep = meta.smeltFocus; meta.smeltFocus = null; const t = finish(); meta.smeltFocus = keep; return t; })()) meta.smeltFocus = null;
@@ -2423,7 +2472,7 @@ export function focusDig(meta) {
   addLedger(meta, `The miners turn to the ${short.map(([m]) => layer(m).metal.toLowerCase()).join(' and ')} veins for the dig ahead.`);
   return true;
 }
-export function clearFocus(meta) { meta.crewFix = []; meta.smeltFocus = null; meta.digFocus = false; }
+export function clearFocus(meta) { meta.focusCrew = null; meta.smeltFocus = null; meta.digFocus = false; }
 
 // how long the next dig's bars will take at the current rates (hours; Infinity if a metal isn't coming in)
 export function digWait(meta) {
@@ -2434,13 +2483,14 @@ export function digWait(meta) {
 }
 // crews set by hand that hold back the next dig's bars, against leaving them all on Auto
 export function crewStarve(meta) {
-  if (meta.dig || meta.digFocus || !(meta.crewFix || []).some((v) => v != null)) return null;
+  if (meta.dig || meta.digFocus || !crewsSet(meta)) return null;
   const set = digWait(meta);
   if (!(set > 0)) return null;
-  const copy = JSON.parse(JSON.stringify(meta)); copy.crewFix = [];
+  const copy = JSON.parse(JSON.stringify(meta)); resetCrews(copy);
   const auto = digWait(copy);
   return set > auto * 1.3 + 0.5 ? { set, auto } : null;
 }
+export const crewsSet = (meta) => (meta.minePrio || []).some((p, i) => p != null && p !== 2 && i < meta.shafts.length) || (meta.handsAt || []).some((v) => v != null) || heroMiners(meta).some((d) => d.shaft != null);
 export function focusPreview(meta) {
   const copy = JSON.parse(JSON.stringify(meta));
   const before = digWait(copy);

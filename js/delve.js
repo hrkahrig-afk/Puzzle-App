@@ -1199,11 +1199,12 @@ export function mount(view, params, ui) {
       else if (!meta.digFocus && cd.c && cd.c.need.some(([m, n]) => meta.bars[m] < n)) {
         const cs = D.crewStarve(meta);
         const pv = cs ? null : D.focusPreview(meta);
-        if (cs) out.push({ key: `crews:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Your set crews are slowing the dig', s: `The bars for ${L.name} are ${starveTxt(cs)}`, go: 'All to Auto', fn: allAuto });
+        if (cs) out.push({ key: `crews:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Your shaft settings are slowing the dig', s: `The bars for ${L.name} are ${starveTxt(cs)}`, go: 'Reset crews', fn: allAuto });
         else if (pv && pv.after < pv.before - 0.05) out.push({ key: `focus:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
       }
     }
-    if (r.idleMiners >= 1) out.push({ key: 'idle', tab: 'mines', ic: '⛏', t: `${Math.floor(r.idleMiners)} miner${Math.floor(r.idleMiners) > 1 ? 's have' : ' has'} no place to dig`, s: 'Every shaft is full. Upgrade a shaft for more places.', go: 'Shafts', fn: () => openPage('mines', 'shafts') });
+    if (r.idleMiners >= 0.5) { const ih = r.place.idleHeroes, ia = r.place.idleHands, who = [ih ? `${ih} hero${ih > 1 ? 'es' : ''}` : '', ia ? `${f(ia)} hand${ia > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ') || 'Some miners';
+      out.push({ key: 'idle', tab: 'mines', ic: '⛏', t: `${who} ${ih + ia > 1 ? 'have' : 'has'} no place to dig`, s: meta.shafts.some((L0, i) => D.prioOf(meta, i) === 0) ? 'Every shaft they may use is full. Raise a shaft from Off, or upgrade one for more room.' : 'Every shaft is full. Upgrade a shaft for more room.', go: 'Shafts', fn: () => openPage('mines', 'shafts') }); }
     if (Object.keys(meta.companies).length && r.hands >= r.bunks) out.push({ key: 'beds', later: true, ic: '🛏', t: 'Every bunk is taken', s: `${f(r.hands)} of ${f(r.bunks)}. Migrants turn away until the Halls grow.`, go: 'Halls', fn: () => showRoom('halls') });
     if (D.capHours(meta) < 6) out.push({ key: 'store', later: true, ic: '📦', t: `The hold stops after ${+D.capHours(meta).toFixed(1)} h away`, s: 'Raise the Storerooms so the hold keeps working between your visits.', go: 'Storerooms', fn: () => showRoom('storeroom') });
     return out;
@@ -1436,6 +1437,7 @@ export function mount(view, params, ui) {
     // shafts
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'), qtyPick()));
     if (!meta.dig) { const sc = starveCard(); if (sc) out.push(sc); }
+    out.push(crewSummary(r));
     if (meta.rooms.smelter && meta.depth > 1) {
       const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
       out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
@@ -1450,10 +1452,10 @@ export function mount(view, params, ui) {
       const cost = qty === 'max' && !b.n ? D.shaftCost(i, meta.shafts[i]) : b.cost;
       const bars = qty === 'max' && !b.n ? one.bars : b.bars;
       const can = qty === 'max' && !b.n ? false : b.ok;
-      out.push(h('div', { class: 'dv-item', style: { '--m': L.color } },
+      out.push(h('div', { class: 'dv-item dv-shaft', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%`), shaftGainLine(i), crewRow(i, r)),
-        btnBuy(`${f(cost)}`, can, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i)));
+          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%`), shaftGainLine(i)),
+        btnBuy(`${f(cost)}`, can, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i), crewRow(i, r)));
     }
     return h('div', {}, ...out);
   }
@@ -1484,12 +1486,12 @@ export function mount(view, params, ui) {
     return h('div', {}, ...out);
   }
   const durH = (hh) => (Number.isFinite(hh) ? `about ${D.fmtDur(hh * 3600)}` : 'never');
-  const starveTxt = (cs) => `ready in ${durH(cs.set)} with the crews you set, ${durH(cs.auto)} with every shaft on Auto. Gold is counted the same either way.`;
-  function allAuto() { (meta.crewFix || []).forEach((v, i) => D.setCrew(meta, i, null)); haptic(10); save(); refresh(); toast('Every shaft is back on Auto.'); }
+  const starveTxt = (cs) => `ready in ${durH(cs.set)} with your shaft settings, ${durH(cs.auto)} with every shaft on Normal and everyone on Auto. Gold is counted the same either way.`;
+  function allAuto() { D.resetCrews(meta); haptic(10); save(); refresh(); toast('Every shaft is back to Normal, with every miner on Auto.'); }
   function starveCard() {
     const cs = D.crewStarve(meta);
-    return cs ? h('div', { class: 'dv-card warn' }, h('b', {}, '⚠ Your set crews are slowing the dig'), h('small', {}, `The bars for ${D.layer(meta.depth).name} are ${starveTxt(cs)}`),
-      h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: allAuto }, 'All to Auto'))) : null;
+    return cs ? h('div', { class: 'dv-card warn' }, h('b', {}, '⚠ Your shaft settings are slowing the dig'), h('small', {}, `The bars for ${D.layer(meta.depth).name} are ${starveTxt(cs)}`),
+      h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: allAuto }, 'Reset crews'))) : null;
   }
   // what ten more hands in a company would do to the hold's gold, and whether food and ale can stand them
   function handsLine(rid) {
@@ -1521,20 +1523,54 @@ export function mount(view, params, ui) {
     return h('div', { class: 'dv-row' }, h('small', {}, `Bars ready in about ${D.fmtDur(pv.before * 3600)}; focusing the miners: about ${D.fmtDur(pv.after * 3600)} (gold unchanged).`),
       h('button', { class: 'btn btn-soft', onclick: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } }, 'Focus on this dig'));
   }
-  // a shaft's crew: Auto, or a set number of miners
+  // who digs where: the shafts' priorities, heroes placed at a shaft, and hands set for a shaft
+  const plural = (n, one, many) => `${f(n)} ${n === 1 ? one : many}`;
+  const handStep = (mh) => (mh < 20 ? 1 : mh < 100 ? 5 : mh < 400 ? 10 : 25);
+  function crewSummary(r) {
+    const p = r.place, hm = D.heroMiners(meta), mh = D.mineHands(meta);
+    const home = hm.filter((d) => !d.away && !D.isHurt(d)).length;
+    const placed = hm.filter((d) => d.shaft != null).length;
+    const out = [`${plural(hm.length, 'hero miner', 'hero miners')}${home < hm.length ? ` (${home} at work)` : ''}`, mh ? plural(mh, 'company hand', 'company hands') : null].filter(Boolean).join(' and ');
+    return h('div', { class: 'dv-card' }, h('b', {}, '⛏ Who digs where'),
+      h('small', {}, `${out}. Heroes and hands you place stay put; the rest fill the shafts by priority (High first, deepest first among equals). Off shafts keep only their own hand.${mh ? ` A hero fills about one place in a shaft; a company hand fills ${(+p.handPow.toFixed(2))} of one.` : ''}`),
+      p.idleHeroes + p.idleHands > 0 ? h('small', { class: 'dv-warn' }, `⚠ ${[p.idleHeroes ? plural(p.idleHeroes, 'hero', 'heroes') : '', p.idleHands ? plural(p.idleHands, 'hand', 'hands') : ''].filter(Boolean).join(' and ')} with no room to dig.`) : null,
+      h('div', { class: 'dv-row' }, h('small', {}, placed ? `${placed} hero${placed > 1 ? 'es' : ''} placed by hand.` : 'Every hero on Auto.'),
+        h('div', { class: 'dv-crew', style: { marginTop: 0 } }, hm.length ? h('button', { class: 'chip', onclick: () => heroPlaceSheet() }, 'Place heroes') : null, D.crewsSet(meta) ? h('button', { class: 'chip', onclick: allAuto }, 'Reset all') : null)));
+  }
   function crewRow(i, r) {
-    const fix = (meta.crewFix || [])[i];
-    const base = i === 0 && meta.shafts[0] >= 3 ? 2 : 1;
-    const cur = Math.round(r.crew[i] - base);
-    const max = D.shaftSpots(meta.shafts[i]) - base;
-    const set = (v) => { D.setCrew(meta, i, v); if (meta.digFocus) meta.digFocus = false; save(); refresh(); };
-    const free = D.freePlaces(meta, i);
-    return h('div', { class: 'dv-crew' },
-      h('button', { class: 'chip' + (fix == null ? ' on' : ''), onclick: () => set(null) }, 'Auto'),
-      h('button', { class: 'chip', disabled: cur <= 0, onclick: () => set(Math.max(0, (fix == null ? cur : fix) - 1)) }, '−'),
-      h('small', {}, `${fix == null ? cur : fix} miner${(fix == null ? cur : fix) === 1 ? '' : 's'}`),
-      h('button', { class: 'chip', disabled: cur >= max, onclick: () => set(Math.min(max, (fix == null ? cur : fix) + 1)) }, '+'),
-      free > 0 ? h('button', { class: 'chip', onclick: () => { D.staffShaft(meta, i); haptic(10); save(); refresh(); toast(`Miners move into the ${D.layer(i).name}'s new places.`); } }, `Move miners here (${free} free)`) : null);
+    const p = r.place, pr = D.prioOf(meta, i), set = (meta.handsAt || [])[i], mh = D.mineHands(meta);
+    const heroes = p.heroesAt[i].map((id) => meta.dwarves.find((d) => d.id === id)).filter(Boolean);
+    const here = p.handsHere[i];
+    const done = () => { haptic(8); save(); refresh(); };
+    const names = heroes.length ? ` (${heroes.slice(0, 4).map((d) => d.name.split(' ')[0] + (d.shaft === i ? ' 📌' : '')).join(', ')}${heroes.length > 4 ? ` +${heroes.length - 4}` : ''})` : '';
+    const working = [heroes.length ? plural(heroes.length, 'hero', 'heroes') + names : '', here ? plural(here, 'hand', 'hands') : ''].filter(Boolean).join(' + ') || 'only the shaft’s own hand';
+    const bumped = p.bumped.map((id) => meta.dwarves.find((d) => d.id === id)).filter((d) => d && d.shaft === i);
+    const cur = set == null ? here : set, step = handStep(mh);
+    const why = set != null && here < set ? (D.shaftSpots(meta.shafts[i]) - r.crew[i] < p.handPow ? 'the shaft is full' : 'no more hands to spare (shafts with higher priority were set first)') : null;
+    return h('div', { class: 'dv-crew-box' },
+      h('div', { class: 'dv-crew' }, h('small', { class: 'dv-crew-l' }, 'Priority'), ...[3, 2, 1, 0].map((k) => h('button', { class: 'chip' + (pr === k ? ' on' : ''), onclick: () => { D.setPrio(meta, i, k); done(); } }, D.PRIO[k]))),
+      h('small', { class: 'dv-crew-now' }, `Working now: ${working}`),
+      mh ? h('div', { class: 'dv-crew' }, h('small', { class: 'dv-crew-l' }, 'Hands'),
+        h('button', { class: 'chip' + (set == null ? ' on' : ''), onclick: () => { D.setHands(meta, i, null); done(); } }, 'Auto'),
+        h('button', { class: 'chip', disabled: cur <= 0, onclick: () => { D.setHands(meta, i, Math.max(0, cur - step)); done(); } }, `−${step}`),
+        h('small', {}, set == null ? `${f(here)} (auto)` : `${f(set)} set`),
+        h('button', { class: 'chip', disabled: cur >= mh, onclick: () => { D.setHands(meta, i, Math.min(mh, cur + step)); done(); } }, `+${step}`)) : null,
+      why ? h('small', { class: 'dv-warn' }, `⚠ ${f(set)} hands set, ${f(here)} working: ${why}.`) : null,
+      bumped.length ? h('small', { class: 'dv-warn' }, `⚠ ${bumped.map((d) => d.name.split(' ')[0]).join(', ')} placed here, but the shaft is full; digging elsewhere for now.`) : null);
+  }
+  // place each hero miner at a shaft, or leave them on Auto
+  function heroPlaceSheet() {
+    const r = D.rates(meta), p = r.place;
+    const where = (d) => { const i = p.heroesAt.findIndex((a) => a.includes(d.id)); return i < 0 ? null : i; };
+    const open = meta.shafts.map((L, i) => i).reverse();
+    const close = sheet('Place hero miners', h('div', {},
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, 'A placed hero digs at their shaft whenever they are home. Heroes on Auto go where the shaft priorities send them.'),
+      ...D.heroMiners(meta).map((d) => {
+        const w = where(d), st = d.away ? 'away' : D.isHurt(d) ? 'wounded' : w == null ? 'no room' : D.layer(w).name;
+        return h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `Lv ${D.dwarfLevel(d)} · now: ${st}${d.shelter ? ' · sheltered' : ''}`)),
+          h('select', { class: 'dv-select', onchange: (e) => { D.placeHero(meta, d.id, e.target.value === '' ? null : +e.target.value); haptic(8); save(); refresh(); close(); heroPlaceSheet(); } },
+            h('option', { value: '', selected: d.shaft == null }, 'Auto'), ...open.map((i) => h('option', { value: i, selected: d.shaft === i }, D.layer(i).name))));
+      })));
   }
   // a room's buy button, following the ×1 / ×10 / Max picker
   function roomBuyBtn(room, c) {
@@ -1880,6 +1916,9 @@ export function mount(view, params, ui) {
         c ? h('div', { class: 'dv-row' }, h('small', {}, `${D.ARMOR_NAMES[(d.armor || 0) + 1]}: ${f(c.gold)} gold + ${f(c.bars)} ${D.layer(c.metal).metal}${meta.depth < c.needDepth ? ` (reach ${D.layer(c.needDepth - 1).name})` : ''}`),
           btnBuy('Forge', canArmor, () => { if (D.buyArmor(meta, d.id)) { haptic(20); save(); refresh(); close(); showHero(d); toast(`${d.name} now wears ${D.ARMOR_NAMES[d.armor].toLowerCase()}.`); } })) : h('small', {}, 'The finest armor in the Deep.')),
       trinketCard(d, () => { close(); showHero(d); }, () => close()),
+      d.role === 'miner' && meta.shafts.length > 1 ? h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Digs at', h('small', {}, d.shaft == null ? 'Auto: wherever the shaft priorities send them.' : 'Placed: digs here whenever they are home.')),
+        h('select', { class: 'dv-select', onchange: (e) => { D.placeHero(meta, d.id, e.target.value === '' ? null : +e.target.value); save(); refresh(); close(); showHero(d); } },
+          h('option', { value: '', selected: d.shaft == null }, 'Auto'), ...meta.shafts.map((L0, i) => i).reverse().map((i) => h('option', { value: i, selected: d.shaft === i }, D.layer(i).name)))) : null,
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', d.shelter ? h('small', {}, 'Working at half pace; wounds 65% rarer.') : null), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
   }
   // what a hero's level does for them, in brief
@@ -2255,8 +2294,8 @@ export function mount(view, params, ui) {
     const cost = D.shaftCost(i, meta.shafts[i]), sb = D.shaftBars(i, meta.shafts[i]);
     const close = sheet(L.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
-      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Miners'), h('b', {}, `${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])}`))),
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners.${i === 2 ? ' In the Gem Caverns each level also turns up more gems.' : ''}`),
+      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Working'), h('b', {}, `${r.place.heroesAt[i].length} heroes · ${f(r.place.handsHere[i])} hands`))),
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners (a hero fills about one place, a company hand a fraction of one).${i === 2 ? ' In the Gem Caverns each level also turns up more gems.' : ''}`),
       shaftGainLine(i, true),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));

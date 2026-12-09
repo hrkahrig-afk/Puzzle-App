@@ -977,3 +977,9 @@ body.dv-fs:has(.scrim) #toasts { top: calc(14px + env(safe-area-inset-top)); bot
 .dv-store .dv-store-n { text-align: right; flex: none; }
 .dv-store .dv-store-n b { display: block; font-variant-numeric: tabular-nums; }
 .dv-store .dv-store-n small { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dv-crew .dv-crew-l { min-width: 52px; text-align: left; opacity: .75; }
+.dv-crew-now { display: block; margin-top: 6px; }
+.dv-item.dv-shaft { flex-wrap: wrap; }
+.dv-crew-box { flex-basis: 100%; border-top: 1px solid color-mix(in srgb, var(--muted) 20%, transparent); padding-top: 2px; }
+.dv-crew-box > small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.3; }
+.dv-crew-box .dv-warn { color: var(--danger, #c0392b); }
