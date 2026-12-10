@@ -436,7 +436,7 @@ export const DISPATCH = {
     'Old carvings line the walls now. {dest} is near.',
   ],
   danger: [
-    '{foe} on the road. {a} draws steel.',
+    'They met {foe} on the road. {a} draws steel.',
     'An ambush in a narrow pass. The party holds.',
     'Something follows them. {b} keeps looking back.',
     'A rockfall nearly buries the path behind them.',

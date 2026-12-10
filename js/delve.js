@@ -1037,7 +1037,7 @@ export function mount(view, params, ui) {
         floats.push({ x: cx, y: cy, text: `+${f(r.gold)}`, col: '#ffd34d', t: 0 });
         if (r.bars >= 1) floats.push({ x: cx, y: cy + 18, text: `+${f(r.bars)} bars`, col: '#e8c9a0', t: 0 });
         if (r.gems) floats.push({ x: cx, y: cy + (r.bars >= 1 ? 36 : 18), text: `+${r.gems} gem${r.gems > 1 ? 's' : ''}`, col: '#ff8fd0', t: 0 });
-        toast(`💎 A rich vein! ${f(r.gold)} gold${r.bars >= 1 ? `, ${f(r.bars)} bars` : ''}${r.stone >= 1 ? `, ${f(r.stone)} stone` : ''}${r.gems ? ` and ${r.gems} gem${r.gems > 1 ? 's' : ''}` : ''}: twenty minutes of the mines’ work.`, 3000);
+        toast(`💎 A rich vein! ${f(r.gold)} gold${r.bars >= 1 ? `, ${f(r.bars)} bars` : ''}${r.stone >= 1 ? `, ${f(r.stone)} stone` : ''}${r.gems ? ` and ${r.gems} gem${r.gems > 1 ? 's' : ''}` : ''}: twenty minutes of the mines’ work${r.horn ? ', doubled by the war horn' : ''}.`, 3000);
         haptic(20); vein = null; save(); refresh(); return;
       }
     }
@@ -1179,6 +1179,7 @@ export function mount(view, params, ui) {
     const r = D.rates(meta), out = [], pc = (v) => `${Math.round(v * 100)}%`;
     for (const ev of D.pendingEvents(meta)) { const v = D.eventView(meta, ev); if (v) out.push({ key: 'ev:' + ev.uid, ic: '📜', t: v.title, s: `A matter for the hold. It waits ${D.fmtDur(Math.max(0, (v.until - D.now()) / 1000))} for an answer.`, go: 'Decide', fn: () => showEvent(ev.uid) }); }
     for (const p0 of (meta.exped ? meta.exped.parties : [])) { const pv = D.partyView(meta, p0); if (pv.overdue) out.push({ key: 'over:' + p0.uid, tab: 'clan', ic: '🐦', t: `No word from ${pv.names.join(', ')}`, s: `${pv.name} · overdue, last word ${D.fmtDur(pv.quiet)} ago`, go: 'See', fn: () => openPage('clan', 'exped') }); }
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const nw = D.partyNews(meta, p0); if (nw.length) out.push({ key: 'news:' + p0.uid + ':' + nw[nw.length - 1].at, tab: 'clan', ic: '🐦', t: `${nw.length > 1 ? `${nw.length} ravens` : 'A raven'} from ${p0.names.length > 2 ? `${p0.names[0]} and the party` : p0.names.join(' and ')}`, s: nw[nw.length - 1].text, go: 'Read', fn: () => showRoadNews(p0.uid) }); }
     for (const rep of D.unseenReports(meta)) out.push({ key: 'rep:' + rep.uid, ic: '🧭', t: `${rep.names.join(', ')} ${rep.names.length > 1 ? 'are' : 'is'} back`, s: rep.name, go: 'Read', fn: () => showReport(rep.uid) });
     { const ex = meta.exped; if (ex && D.expedUnlocked(meta) && ex.leads.length && ex.parties.length < D.maxParties(meta)) out.push({ key: 'lead:' + ex.leads.map((l) => l.uid).join(','), tab: 'clan', ic: '🧭', t: ex.leads.length > 1 ? `Word of ${ex.leads.length} expeditions` : 'Word of an expedition', s: ex.leads.map((l) => D.leadView(meta, l).name).join(' · '), go: 'See', fn: () => openPage('clan', 'exped') }); }
     const odds = D.raidOdds(r.defense, r.threat);
@@ -1235,7 +1236,7 @@ export function mount(view, params, ui) {
     if (meta.dig) bits.push(`⛏ ${D.layer(meta.dig.layer).name} · ${D.fmtDur(Math.max(0, (meta.dig.endAt - D.now()) / 1000))} left`);
     const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end);
     if (act.length) { const bp = D.buildProgress(act[0]); bits.push(`🏗 ${D.ROOM[act[0].room].name} · ${D.fmtDur(bp.left)}${meta.builds.length > 1 ? ` · +${meta.builds.length - 1} more` : ''}`); }
-    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${p0.end <= D.now() ? 'overdue' : D.fmtDur((p0.end - D.now()) / 1000)}`);
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${p0.end <= D.now() ? 'overdue' : D.fmtDur((p0.end - D.now()) / 1000)}${D.partyNews(meta, p0).length ? ' · 🐦 new word' : ''}`);
     const evs = D.pendingEvents(meta);
     evPill.hidden = !evs.length;
     if (evs.length) { const v0 = D.eventView(meta, evs[0]); evPill.textContent = `📜 ${v0 ? v0.title : 'A matter for the hold'}${evs.length > 1 ? `  +${evs.length - 1}` : ''}`; }
@@ -2355,6 +2356,23 @@ export function mount(view, params, ui) {
         h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { if (D.recallParty(meta, uid)) { haptic(15); save(); refresh(); close(); toast('🐦 The raven is away.', 2400); } } }, 'Send the raven'))));
   }
   const dayOf = (at, start) => `Day ${Math.floor((at - start) / 86400000) + 1}`;
+  // everything a party on the road has sent home so far
+  function showRoadNews(uid) {
+    const p0 = D.expedOf(meta).parties.find((x) => x.uid === uid);
+    if (!p0) return;
+    const pv = D.partyView(meta, p0), fresh = new Set(D.partyNews(meta, p0));
+    D.readNews(meta, uid); save(); renderBody();
+    let close = null;
+    close = sheet(null, h('div', { class: 'dv-ev' },
+      h('div', { class: 'dv-kicker' }, `On the road · ${pv.name}`),
+      h('h3', { class: 'dv-ev-title' }, 'News from the road'),
+      h('small', {}, `${pv.names.join(', ')} · ${pv.overdue ? 'overdue' : `${pv.recalled ? 'home in ' : ''}${D.fmtDur(pv.left)}${pv.recalled ? '' : ' left'}`}`),
+      h('div', { class: 'dv-bar' }, h('i', { style: { width: (pv.pct * 100).toFixed(1) + '%' } })),
+      h('div', { class: 'dv-log' }, ...pv.log.map((l) => h('p', { class: fresh.has(l) ? 'dv-new' : '' }, h('span', { class: 'dv-day' }, dayOf(l.at, p0.start)), dispEls(l)))),
+      pv.raven ? h('p', { class: 'hint' }, `🐦 Your raven is on the wing. Answer expected in about ${D.fmtDur(pv.raven.left)}.`) : null,
+      h('div', { class: 'row' }, pv.recall.ok ? h('button', { class: 'btn btn-soft', onclick: () => { close(); showRecall(uid); } }, '🐦 Call them home') : null,
+        h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => close() }, 'Close'))));
+  }
   function expedPart() {
     const ex = D.expedOf(meta);
     if (!D.expedUnlocked(meta) && !ex.parties.length) return h('p', { class: 'hint' }, 'Expeditions open once the hold reaches the Gem Caverns and has five heroes. Then word of ruins, hunts, escorts and lost things will start to come in, every few days.');
@@ -2362,13 +2380,15 @@ export function mount(view, params, ui) {
     if (!ex.parties.length) out.push(h('p', { class: 'hint' }, 'No party is out. Heroes on the road stop their work at home until they return.'));
     for (const p0 of ex.parties) {
       const pv = D.partyView(meta, p0);
-      out.push(h('div', { class: 'dv-card dv-party' }, h('div', { class: 'dv-row' }, h('b', {}, pv.name), h('small', { class: pv.overdue ? 'dv-warn-txt' : '' }, pv.overdue ? 'Overdue' : `${pv.recalled ? 'home in ' : ''}${D.fmtDur(pv.left)}${pv.recalled ? '' : ' left'}`)),
+      const nw = D.partyNews(meta, p0).length;
+      out.push(h('div', { class: 'dv-card dv-party' }, h('div', { class: 'dv-row' }, h('b', {}, pv.name, nw ? h('span', { class: 'dv-newtag' }, ` 🐦 ${nw} new`) : null), h('small', { class: pv.overdue ? 'dv-warn-txt' : '' }, pv.overdue ? 'Overdue' : `${pv.recalled ? 'home in ' : ''}${D.fmtDur(pv.left)}${pv.recalled ? '' : ' left'}`)),
         h('div', { class: 'dv-bar' }, h('i', { style: { width: (pv.pct * 100).toFixed(1) + '%' } })),
         h('small', {}, pv.names.join(', ')),
         ...pv.log.slice(-2).map((l) => h('small', { class: 'dv-disp' }, h('i', {}, `${dayOf(l.at, p0.start)} · `), dispEls(l))),
         pv.overdue ? h('small', { class: 'dv-dim' }, `No raven for ${D.fmtDur(pv.quiet)}. If none comes within ${D.LOST_WAIT / 24} days of the day they were due, the clan will count them lost.`) : null,
         pv.raven ? h('small', { class: 'dv-dim' }, `🐦 Your raven is on the wing. Answer expected in about ${D.fmtDur(pv.raven.left)}.`) : null,
-        pv.recall.ok ? h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => showRecall(p0.uid) }, '🐦 Send a raven: come home')) : null));
+        h('div', { class: 'row' }, pv.log.length ? h('button', { class: 'btn ' + (nw ? 'btn-primary' : 'btn-soft'), style: nw ? { '--c': 'var(--dwarf)' } : null, onclick: () => showRoadNews(p0.uid) }, nw ? `Read the news (${nw} new)` : 'All news so far') : null,
+          pv.recall.ok ? h('button', { class: 'btn btn-soft', onclick: () => showRecall(p0.uid) }, '🐦 Send a raven: come home') : null)));
     }
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Word has come of')));
     if (!ex.leads.length) out.push(h('p', { class: 'hint' }, 'No leads just now. New ones come every few days.'));

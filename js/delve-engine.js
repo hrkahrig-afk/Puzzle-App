@@ -961,15 +961,17 @@ export function soundHorn(meta) {
 // a glittering vein (only while watching): a couple of minutes of output and maybe gems
 // a rich vein: twenty minutes of what the mines bring in (gold, bars and stone), and often gems
 export const VEIN_SECS = 1200;
+// (while the war horn sounds, the mines work double, and so does the vein)
 export function tapVein(meta, rand = Math.random) {
   const r = rates(meta);
-  const gold = r.gold * VEIN_SECS;
-  const gems = rand() < 0.5 ? 1 + Math.floor(rand() * (1 + meta.depth / 3)) : 0;
+  const horn = hornLeft(meta) > 0, x = horn ? 2 : 1, secs = VEIN_SECS * x;
+  const gold = r.gold * secs;
+  const gems = (rand() < 0.5 ? 1 + Math.floor(rand() * (1 + meta.depth / 3)) : 0) * x;
   let bars = 0, stone = 0;
-  for (let i = 0; i < NAMED_LAYERS; i++) { const b = (r.bars[i] || 0) * VEIN_SECS; meta.bars[i] += b; bars += b; }
-  for (let k = 0; k < r.stone.length; k++) { const sn = (r.stone[k] || 0) * VEIN_SECS; meta.stone[k] += sn; stone += sn; }
+  for (let i = 0; i < NAMED_LAYERS; i++) { const b = (r.bars[i] || 0) * secs; meta.bars[i] += b; bars += b; }
+  for (let k = 0; k < r.stone.length; k++) { const sn = (r.stone[k] || 0) * secs; meta.stone[k] += sn; stone += sn; }
   meta.gold += gold; meta.gems += gems; meta.stats.goldEarned += gold; meta.stats.goldHold += gold; meta.stats.veins++;
-  return { gold, gems, bars, stone };
+  return { gold, gems, bars, stone, horn };
 }
 
 // ---------- New hold (prestige) ----------
@@ -3009,7 +3011,7 @@ export function sendParty(meta, uid, ids, sup = 1, rand = Math.random) {
     log.push({ at: lastAt, kind: 'raven', open: fillText(pick1(T.RAVEN_OPEN, rand), cx(k)), text: line(T.DISPATCH.last, k) });
   }
   for (const id of ids) { const d = meta.dwarves.find((x) => x.id === id); d.away = lead.uid; }
-  ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, lostAt, log, name: leadView(meta, lead).name, raven: null, recalled: false });
+  ex.parties.push({ uid: lead.uid, kind: lead.kind, ctx: lead.ctx, tier: lead.tier, hours: lead.hours, size: lead.size, ids, names, sup, result, hurt, start: t, end, lostAt, log, name: leadView(meta, lead).name, raven: null, recalled: false, read: t });
   ex.leads = ex.leads.filter((l) => l !== lead);
   ex.sent = (ex.sent || 0) + 1;
   life(meta, 'exped');
@@ -3025,6 +3027,9 @@ export function partyView(meta, p) {
   return { uid: p.uid, name: p.name, names: p.names, pct: Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start))), left: Math.max(0, (p.end - t) / 1000), log,
     overdue: t > p.end, lastWord: last, quiet: (t - last) / 1000, raven: p.raven ? { left: Math.max(0, (p.raven.at - t) / 1000) } : null, recalled: !!p.recalled, recall: canRecall(meta, p), ravenOdds: RAVEN_OK[p.tier] };
 }
+// ravens from a party on the road that the player hasn't read yet
+export const partyNews = (meta, p) => { const t = now(); return p.log.filter((l) => l.at <= t && l.at > (p.read || 0) && l.kind !== 'sent' && l.kind !== 'gate'); };
+export function readNews(meta, uid) { const p = meta.exped && meta.exped.parties.find((x) => x.uid === uid); if (p) p.read = now(); }
 // can a raven still be sent to call a party home?
 export function canRecall(meta, p) {
   const t = now();
@@ -3198,7 +3203,7 @@ export const NOTIFY_CATS = [
   { id: 'store', name: 'Storerooms full', desc: 'The hold stops working until you collect the haul', def: true },
   { id: 'build', name: 'Construction done', desc: 'The builders finish a room', def: true },
   { id: 'dig', name: 'Dig through', desc: 'The miners break into a new layer', def: true },
-  { id: 'exped', name: 'Expeditions', desc: 'Parties coming home, and answers to your ravens', def: true },
+  { id: 'exped', name: 'Expeditions', desc: 'Parties coming home, news from the road, and answers to your ravens', def: true },
   { id: 'events', name: 'Matters for the hold', desc: 'Someone asks for you, or a matter is about to be decided without you', def: true },
   { id: 'heal', name: 'Wounds healed', desc: 'A gravely wounded hero is back on their feet', def: false },
   { id: 'horn', name: 'War horn ready', desc: 'The horn can be sounded again', def: false },
@@ -3225,6 +3230,8 @@ export function notifyPlan(meta, on = () => true) {
   // parties on the road
   for (const p of (meta.exped && meta.exped.parties) || []) {
     const who = p.names.length > 2 ? `${p.names[0]} and the party` : p.names.join(' and ');
+    // each raven they send home along the way
+    for (const l of p.log) if (l.kind === 'raven' && l.at > t && (!p.raven || l.at < p.raven.at)) add('exped', l.at, `🐦 A raven from ${who}`, l.text.length > 110 ? l.text.slice(0, 107).replace(/\s+\S*$/, '') + '…' : l.text);
     let end = p.end, lost = p.result === 'lost';
     if (p.raven) {
       const at = p.raven.at, reached = p.raven.ok && at < p.end && !(lost && at >= p.lostAt);
