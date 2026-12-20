@@ -2573,6 +2573,13 @@ function makeCtx(meta, rand, chk, saved = null) {
   return c;
 }
 // fill the slots in a piece of text
+// an effect string is filled token by token, so a name with spaces in it (a beast, a place, a hero)
+// stays whole inside a tale: token instead of cutting the deed short
+function fillFx(str, c, s = null, actor = null) {
+  // a whole-token {s.rew} holds more effects (and maybe a tale of its own): open it up first
+  const raw = (str || '').replace(/(^|\s)\{s\.(\w+)\}(?=\s|$)/g, (_, pre, k) => pre + (s && s[k] != null ? s[k] : ''));
+  return raw.split(/\s+/).filter(Boolean).map((tk) => { const v = fillText(tk, c, s, actor); return /^tale:/.test(tk) ? v.trim().replace(/\s+/g, '_') : v; }).join(' ');
+}
 function fillText(str, c, s = null, actor = null) {
   if (!str) return '';
   const pr = c.g === 'f' ? { he: 'she', his: 'her', him: 'her' } : { he: 'he', his: 'his', him: 'him' };
@@ -2672,9 +2679,9 @@ export function eventView(meta, ev) {
     else if (nd.pris && !prisonerCount(meta)) { ok = false; why = 'Needs a captive in the cells'; }
     else if (nd.who && !actor) { ok = false; why = `Needs ${whoText(nd.who)} at home`; }
     else if (!canPay(meta, nd.cost)) { ok = false; why = `Needs ${costText(nd.cost)}`; }
-    const tags = new Set(), nBad = outs.filter((o) => fxTags(fillText(o[2], c, s)).has('bad')).length;
+    const tags = new Set(), nBad = outs.filter((o) => fxTags(fillFx(o[2], c, s)).has('bad')).length;
     const bad = nBad > 0 && nBad < outs.length, price = nBad > 0 && nBad === outs.length;
-    for (const o of outs) for (const t of fxTags(fillText(o[2], c, s))) if (t !== 'bad') tags.add(t);
+    for (const o of outs) for (const t of fxTags(fillFx(o[2], c, s))) if (t !== 'bad') tags.add(t);
     return { k, label: fillText(label, c, s, an), hint: fillText(hint, c, s, an), ok, why, actor: an, cost: costText(nd.cost), risky: bad, price, safe: !nBad && tags.size > 0, tags: [...tags].slice(0, 2) };
   });
   return { uid: ev.uid, title: fillText(raw.title, c, s), text: fillText(raw.text, c, s), choices, until: ev.until, chain: !!ev.chain, from: ev.from || null };
@@ -2753,7 +2760,7 @@ export function answerEvent(meta, uid, k, rand = Math.random, auto = false) {
   for (; j < ws.length - 1; j++) { x -= ws[j]; if (x <= 0) break; }
   const an = actor ? actor.name : null;
   const text = fillText(outs[j][1], c, s, an);
-  const fx = fillText(outs[j][2], c, s, an);
+  const fx = fillFx(outs[j][2], c, s, an);
   const hero = actor || meta.dwarves.find((d) => d.id === ev.ctx.heroId) || null;
   const chips = applyFx(meta, fx, { title: view.title, hero, ctx: ev.ctx, choice: vc.label, text }, rand, r);
   st.pending = st.pending.filter((e) => e !== ev);
@@ -3191,7 +3198,7 @@ export function choiceWorth(meta, ev, k) {
   }, 0);
   const ws = outs.map((o, j) => { let w = o[0] === 'good' ? 1 - (s && s.risk != null ? s.risk : 0.3) : o[0] === 'bad' ? (s && s.risk != null ? s.risk : 0.3) : +o[0]; if (j === 0 && actor) w *= 1 + 0.05 * dwarfLevel(actor); return w; });
   const W0 = ws.reduce((a, b) => a + b, 0) || 1;
-  const ev0 = outs.reduce((a, o, j) => a + (ws[j] / W0) * val(fillText(o[2], c, s, actor ? actor.name : null)), 0);
+  const ev0 = outs.reduce((a, o, j) => a + (ws[j] / W0) * val(fillFx(o[2], c, s, actor ? actor.name : null)), 0);
   const cost = (nd.cost.gold || 0) / gph + 0.3 * (nd.cost.gems || 0) + (nd.cost.bars ? 0.4 * nd.cost.bars.n / Math.max(5, r.barsH) : 0) + (nd.cost.stone ? 0.3 : 0);
   return ev0 - cost;
 }
