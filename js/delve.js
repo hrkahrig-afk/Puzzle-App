@@ -1423,7 +1423,9 @@ export function mount(view, params, ui) {
     const g = nextGain('s' + i, () => { meta.shafts[i]++; }, () => { meta.shafts[i]--; });
     const t = gainTxt(g);
     if (long) return h('p', { class: 'hint', style: { textAlign: 'left' } }, t ? `Next level: ${t}, with the miners you have.` : 'Next level: no more gold yet. Put miners here first, or deepen a deeper shaft.');
-    return h('small', { class: 'dv-gain' }, `Next: miners +${Math.round(D.ECON.shaftLv * 100)}%${t ? ` · ${t}` : ''}`);
+    const gm = D.rates(meta).gemMult, L0 = meta.shafts[i]; meta.shafts[i]++; const gNext = D.shaftGemsH(meta, i); meta.shafts[i] = L0;
+    const gd = (gNext - D.shaftGemsH(meta, i)) * gm;
+    return h('small', { class: 'dv-gain' }, `Next: miners +${Math.round(D.ECON.shaftLv * 100)}%${gd >= 0.005 ? ` · +${gd.toFixed(2)} gems/h` : ''}${t ? ` · ${t}` : ''}`);
   }
   const GAIN_ROOMS = new Set(['forge', 'tavern', 'workshop', 'depot', 'greathall', 'gatehouse', 'farm', 'brewery']);
   function roomGainLine(id) {
@@ -1455,7 +1457,7 @@ export function mount(view, params, ui) {
       const can = qty === 'max' && !b.n ? false : b.ok;
       out.push(h('div', { class: 'dv-item dv-shaft', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%`), shaftGainLine(i)),
+          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}% · ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems/h`), shaftGainLine(i)),
         btnBuy(`${f(cost)}`, can, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i), crewRow(i, r)));
     }
     return h('div', {}, ...out);
@@ -2296,7 +2298,7 @@ export function mount(view, params, ui) {
     const close = sheet(L.name, h('div', {},
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
       h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Working'), h('b', {}, `${r.place.heroesAt[i].length} heroes · ${f(r.place.handsHere[i])} hands`))),
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners (a hero fills about one place, a company hand a fraction of one).${i === 2 ? ' In the Gem Caverns each level also turns up more gems.' : ''}`),
+      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners (a hero fills about one place, a company hand a fraction of one). Every shaft turns up gems as it deepens, wherever the miners are${i === 2 ? '; the Gem Caverns turn up about four times as many as any other' : ''}: ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems an hour here now.`),
       shaftGainLine(i, true),
       h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));

@@ -81,8 +81,10 @@ export const goldScaleAt = (depth) => ECON.goldEarly + (ECON.goldScale - ECON.go
 export const shaftMult = (L) => 1 + ECON.shaftLv * L; // each level: every miner in the shaft digs this much more
 // ore a shaft brings up an hour without any miners: its carts, winches and cut galleries, more with every level
 export const cartOre = (i, L) => ECON.cart * L * Math.pow(ECON.cartDepth, i);
-// the Gem Caverns' own yield: its keeper and carts turn up gems with every level, wherever the miners are
-export const gemShaftH = (meta) => { const L = meta.shafts[2] || 0; return L ? 0.05 * (1 + ECON.gemLv * (L - 1)) * shaftMult(L) : 0; };
+// every shaft's carts turn up gems with every level, wherever the miners are; the Gem Caverns most of all
+export const GEM_W = { caverns: 0.5, other: 0.12 };
+export const shaftGemsH = (meta, i) => { const L = meta.shafts[i] || 0; return L ? (i === 2 ? GEM_W.caverns : GEM_W.other) * 0.05 * (1 + ECON.gemLv * (L - 1)) * shaftMult(L) : 0; };
+export const gemShaftH = (meta) => meta.shafts.reduce((a, L, i) => a + shaftGemsH(meta, i), 0);
 export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
 export const shaftBars = (i, L) => ({ metal: metalOf(i), bars: L < 4 ? 0 : Math.ceil(ECON.shaftBar * Math.pow(L - 2, 1.2) * Math.pow(ECON.shaftBarGrow, L - 2)) }); // none for the first four levels
 export const shaftCost = (i, L) => Math.ceil(ECON.shaftC0 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(ECON.shaftGrow, L) * Math.pow(3, i));
@@ -561,10 +563,11 @@ export function rates(meta) {
   const masonMult = (fsk(meta, 'mason') ? 1.3 : 1) * (1 + perkSum(meta, 'stone'));
   const fine = 1 + perkSum(meta, 'fine') + (fsk(meta, 'mason') ? 0.15 : 0);
   oreH.forEach((o, i) => { const y = stoneYield(i); for (let k = 0; k < 5; k++) stone[k] += (o * y[k] * masonMult * (k >= 2 ? fine : 1)) / 3600; });
-  // gems from the Gem Caverns and the miners
+  // gems from every shaft (the Gem Caverns most) and the miners
   const keen = ds.filter((d) => d.trait === 'keen').length * 0.5;
-  const gemsH = (meta.depth >= 3 ? gemShaftH(meta) : 0) + 0.15 * Math.pow(prospectors + keen, 0.8);
-  const gems = gemsH / 3600 * (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
+  const gemsH = gemShaftH(meta) + 0.15 * Math.pow(prospectors + keen, 0.8);
+  const gemMult = (1 + relicSum(meta, 'gems') + perkSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1);
+  const gems = gemsH / 3600 * gemMult;
   const G = meta.rooms.guard;
   const mercs = Math.min(1, 0.1 * favorLevel(meta, 'human'));
   const defense = (1 + holdMarks.def) * (3 + 6 * G * Math.pow(1.12, G)) * (1 + 0.15 * guards) * (1 + 0.15 * runeLv(meta, 'ward')) * (1 + relicSum(meta, 'def') + artSum(meta, 'def') + perkSum(meta, 'def')) * mod(meta, 'def') * (1 + 0.3 * meta.rooms.gatehouse) * (1 + mercs) * (fsk(meta, 'warden') ? 1.3 : 1) * Math.max(0.5, 1 + buffSum(meta, 'def'));
@@ -572,7 +575,7 @@ export function rates(meta) {
   // smiths craft; skalds sing and write
   const artisans = smiths, skalds = rolePower(meta, 'skald', morale), scribes = skalds, poets = skalds;
   const migrantsPerDay = migrantRate(meta, foodFrac, aleFrac, tavernBonus);
-  return { ore, oreH, goldOreH, crew, idleMiners, place, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, skalds, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
+  return { ore, oreH, goldOreH, crew, idleMiners, place, gemMult, totalOre: totalOreH / 3600, smeltCap, share, bars, barsH, gold, gems, stone, morale, pop, beds: beds(meta), heroBeds: heroBeds(meta), bunks: bunks(meta), hands: handsOf(meta), foodNeed, foodSupply, foodFrac, aleSupply, aleNeed, aleFrac, cheer, tavernBonus, herbs, mercs, farm, fed, miners, smiths, guards, prospectors, artisans, skalds, scribes, poets, entertainers: ent, mineMult, goldMult, defense, threat, migrantsPerDay,
     relicChance: 0.0004 * Math.sqrt(miners) * (1 + relicSum(meta, 'gems')) * mod(meta, 'gems') * (fsk(meta, 'prospector') ? 1.3 : 1) };
 }
 export function raidStrength(meta) {
