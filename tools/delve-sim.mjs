@@ -167,6 +167,13 @@ function tales() {
 }
 const SRC = {};
 const src = (k, f) => { const g0 = meta.stats.goldEarned; const v = f(); SRC[k] = (SRC[k] || 0) + meta.stats.goldEarned - g0; return v; };
+// AIM=1: before leaving, save for the big room whose materials can be there soonest ("Save for this")
+function aimBig() {
+  if (meta.aim) return;
+  let best = null, bw = Infinity;
+  for (const id of ['forge', 'tavern', 'workshop', 'depot', 'greathall']) { const a = D.setAim(meta, 'room', id); if (a && a.after > 0 && a.after < bw) { bw = a.after; best = id; } }
+  if (best) D.setAim(meta, 'room', best); else D.clearAim(meta);
+}
 function session(horizonH) {
   src('away', () => D.away(meta, (t - meta.lastSeen) / 1000, rand));
   src('collect', () => D.collect(meta));
@@ -182,6 +189,7 @@ function session(horizonH) {
   src('tales', () => tales());
   track(); src('buy', () => buyLoop(horizonH)); D.restaffAll(meta); track();
   if (process.env.DBG && t - start < 12 * 86400e3) { const r = D.rates(meta); console.log(fmt(t - start), "depth", meta.depth, "dig", !!meta.dig, "gold", meta.gold.toFixed(0), "bars", meta.bars.slice(0, 4).map((b) => b.toFixed(0)).join("/"), "need", JSON.stringify(D.digCost(meta.depth).need), D.digCost(meta.depth).gold, "barsH", r.barsH.toFixed(1), "smelter", meta.rooms.smelter, "gph", (r.gold * 3600).toFixed(0), "pop", r.pop, "shafts", meta.shafts.join(",")); }
+  if (process.env.AIM) aimBig();
   meta.lastSeen = t;
 }
 // first hour: active, acting every 20 s

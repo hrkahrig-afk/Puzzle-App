@@ -2,6 +2,7 @@
 import { h, icon, iconBtn, store, sheet, toast, haptic } from './core.js';
 import * as D from './delve-engine.js';
 import * as HN from './delve-honor.js';
+import { makeFeel, soundOn, calmMotion } from './delve-feel.js';
 import { setPlan, onFlush, catOn, setCat, notifySettings, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
 
 const KEY = 'dv:meta';
@@ -115,9 +116,18 @@ export function mount(view, params, ui) {
   const canvas = h('canvas', { class: 'dv-canvas' });
   const spacer = h('div', {});
   const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer);
+  const veinBtn = h('button', { class: 'dv-evpill dv-veinpill', hidden: true, onclick: () => { if (vein) lookAt(vein.layer); } });
+  const breakBtn = h('button', { class: 'btn btn-primary dv-break', style: { '--c': 'var(--dwarf)' }, hidden: true, onclick: () => breakThrough() }, 'Break through!');
+  const aimPill = h('button', { class: 'dv-aimpill', hidden: true, onclick: () => { if (meta.aim) (meta.aim.k === 'shaft' ? showShaft : showRoom)(meta.aim.id); } });
   const collectBtn = h('button', { class: 'btn btn-primary dv-collect', style: { '--c': 'var(--dwarf)' }, onclick: () => showAway() }, 'Collect the haul');
   const sceneWrap = h('div', { class: 'dv-scene' }, scroller);
-  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-bottom' }, tutBox, evPill, ticker, collectBtn));
+  // the mine lift: a strip at the edge with stops for the parts of the hold
+  const liftCar = h('i', { class: 'dv-lift-car' }), liftAt = h('span', { class: 'dv-lift-at', 'aria-hidden': 'true' });
+  const LIFT = [['⛰️', 'Peak'], ['🏛️', 'Hall'], ['🚪', 'Rooms'], ['⛏️', 'Mines']];
+  const liftStops = LIFT.map(([ic, name], k) => h('button', { class: 'dv-lift-stop', style: { top: `${k * 20}%` }, 'aria-label': `Lift to: ${name}`, onclick: () => { if (performance.now() - liftUp > 500) rideTo(k); } }, ic));
+  const lift = h('div', { class: 'dv-lift' }, h('div', { class: 'dv-lift-in' }, h('i', { class: 'dv-lift-rail' }), ...liftStops, liftCar, liftAt));
+  let liftUp = -1e9; // when a finger last left the lift: the click that follows it is not a second ride
+  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-mid' }, breakBtn), lift, h('div', { class: 'dv-hud-bottom' }, tutBox, veinBtn, aimPill, evPill, ticker, collectBtn));
   const pageGold = h('span', { class: 'dv-pgold' });
   const pageTitle = h('h3', {});
   const secsEl = h('div', { class: 'dv-secs' });
@@ -127,9 +137,13 @@ export function mount(view, params, ui) {
   const tabBar = h('nav', { class: 'dv-tabbar' });
   const root = h('div', { class: 'dv dv-fs' }, sceneWrap, hud, pageEl, tabBar);
   view.replaceChildren(root);
+  const feel = makeFeel(); // sounds, sparks and coins, on a layer above the hold
 
   // ----- time away -----
-  let digNews = [];
+  // (layers dug but not yet broken into were kept with the hold)
+  let digNews = (Array.isArray(meta.walls) ? meta.walls : []).filter((n) => n && Number.isInteger(n.layer) && n.layer > 0 && n.layer < meta.depth);
+  // the first layer that is still behind a wall, or the depth of the hold when none is
+  const shutFrom = () => { let i = veil ? Math.min(veil.layer, meta.depth) : meta.depth; for (const n of digNews) if (n.layer != null && n.layer < i) i = n.layer; return i; };
   function catchUp() {
     const secs = (D.now() - (meta.lastSeen || D.now())) / 1000;
     if (secs >= 60) { meta.lastAway = { secs, cap: D.capHours(meta) * 3600, at: D.now() }; D.away(meta, secs); }
@@ -168,9 +182,107 @@ export function mount(view, params, ui) {
     bgCache.clear();
     spacer.style.height = Math.max(0, totalH() + UP * U + SCENE_PAD - VH) + 'px';
     // open at the hall, with the mountain rising above
-    if (!fitted) { fitted = true; scroller.scrollTop = Math.round(UP * U); }
+    // (or wherever the player last stood in this hold)
+    if (!fitted) { fitted = true; const at = store.get('dv:at', null); scroller.scrollTop = Math.round((at && at.hold === meta.holdNo && Number.isFinite(at.y) ? at.y : UP) * U); }
+    lift.style.right = `${scroller.offsetWidth - W}px`; lift.hidden = VH < 440; // (no room for it on a phone held sideways)
+    liftSync();
   }
+  const keepPlace = () => { if (fitted && !erased) store.set('dv:at', { hold: meta.holdNo, y: Math.round(scroller.scrollTop / U) }); };
   let fitted = false;
+  const layerTop = (i) => (LAYERS_Y + i * LAYER_H + UP) * U - scroller.scrollTop; // where a layer sits on the screen
+  let liftCoast = 0; // a swipe on the lift still rolling
+  function lookAt(i) { cancelAnimationFrame(liftCoast); scroller.scrollTo({ top: (LAYERS_Y + (i + 0.5) * LAYER_H + UP) * U - VH * 0.42, behavior: calmMotion() ? 'auto' : 'smooth' }); }
+
+  // ---------- the mine lift ----------
+  // Its four stops are evenly spaced however deep the hold is; the rest of the rail below Mines is the depth of the mine.
+  const LIFT_MINES = 0.6;
+  const liftMax = () => Math.max(1, scroller.scrollHeight - VH);
+  const liftPoints = () => { const m = liftMax(); return [0, UP * U, (UP + ROOMS_Y) * U - 126, (UP + LAYERS_Y) * U - 126, m].map((v) => Math.min(v, m)); };
+  function liftPos(s) { // scroll place -> place on the rail, 0 to 1
+    const p = liftPoints();
+    for (let k = 0; k < 4; k++) if (s <= p[k + 1] && p[k + 1] > p[k]) return k < 3 ? (k + (s - p[k]) / (p[k + 1] - p[k])) * 0.2 : LIFT_MINES + (s - p[3]) / (p[4] - p[3]) * (1 - LIFT_MINES);
+    return p[4] > p[3] ? 1 : LIFT_MINES;
+  }
+  function liftScroll(q) { // and back
+    const p = liftPoints();
+    if (q >= LIFT_MINES) return p[3] + (p[4] - p[3]) * (q - LIFT_MINES) / (1 - LIFT_MINES);
+    const k = Math.floor(q / 0.2); return p[k] + (p[k + 1] - p[k]) * (q / 0.2 - k);
+  }
+  function placeName() {
+    const y = (scroller.scrollTop + VH * 0.42) / U - UP;
+    if (y < 0) return 'The peak';
+    if (y < TOP_H) return 'Great Hall';
+    if (y < LAYERS_Y) { const k = Math.max(0, Math.min(Math.ceil(ROOM_LIST.length / 2) - 1, Math.floor((y - ROOMS_Y) / (CH + CGAP)))); return ROOM_LIST.slice(k * 2, k * 2 + 2).map((id) => D.ROOM[id].name).join(' · '); }
+    const i = Math.floor((y - LAYERS_Y) / LAYER_H);
+    return i < shutFrom() ? D.layer(i).name : 'Unbroken rock';
+  }
+  let liftName = '', liftTo = '', liftK = 0, liftHush = 0;
+  function liftSync() {
+    const at = liftPos(scroller.scrollTop);
+    liftCar.style.top = `${at * 100}%`;
+    liftCar.classList.toggle('between', at > LIFT_MINES + 0.03 || Math.abs(at / 0.2 - Math.round(at / 0.2)) > 0.15);
+    const call = !!(veil || vein);
+    liftStops[3].classList.toggle('call', call);
+    liftStops[3].setAttribute('aria-label', call ? 'Lift to: Mines, something waits there' : 'Lift to: Mines');
+    if (!lift.classList.contains('on')) return;
+    // a stop's name stands beside the stop; a place passed on a ride is named where it is on the screen
+    liftAt.style.top = liftTo ? `${LIFT_MINES * 100 * liftK / 3}%` : `${VH * 0.42 - lift.offsetTop - 16}px`;
+    const n = liftTo || placeName();
+    if (n !== liftName) { liftName = n; liftAt.textContent = n; if (lift.classList.contains('held')) { feel.snd.tick(); haptic(5); } }
+  }
+  function liftShow(held, name) { // a name given is where a tapped ride is going
+    lift.classList.add('on'); lift.classList.toggle('held', held); liftTo = name || ''; liftName = name || placeName(); liftAt.textContent = liftName;
+    clearTimeout(liftHush); if (!held) liftHush = setTimeout(() => lift.classList.remove('on'), 1700);
+    liftSync();
+  }
+  function rideTo(k, q) {
+    feel.snd.lift(); haptic(12);
+    const call = k === 3 && (veil || vein); // straight to what waits
+    liftK = k || 0;
+    liftShow(false, call ? (veil ? 'The last wall' : 'Rich vein') : k == null ? '' : LIFT[k][1]);
+    if (call) return lookAt(call.layer);
+    scroller.scrollTo({ top: k == null ? liftScroll(q) : liftPoints()[k], behavior: calmMotion() ? 'auto' : 'smooth' });
+  }
+  {
+    // a tap rides to the nearest stop; holding, or taking the cage, moves it by hand; a quick swipe scrolls as anywhere else
+    let d = null;
+    const rail = lift.firstChild;
+    const at = (e) => { const b = rail.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)); };
+    const hold = () => { if (!d) return; clearTimeout(d.wait); d.mode = 'ride'; liftShow(true); };
+    const ride = (q) => { scroller.scrollTop = liftScroll(Math.max(0, Math.min(1, q))); };
+    lift.addEventListener('pointerdown', (e) => {
+      if (d || e.button > 0) return;
+      cancelAnimationFrame(liftCoast);
+      const q = at(e), car = liftPos(scroller.scrollTop), onCar = Math.abs(q - car) * rail.clientHeight < 16;
+      d = { id: e.pointerId, y: e.clientY, q, last: e.clientY, t: e.timeStamp, v: 0, mode: '', off: onCar ? car - q : 0, onCar };
+      d.wait = setTimeout(() => { if (d && !d.mode) { hold(); ride(d.q + d.off); } }, 260);
+      try { lift.setPointerCapture(e.pointerId); } catch { /* the finger is already gone */ }
+    });
+    lift.addEventListener('pointermove', (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      d.q = at(e);
+      if (!d.mode && Math.abs(e.clientY - d.y) > 8) { if (d.onCar) hold(); else { clearTimeout(d.wait); d.mode = 'scroll'; } }
+      if (d.mode === 'ride') ride(d.q + d.off);
+      if (d.mode === 'scroll') { const dy = d.last - e.clientY, dt = Math.max(1, e.timeStamp - d.t); scroller.scrollTop += dy; d.v = d.v * 0.6 + dy / dt * 0.4; }
+      d.last = e.clientY; d.t = e.timeStamp;
+    });
+    const end = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const g = d; d = null; clearTimeout(g.wait); liftUp = performance.now();
+      if (g.mode === 'ride') { feel.snd.lift(true); return liftShow(false); }
+      if (g.mode === 'scroll') {
+        let v = e.timeStamp - g.t > 80 || calmMotion() ? 0 : g.v, y = scroller.scrollTop, was = performance.now();
+        const roll = (t) => { const dt = Math.max(0, Math.min(40, t - was)); was = t; y += v * dt; v *= 0.996 ** dt; scroller.scrollTop = y; if (Math.abs(v) > 0.02 && !d && !destroyed) liftCoast = requestAnimationFrame(roll); };
+        if (v) liftCoast = requestAnimationFrame(roll);
+        return;
+      }
+      if (e.type === 'pointercancel') return;
+      if (g.q > LIFT_MINES + 0.08) rideTo(null, g.q); else rideTo(Math.min(3, Math.round(g.q / 0.2)));
+    };
+    lift.addEventListener('pointerup', end); lift.addEventListener('pointercancel', end);
+    scroller.addEventListener('pointerdown', () => cancelAnimationFrame(liftCoast), { passive: true });
+    scroller.addEventListener('scroll', liftSync, { passive: true });
+  }
 
   // ---------- palette and materials ----------
   const P = {
@@ -753,6 +865,9 @@ export function mount(view, params, ui) {
 
   // ---------- frame ----------
   const floats = [], foes = [];
+  let veil = null, flash = 0; // a layer just reached, still behind its last wall of rock
+  let grit = []; // sparks where picks strike
+  const VEIN_HITS = 5;
   let vein = null, arriving = null;
   let nextVeinAt = performance.now() + (60 + Math.random() * 120) * 1000;
   let clock = 0, last = performance.now(), raf = 0, shake = 0;
@@ -769,7 +884,7 @@ export function mount(view, params, ui) {
     labels = []; lights = [];
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, AW, AH);
-    const sx = shake ? Math.round((Math.random() - 0.5) * shake / U) : 0;
+    const sx = shake && !calmMotion() ? Math.round((Math.random() - 0.5) * shake / U) : 0;
     shake = Math.max(0, shake - dt * 20);
     x.translate(sx, -top);
     const phase = phaseNow(), day = phase === 'day', warm = phase === 'dawn' || phase === 'dusk';
@@ -894,7 +1009,7 @@ export function mount(view, params, ui) {
       if (B && !bp && !locked) label('Waiting for builders', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.75)', 'center');
       label(D.ROOM[id].name, r.x + 4, r.y + 9, 10, locked ? 'rgba(255,255,255,.45)' : '#f5e6c8');
       if (bp) label(`${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)}`, r.x + r.w - 4, r.y + 9, 9, '#ffbf3a', 'right');
-      else if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - 4, r.y + 9, 10, '#ffd34d', 'right');
+      else if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - (r.x > AW / 3 && !lift.hidden ? 19 : 4), r.y + 9, 10, '#ffd34d', 'right'); // clear of the lift
       if (locked) label(`🔒 ${D.layer(D.ROOM[id].unlock).name}`, r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.55)', 'center');
     });
     if (selRoom && ROOM_LIST.includes(selRoom)) {
@@ -902,13 +1017,20 @@ export function mount(view, params, ui) {
       px(r.x - 1, r.y - 1, r.w + 2, 1, c); px(r.x - 1, r.y + r.h, r.w + 2, 1, c); px(r.x - 1, r.y - 1, 1, r.h + 2, c); px(r.x + r.w, r.y - 1, 1, r.h + 2, c);
     }
     // mine layers
+    const shut = shutFrom();
     const miners = meta.dwarves.filter((d) => d.role === 'miner');
     for (let i = 0; i <= meta.depth + 1; i++) {
       const y = LAYERS_Y + i * LAYER_H;
       if (!vis(y, LAYER_H)) continue;
-      const L = D.layer(i), open = i < meta.depth;
+      const L = D.layer(i), veiled = !!veil && veil.layer === i, open = i < shut;
       x.drawImage(cached(`layer:${i}:${open}:${AW}`, AW, LAYER_H, () => paintLayer(i, open)), 0, y);
       px(0, y, AW, 1, P.ink);
+      if (veiled) {
+        for (let b = 0; b < 5; b++) { let cx = AW * (0.15 + b * 0.17), cy = y + 30; for (let k = 0; k < veil.crack * 12 + 4; k++) { cx += hash(k, b) < 0.5 ? -2 : 2; cy += (b % 2 ? 1 : -1); if (cy > y + 1 && cy < y + LAYER_H - 2) px(cx, cy, 3, 2, veil.crack ? '#fff2a8' : P.rock0); } }
+        lights.push([AW / 2, y + 30, 16 + veil.crack * 14]);
+        if (!veil.busy) label('The rock is about to give', AW / 2, y + 16, 11, '#fff', 'center');
+        continue;
+      }
       if (!open) {
         if (i === meta.depth && meta.dig) {
           const p0 = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
@@ -918,7 +1040,7 @@ export function mount(view, params, ui) {
           px(AW * 0.2, y + 48, AW * 0.6, 3, 'rgba(255,255,255,.18)'); px(AW * 0.2, y + 48, AW * 0.6 * p0, 3, L.color);
           label(`Digging toward ${L.name} · ${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`, AW / 2, y + 16, 11, '#fff', 'center');
           lights.push([tx, y + 32, 18]);
-        } else if (i === meta.depth) label(`${L.name} lies below · tap to start a dig`, AW / 2, y + 32, 10.5, 'rgba(255,255,255,.75)', 'center');
+        } else if (i === meta.depth && shut === meta.depth) label(`${L.name} lies below · tap to start a dig`, AW / 2, y + 32, 10.5, 'rgba(255,255,255,.75)', 'center');
         else label('?', AW / 2, y + 34, 14, 'rgba(255,255,255,.5)', 'center');
         continue;
       }
@@ -932,9 +1054,18 @@ export function mount(view, params, ui) {
       // the miners' company swells the crews as the hold grows
       const mc = meta.companies && meta.companies.miner ? meta.companies.miner.workers : 0;
       for (let k = 0, extra = Math.min(5 - crew.length, Math.floor(mc / (12 * meta.depth))); k < extra; k++) crew.push(anon(i * 5 + k + 2));
-      crew.forEach((d, k) => { dwarf(AW - 22 - k * 22, y + 34, d, { pick: true, flip: k >= 3 }); });
+      crew.forEach((d, k) => {
+        const dx = AW - 22 - k * 22; dwarf(dx, y + 34, d, { pick: true, flip: k >= 3 });
+        // the pick comes down: a few sparks of ore
+        const a = Math.sin(clock * 5 + dx), b = Math.sin((clock - dt) * 5 + dx);
+        if (a <= 0 && b > 0 && !calmMotion()) for (let q = 0; q < 3; q++) grit.push({ x: k >= 3 ? dx - 4 : dx + 14, y: y + 42, vx: (k >= 3 ? 1 : -1) * (4 + Math.random() * 16), vy: -12 - Math.random() * 22, t: 0, c: q ? L.color : '#fff2a8' });
+      });
       lights.push([AW - 30, y + 38, 22]);
-      if (vein && vein.layer === i) { const vx = Math.round(vein.x * AW), vy = y + 30, big = Math.sin(clock * 8) > 0; px(vx - (big ? 4 : 3), vy, big ? 9 : 7, 1, '#fff'); px(vx, vy - (big ? 4 : 3), 1, big ? 9 : 7, '#fff'); lights.push([vx, vy, 14]); }
+      if (vein && vein.layer === i) { const vx = Math.round(vein.x * AW), vy = y + 30, big = Math.sin(clock * 8) > 0; 
+        // a knot of gems in the wall, smaller with every strike
+        const rr = 7 - vein.n; for (let q = -rr; q <= rr; q++) { const hw = rr - Math.abs(q); px(vx - hw - 1, vy + q, hw * 2 + 3, 1, P.ink); px(vx - hw, vy + q, hw * 2 + 1, 1, q < 0 ? '#ff9fd6' : '#d9408f'); } px(vx - 2, vy - 3, 2, 2, '#fff');
+        px(vx - (big ? 11 : 9), vy, 3, 1, '#fff'); px(vx + (big ? 9 : 7), vy, 3, 1, '#fff'); px(vx, vy - (big ? 11 : 9), 1, 3, '#fff'); px(vx, vy + (big ? 9 : 7), 1, 3, '#fff'); lights.push([vx, vy, 20]);
+        label(vein.n ? `${VEIN_HITS - vein.n} more` : 'Strike it!', vx, vy + 19, 11, '#ffd1ea', 'center'); }
       for (const fo of foes) if (fo.layer === i) {
         const p0 = fo.t / 4.5;
         const fx = fo.win ? AW - 12 - Math.min(p0, 0.5) * (AW * 0.5) + Math.max(0, p0 - 0.55) * AW * 1.2 : AW - 12 - p0 * AW * 0.7;
@@ -943,6 +1074,8 @@ export function mount(view, params, ui) {
       }
       label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]} · ${f(R0.oreH[i])} ore/h`, 5, y + 9, 10.5, L.color);
     }
+    for (const q of grit) { q.t += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 90 * dt; px(q.x, q.y, 1, 1, q.c); lights.push([q.x, q.y, 2]); }
+    grit = grit.filter((q) => q.t < 0.5).slice(-60);
     // lift shaft on the left
     const liftTop = LAYERS_Y;
     px(0, liftTop, 3, meta.depth * LAYER_H, 'rgba(0,0,0,.4)');
@@ -982,8 +1115,9 @@ export function mount(view, params, ui) {
       octx.strokeText(fl.text, fl.x, fl.y - fl.t * 26); octx.fillStyle = fl.col; octx.fillText(fl.text, fl.x, fl.y - fl.t * 26);
     }
     octx.globalAlpha = 1;
+    if (flash > 0) { octx.setTransform(1, 0, 0, 1, 0, 0); octx.fillStyle = `rgba(255,244,205,${flash})`; octx.fillRect(0, 0, canvas.width, canvas.height); flash = Math.max(0, flash - dt * 1.8); }
     for (let k = foes.length - 1; k >= 0; k--) { foes[k].t += dt; if (foes[k].t > 4.5) foes.splice(k, 1); }
-    if (vein && (vein.t += dt) > 25) vein = null;
+    if (vein && (vein.t += dt) > 30) vein = null;
     if (arriving && (arriving.t += dt) > 6) arriving = null;
     raf = requestAnimationFrame(draw);
   }
@@ -1031,14 +1165,18 @@ export function mount(view, params, ui) {
     const ax = (e.clientX - rect0.left) / U, ay = (e.clientY - rect0.top + scroller.scrollTop) / U - UP;
     if (vein) {
       const vy = LAYERS_Y + vein.layer * LAYER_H + 30;
-      if (Math.hypot(ax - vein.x * AW, ay - vy) < 16) {
+      if (Math.hypot(ax - vein.x * AW, ay - vy) < 20) {
+        // five strikes, each ringing higher; the last one pays
+        vein.n++; vein.t = 0; feel.snd.hit(vein.n); haptic(12); shake = 3; feel.sparks(e.clientX, e.clientY, ['#ff8fd0', '#ff5fa8', '#fff'], 12);
+        if (vein.n < VEIN_HITS) return;
+        feel.snd.double(); feel.coins({ x: e.clientX, y: e.clientY }, resBar.firstChild, 12); feel.sparks(e.clientX, e.clientY, ['#ff5fa8', '#fff', '#ffd35a'], 46, 1.6); shake = 7;
         const r = D.tapVein(meta);
         const cx = e.clientX - rect0.left, cy = e.clientY - rect0.top + scroller.scrollTop;
         floats.push({ x: cx, y: cy, text: `+${f(r.gold)}`, col: '#ffd34d', t: 0 });
         if (r.bars >= 1) floats.push({ x: cx, y: cy + 18, text: `+${f(r.bars)} bars`, col: '#e8c9a0', t: 0 });
         if (r.gems) floats.push({ x: cx, y: cy + (r.bars >= 1 ? 36 : 18), text: `+${r.gems} gem${r.gems > 1 ? 's' : ''}`, col: '#ff8fd0', t: 0 });
         toast(`💎 A rich vein! ${f(r.gold)} gold${r.bars >= 1 ? `, ${f(r.bars)} bars` : ''}${r.stone >= 1 ? `, ${f(r.stone)} stone` : ''}${r.gems ? ` and ${r.gems} gem${r.gems > 1 ? 's' : ''}` : ''}: twenty minutes of the mines’ work${r.horn ? ', doubled by the war horn' : ''}.`, 3000);
-        haptic(20); vein = null; save(); refresh(); return;
+        haptic(20); vein = null; renderVein(); save(); refresh(); return;
       }
     }
     if (ay < 0) return; // up the mountain
@@ -1053,6 +1191,8 @@ export function mount(view, params, ui) {
       return;
     }
     const i = Math.floor((ay - LAYERS_Y) / LAYER_H);
+    if (veil && i === veil.layer) return breakThrough();
+    if (i >= shutFrom() && i < meta.depth) return showNews();
     if (i >= 0 && i < meta.depth) showShaft(i);
     else if (i === meta.depth) openPage('mines', 'dig');
   });
@@ -1220,6 +1360,17 @@ export function mount(view, params, ui) {
     let close = null;
     close = sheet('What the hold needs', h('div', {}, ...(list.length ? needRows(list, () => close()) : [h('p', { class: 'hint' }, 'All is well. The Deep provides.')])));
   }
+  // the vein's sign shows wherever you are looking, until the vein itself is on the screen
+  function renderVein() {
+    // a new hold was founded meanwhile: what belonged to the old one is gone
+    if (veil && veil.layer >= meta.depth) veil = null;
+    if (vein && vein.layer >= meta.depth) vein = null;
+    const y = vein ? layerTop(vein.layer) + 30 * U : 0;
+    veinBtn.hidden = !vein || (y > 110 && y < VH - 170);
+    if (vein) veinBtn.textContent = `💎 Rich vein in ${D.layer(vein.layer).name} · Show me`;
+    breakBtn.hidden = !veil || veil.busy;
+    if (!page) { renderAim(); liftSync(); }
+  }
   // ----- the hold screen's floating bits -----
   function renderHud() {
     drawTabs();
@@ -1240,6 +1391,7 @@ export function mount(view, params, ui) {
     const evs = D.pendingEvents(meta);
     evPill.hidden = !evs.length;
     if (evs.length) { const v0 = D.eventView(meta, evs[0]); evPill.textContent = `📜 ${v0 ? v0.title : 'A matter for the hold'}${evs.length > 1 ? `  +${evs.length - 1}` : ''}`; }
+    renderAim();
     ticker.hidden = !bits.length;
     ticker.textContent = bits.join('   ');
     collectBtn.hidden = !meta.pending;
@@ -1300,7 +1452,31 @@ export function mount(view, params, ui) {
     body.scrollTop = scrollY;
   }
   function renderBody() { renderPage(); renderHud(); }
-  const btnBuy = (label, can, on, sub, tut) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, onclick: on, 'data-tut': tut || null }, label, sub ? h('small', {}, sub) : null);
+  // a purchase that makes no sound of its own gets the plain one
+  let answered = false;
+  const btnBuy = (label, can, on, sub, tut) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, 'data-tut': tut || null, onclick: () => {
+    const g0 = meta.gold, m0 = meta.gems; answered = false; on();
+    if (!answered && (meta.gold < g0 || meta.gems < m0)) feel.buy(null);
+  } }, label, sub ? h('small', {}, sub) : null);
+  // one more level of a shaft: a knock, sparks in the colour of its metal, and what it adds
+  function buyShaft(i, n) {
+    const g = n === 1 ? gainTxt(nextGain('s' + i, () => { meta.shafts[i]++; }, () => { meta.shafts[i]--; })) : null;
+    const x0 = D.shaftDouble(meta.shafts[i]), k = D.upgradeShaft(meta, i, n);
+    if (!k) return 0;
+    answered = true;
+    if (D.shaftDouble(meta.shafts[i]) > x0) { feel.big('Double!', D.layer(i).color); shake = 7; toast(`${D.layer(i).name} reaches level ${meta.shafts[i]}: its output doubles.`, 2600); }
+    else feel.buy(k > 1 ? `+${k} levels` : g ? g.replace(/ \(.*/, '') : `Level ${meta.shafts[i]}`, D.layer(i).color);
+    save(); refresh();
+    return k;
+  }
+  function buyRoom(id, n) {
+    const k = n > 1 ? D.upgradeRoomN(meta, id, n) : D.upgradeRoom(meta, id);
+    if (!k) return 0;
+    answered = true;
+    if (D.buildOf(meta, id)) feel.build('Work begins'); else feel.buy(n > 1 ? `+${k} levels` : `Level ${meta.rooms[id]}`);
+    save(); refresh();
+    return k;
+  }
   const costText = (gold, bc, sc) => `${f(gold)} gold${bc ? ` + ${f(bc.bars)} ${D.layer(bc.metal).metal}` : ''}${sc ? ` + ${f(sc.n)} ${D.STONES[sc.type].name.toLowerCase()}` : ''}`;
   const needText = (need) => need.map(([m, n]) => `${f(n)} ${D.layer(m).metal}`).join(' + ');
 
@@ -1398,7 +1574,7 @@ export function mount(view, params, ui) {
       out.push(h('div', { class: 'dv-card dig' },
         h('b', {}, `Dig to ${L.name}`), h('small', {}, `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}`),
         h('div', { class: 'dv-row' }, h('span', { class: 'dv-cost' }, `${f(cd.c.gold)} gold + ${needText(cd.c.need)} bars`),
-          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { haptic(25); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig')),
+          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { answered = true; feel.snd.crack(); feel.build('The dig begins'); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig')),
         digFocusRow(cd)));
     }
     return h('div', {}, ...out);
@@ -1411,11 +1587,12 @@ export function mount(view, params, ui) {
     if (gainMemo.key !== sig) gainMemo = { key: sig, v: {} };
     if (key in gainMemo.v) return gainMemo.v[key];
     let g = null;
+    const aim = meta.aim; meta.aim = null; // judged with the crews in their usual places
     try {
       const keep = D.keepBars(meta), g0 = goldAll(D.rates(meta), keep);
       apply();
       try { const g1 = goldAll(D.rates(meta), keep); g = { abs: g1 - g0, pct: (g1 - g0) / Math.max(1e-9, g0) }; } finally { undo(); }
-    } catch (e) { g = null; }
+    } catch (e) { g = null; } finally { meta.aim = aim; }
     return (gainMemo.v[key] = g);
   }
   const gainTxt = (g) => (g && g.abs > 0.05 ? `+${g.abs >= 10 ? f(g.abs) : g.abs.toFixed(1)} gold/h (+${(g.pct * 100).toFixed(g.pct < 0.1 ? 1 : 0)}%)` : null);
@@ -1434,6 +1611,42 @@ export function mount(view, params, ui) {
     const t = gainTxt(nextGain('r' + id, () => { meta.rooms[id]++; }, () => { meta.rooms[id]--; }));
     return t ? h('small', { class: 'dv-gain' }, `Next level: ${t}`) : null;
   }
+  // how far to the shaft's next doubling
+  function doubleBar(i) {
+    const L = meta.shafts[i], to = D.nextDouble(L);
+    if (!to) return h('small', { class: 'dv-gain' }, `Output ×${D.shaftDouble(L)}`);
+    const from = [0, ...D.SHAFT_DOUBLES].filter((q) => q <= L).pop();
+    return h('div', { class: 'dv-dbl' }, h('div', { class: 'dv-bar' }, h('i', { style: { width: `${((L - from) / (to - from)) * 100}%` } })), h('small', {}, to - L === 1 ? 'Next level doubles its output!' : `Output doubles at level ${to}`));
+  }
+  // ----- saving for one thing -----
+  const aimName = (a) => (a.k === 'shaft' ? `${D.layer(a.id).name} level ${meta.shafts[a.id] + 1}` : D.ROOM[a.id].grand ? `${D.ROOM[a.id].name} stage ${meta.rooms[a.id] + 1}` : `${D.ROOM[a.id].name} level ${meta.rooms[a.id] + 1}`);
+  const hrs = (hh) => (Number.isFinite(hh) ? D.fmtDur(Math.max(60, hh * 3600)) : 'more than a year');
+  function startAim(k, id) {
+    const a = D.setAim(meta, k, id);
+    if (!a) return;
+    feel.build('Saving for this'); aimMemo.at = 0; aimTold = false; save(); refresh();
+    toast(a.steer ? `The miners turn to what is missing: about ${hrs(a.after)} instead of ${hrs(a.before)}. Then they return to their usual places.${a.dig ? ' Their focus on the dig ends.' : ''}` : `Its bars are set aside. About ${hrs(a.after)} to go.`, 3800);
+  }
+  function stopAim() { D.clearAim(meta); haptic(8); save(); refresh(); toast('No longer saving. The miners return to their usual places.'); }
+  function aimBtn(k, id, can) {
+    if (D.isAim(meta, k, id)) return h('button', { class: 'chip on dv-aimbtn', onclick: (e) => { e.stopPropagation(); stopAim(); } }, '🎯 Saving for this · Stop');
+    if (can || !D.aimCost(meta, { k, id })) return null;
+    return h('button', { class: 'chip dv-aimbtn', onclick: (e) => { e.stopPropagation(); startAim(k, id); } }, '🎯 Save for this');
+  }
+  const aimMemo = { at: 0, sig: '', w: 0 };
+  let aimTold = false;
+  function renderAim() {
+    const a = meta.aim, c = a && D.aimCost(meta);
+    aimPill.hidden = !c;
+    if (!c) return;
+    const sig = `${a.k}${a.id}${meta.digFocus}`, t = performance.now();
+    if (sig !== aimMemo.sig || t - aimMemo.at > 5000) { aimMemo.sig = sig; aimMemo.at = t; D.reviewAim(meta); aimMemo.w = D.aimWait(meta, a.steer && !meta.digFocus); }
+    const p = D.aimProgress(meta), ready = p >= 1 && !meta.pending;
+    aimPill.classList.toggle('ready', ready);
+    aimPill.replaceChildren(h('i', { style: { width: `${p * 100}%` } }), h('span', {}, `🎯 ${aimName(a)} · ${ready ? 'ready!' : p >= 1 ? 'collect the haul' : `about ${hrs(aimMemo.w)}`}`));
+    if (ready && !aimTold) { aimTold = true; feel.snd.double(); toast(`🎯 Everything for ${aimName(a)} is here.`, 3000); }
+    if (!ready) aimTold = false;
+  }
   function shaftsPart() {
     const r = D.rates(meta);
     const out = [];
@@ -1441,6 +1654,7 @@ export function mount(view, params, ui) {
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'), qtyPick()));
     if (!meta.dig) { const sc = starveCard(); if (sc) out.push(sc); }
     out.push(crewSummary(r));
+    if (D.aimShaft(meta) != null) out.push(h('div', { class: 'dv-next timed' }, h('small', {}, `🎯 Saving for ${aimName(meta.aim)}`), h('span', {}, `Miners fill ${D.layer(D.aimShaft(meta)).name} first until what is missing is there. The settings below wait, and count again afterwards. Gold from ore stays the same; crafted goods may bring a little more or less meanwhile.`)));
     if (meta.rooms.smelter && meta.depth > 1) {
       const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
       out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
@@ -1457,8 +1671,8 @@ export function mount(view, params, ui) {
       const can = qty === 'max' && !b.n ? false : b.ok;
       out.push(h('div', { class: 'dv-item dv-shaft', style: { '--m': L.color } },
         h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}% · ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems/h`), shaftGainLine(i)),
-        btnBuy(`${f(cost)}`, can, () => { if (D.upgradeShaft(meta, i, n)) { haptic(8); save(); refresh(); } }, [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i), crewRow(i, r)));
+          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}% · ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems/h`), shaftGainLine(i), doubleBar(i), aimBtn('shaft', i, can)),
+        btnBuy(`${f(cost)}`, can, () => buyShaft(i, n), [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i), crewRow(i, r)));
     }
     return h('div', {}, ...out);
   }
@@ -1478,7 +1692,7 @@ export function mount(view, params, ui) {
       const unlocked = D.roomUnlocked(meta, room.id);
       const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
       out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`), unlocked && !c.max ? roomGainLine(room.id) : null,
+        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`), unlocked && !c.max ? roomGainLine(room.id) : null, unlocked ? aimBtn('room', room.id, c.ok) : null,
           (!unlocked || (c.why && !c.ok && !c.max && !c.building)) && c.gold != null ? h('small', { class: 'dv-dim' }, `${unlocked ? 'Next' : meta.rooms[room.id] ? 'Next level' : room.grand ? 'First stage' : 'To build'}: ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
           unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
           c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
@@ -1587,7 +1801,7 @@ export function mount(view, params, ui) {
       : `×${b.n}${metals === 1 ? ' ' + barsTxt(b.bars) : metals > 1 ? ' + bars' : ''} ${stoneTxt(b.stone || [])}`;
     const can = one ? c.ok : b.n > 0 && meta.gold >= b.gold && b.bars.every((v, i) => meta.bars[i] >= v) && (b.stone || []).every((v, k) => meta.stone[k] >= v);
     const timed = one && c.secs;
-    return btnBuy(timed ? `${f(gold)} · ⏱ ${D.fmtDur(c.secs)}` : f(gold), can, () => { const k = D.upgradeRoomN(meta, room.id, one ? 1 : b.n); if (k) { haptic(10); save(); refresh(); if (D.buildOf(meta, room.id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs || D.buildOf(meta, room.id).secs)}.`, 2600); else if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
+    return btnBuy(timed ? `${f(gold)} · ⏱ ${D.fmtDur(c.secs)}` : f(gold), can, () => { const k = buyRoom(room.id, one ? 1 : b.n); if (k) { if (D.buildOf(meta, room.id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs || D.buildOf(meta, room.id).secs)}.`, 2600); else if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
   }
   const stat = (l, v, cls = '') => h('div', { class: 'dv-stat ' + cls }, h('small', {}, l), h('b', {}, v));
   function roomEffect(id, r) {
@@ -2157,7 +2371,7 @@ export function mount(view, params, ui) {
       next.length ? h('small', { class: 'dv-dim' }, `Next: ${next.map((n) => `${n.title.replace(/^\S+ /, '')} (${D.fmtDur((n.at - D.now()) / 1000)})`).join(' · ')}`) : null);
   }
   function settingsPart() {
-    return h('div', {}, notifyCard(),
+    return h('div', {}, h('div', { class: 'dv-card' }, h('div', { class: 'dv-row' }, h('div', { class: 'lbl' }, h('b', {}, 'Sound'), h('small', {}, 'Picks, coins, horns and falling rock.')), toggleEl(soundOn(), (v) => feel.setSound(v)))), notifyCard(),
       h('div', { class: 'dv-card' }, h('b', {}, 'How to play'), h('small', {}, 'Everything about raids, companies, wounds, horrors and the rest.'),
         h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: showHelp }, 'Read'))),
       h('div', { class: 'dv-card' }, h('b', {}, 'The guide'), h('small', {}, 'Walk through the first steps again.'),
@@ -2286,7 +2500,7 @@ export function mount(view, params, ui) {
           close();
           const c2 = sheet('Are you sure?', h('div', {}, h('p', { class: 'hint' }, 'Last chance: everything in Deepdelve will be gone.'),
             h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'No, keep it'),
-              h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => { c2(); erased = true; destroyed = true; store.del(KEY); store.del('dv:tab'); ui.go('#/delve', { replace: true }); } }, 'Erase and start over'))));
+              h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => { c2(); erased = true; destroyed = true; store.set('dv:at', null); store.del(KEY); store.del('dv:tab'); ui.go('#/delve', { replace: true }); } }, 'Erase and start over'))));
         } }, 'Start over'))));
   }
   const ago = (t) => { const s = (D.now() - t) / 1000; return s < 60 ? 'just now' : `${D.fmtDur(s)} ago`; };
@@ -2299,8 +2513,9 @@ export function mount(view, params, ui) {
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
       h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Working'), h('b', {}, `${r.place.heroesAt[i].length} heroes · ${f(r.place.handsHere[i])} hands`))),
       h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.cartOre(i, 1))} ore an hour on their own, and there is room for 3 more miners (a hero fills about one place, a company hand a fraction of one). Every shaft turns up gems as it deepens, wherever the miners are${i === 2 ? '; the Gem Caverns turn up about four times as many as any other' : ''}: ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems an hour here now.`),
-      shaftGainLine(i, true),
-      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (D.upgradeShaft(meta, i, 1)) { haptic(8); save(); refresh(); close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
+      shaftGainLine(i, true), doubleBar(i),
+      (() => { const b = aimBtn('shaft', i, meta.gold >= cost && meta.bars[sb.metal] >= sb.bars); if (b) b.addEventListener('click', () => { close(); showShaft(i); }); return b ? h('div', { class: 'dv-aimrow' }, b) : null; })(),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (buyShaft(i, 1)) { close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
         h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
   }
   // ----- events -----
@@ -2711,18 +2926,27 @@ export function mount(view, params, ui) {
     if (!built && I.opens.length) { out.push(sec('It opens up')); out.push(h('ul', { class: 'dv-rlist' }, ...I.opens.map((t) => h('li', {}, h('span', { class: 'k' }, '·'), h('span', {}, t))))); }
     if (I.note) out.push(h('p', { class: 'dv-rnote' }, I.note));
     let close = null;
-    const buy = unlocked && !B ? h('button', { class: 'btn btn-primary dv-rbuy', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = D.upgradeRoom(meta, id); if (done) { haptic(10); save(); refresh(); close(); if (done === 'building') toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
+    const buy = unlocked && !B ? h('button', { class: 'btn btn-primary dv-rbuy', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = buyRoom(id, 1); if (done) { close(); if (D.buildOf(meta, id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
       c.max ? 'Complete' : `${room.grand ? 'Build the next stage' : L ? 'Upgrade' : 'Build'}`, !c.max ? h('small', {}, c.why && !c.ok ? `${c.why}${c.gold != null && !c.building ? ` · ${costText(c.gold, c.bc, c.sc)}` : ''}` : `${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null)
       : !unlocked ? h('button', { class: 'btn dv-rbuy', disabled: true }, `🔒 Reach ${D.layer(room.unlock).name}`) : null;
+    const aimB = unlocked && !c.ok ? aimBtn('room', id, false) : null;
+    if (aimB) { aimB.addEventListener('click', () => { close(); showRoom(id); }); out.push(h('div', { class: 'dv-aimrow' }, aimB)); }
     out.push(h('div', { class: 'row dv-rbtns' }, buy, link && unlocked && built ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null));
     close = sheet(null, h('div', { class: 'dv-rcard' }, ...out), { onClose: () => { if (selRoom === id) selRoom = null; } });
   }
   function showAway() {
     const p = meta.pending;
     if (!p) return;
+    // the total counts up, with a rising tick
+    const total = h('b', {}, `${f(p.gold)} gold`);
+    if (!calmMotion() && p.gold >= 1) {
+      const t0 = performance.now(), full = p.gold; let k = 0;
+      const step = () => { const q = Math.min(1, (performance.now() - t0) / 1000); total.textContent = `${f(full * (1 - (1 - q) ** 3))} gold`; if (++k % 5 === 0 && q < 1) feel.snd.count(q); if (q < 1 && total.isConnected) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    }
     const kids = [h('p', { class: 'hint' }, `You were away ${D.fmtDur(p.away)}.${p.away > p.secs + 60 ? ` The storerooms filled after ${D.fmtDur(p.secs)}: build them up so the clan can keep working longer.` : ''}${p.horn ? ` The war horn doubled the work for ${D.fmtDur(p.horn)} of it.` : ''}`),
       h('p', { class: 'dv-motto' }, 'The Deep provides.'),
-      h('div', { class: 'big-result' }, 'Mined and sold', h('b', {}, `${f(p.gold)} gold`))];
+      h('div', { class: 'big-result' }, 'Mined and sold', total)];
     const bars = p.bars.map((b, i) => [b, i]).filter(([b]) => b >= 1);
     const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b));
     const list = [];
@@ -2760,32 +2984,48 @@ export function mount(view, params, ui) {
     { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
     for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
     if (p.levels.length > 6) list.push(line(`and ${p.levels.length - 6} more dwarves`, 'levelled up'));
-    for (const n of digNews) list.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : line(`Broke through into ${D.layer(n.layer).name}`, n.relic ? `+ ${n.relic.name}` : '🎉'));
+    for (const n of digNews) list.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : n.layer != null ? line(`The diggers stand before ${D.layer(n.layer).name}`, '⛏') : line('The diggers struck something', '💎'));
     kids.push(h('div', { class: 'dv-ledger' }, ...list));
     let done = false;
     const take = () => {
       if (done) return; done = true;
       const got = D.collect(meta);
-      digNews = [];
+      digNews = digNews.filter((n) => n.layer != null); // a new layer waits to be broken into
       save(); refresh();
-      if (got) { floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.4, text: `+${f(got.gold)}`, col: '#ffd34d', t: 0 }); shake = 6; haptic(30); }
+      if (got) { floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.4, text: `+${f(got.gold)}`, col: '#ffd34d', t: 0 }); shake = 6; haptic(30); feel.coins(feel.tapAt(), resBar.firstChild, 16); }
     };
-    kids.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { take(); close(); } }, 'Collect')));
+    kids.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { take(); close(); showNews(); } }, 'Collect')));
     const close = sheet('While you were away', h('div', {}, ...kids), { onClose: () => { collectBtn.hidden = !meta.pending; } });
   }
   function showNews() {
-    if (!digNews.length) return;
+    digNews = digNews.filter((q) => q.layer == null || q.layer < meta.depth);
+    if (!digNews.length || veil) return;
     const n = digNews.shift();
     if (n.rune) toast(`${D.RUNE[n.rune].name} is finished!`, 2600);
     else if (!n.layer && n.layer !== 0) n.finds.forEach((x, k) => setTimeout(() => toast(`💎 ${x.text}`, 3600), k * 3800));
-    else sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
+    else if (!page && !document.querySelector('.sheet')) { veil = { layer: n.layer, news: n, crack: 0, busy: false }; lookAt(n.layer); renderVein(); }
+    else { feel.snd.boom(); newLayerSheet(n); }
+    refresh();
+    if (n.layer == null) showNews(); // small news first, then the way into a new layer
+  }
+  async function breakThrough() {
+    if (!veil || veil.busy) return;
+    const v = veil, i = v.layer, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), at = () => layerTop(i) + LAYER_H * U / 2;
+    v.busy = true; renderVein(); lookAt(i);
+    for (let k = 1; k <= 3; k++) { v.crack = k; shake = 4 + k * 3; feel.snd.crack(); haptic(30); feel.sparks(W * (0.2 + k * 0.17), at(), ['#8a7765', '#6b5a4e'], 12); await wait(calmMotion() ? 150 : 330); if (destroyed) return; }
+    veil = null; feel.snd.boom(); haptic([60, 40, 120]); shake = 16; if (!calmMotion()) flash = 0.9;
+    for (let k = 0; k < 5; k++) feel.sparks(W * (0.1 + k * 0.2), at(), [D.layer(i).color, '#8a7765', '#fff2a8'], 16, 1.6);
+    await wait(900); if (!destroyed) { newLayerSheet(v.news); showNews(); }
+  }
+  function newLayerSheet(n) {
+    meta.walls = (meta.walls || []).filter((w) => w.layer !== n.layer); save();
+    sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${D.layer(n.layer).metal} veins glitter in the dark. A new shaft is open.`),
       n.layer >= D.DEEP_FOES ? h('p', { class: 'dv-motto dark' }, D.SAYING_STIR) : null,
       n.layer >= D.DEEP_FOES ? h('p', { class: 'hint' }, `${D.layer(n.layer).foes.join(', ')} prowl these depths. Look to your Guardhouse.`) : null,
       n.relic ? h('div', { class: 'big-result' }, 'Relic found', h('b', {}, n.relic.name), D.RELIC_TEXT[n.relic.stat](n.relic.v)) : null,
       ...(n.finds || []).map((x) => h('p', { class: 'hint' }, `💎 ${x.text}`))));
-    refresh();
   }
   function showPrestige() {
     const gain = D.renownGain(meta);
@@ -2806,8 +3046,9 @@ export function mount(view, params, ui) {
   function showHelp() {
     sheet('How to play', h('div', { class: 'sb-help' },
       h('p', {}, h('b', {}, 'Your hold works without you. '), 'Dwarves mine every open shaft and the ore is sold for gold. Come back once or twice a day, collect the haul, spend it and leave.'),
+      h('p', {}, h('b', {}, 'The lift '), 'at the right edge takes you between the peak, the hall, the rooms and the mines. Tap a stop, or hold and drag to ride past every layer. The mines glow when a rich vein or a wall waits there.'),
       h('p', {}, h('b', {}, 'Storerooms '), 'decide how long the hold keeps working while you’re away. Build them up until they cover the time between your visits.'),
-      h('p', {}, h('b', {}, 'Where miners dig. '), 'Gold always counts your miners as if placed for the most of it. Where they actually dig decides which ore comes up for bars and stone. Set a shaft’s crew, favour a metal at the smelter, or tap “Focus on this dig”. Upgrading a shaft never moves anyone: tap “Move miners here” to fill its new places.'),
+      h('p', {}, h('b', {}, 'Where miners dig. '), 'Gold always counts your miners as if placed for the most of it. Where they actually dig decides which ore comes up for bars and stone. Set a shaft’s crew, favour a metal at the smelter, or tap “Focus on this dig”. Tap “Save for this” on a room or a shaft and the crafters leave its bars alone while the miners work on what it still lacks, then go back to their places. A shaft’s output doubles at levels 10, 20 and 30. Upgrading a shaft never moves anyone: tap “Move miners here” to fill its new places.'),
       h('p', {}, h('b', {}, 'Dig deeper. '), 'Each new layer has richer ore. Digs cost gold and bars of the metal above, and take real time: minutes at first, days and then weeks further down.'),
       h('p', {}, h('b', {}, 'Bars and stone. '), 'Bars come from the Smelter. Building stone comes up with the ore, so more miners bring more of it. Rooms need bars and stone as well as gold: grey stone at first, then sandstone, white and green marble, and gold-veined marble from the deepest layers.'),
       h('p', {}, h('b', {}, 'Heroes and companies. '), `You can have up to ${D.MAX_HEROES} named heroes. To grow beyond that, the Guild Hall charters companies: many workers in one trade, led by a hero master. Companies grow into guilds, choose perks as they rise, and migrants join them on their own while there are beds, food and ale.`),
@@ -2815,7 +3056,7 @@ export function mount(view, params, ui) {
       h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. Raids vary in size, from a handful to a great host. Your defense sets the odds of driving each one off: every Guardhouse level, guard and ward tips them further your way. Won fights bring loot and sometimes a captive; lost ones cost gold and wound your heroes.'),
       h('p', {}, h('b', {}, 'Captives. '), 'Prisoners in the Jail make raids weaker. In the Watch tab you can question them, pressing for a little (likely) or everything (unlikely, and they may die), or put them to death to lift spirits. Guards make questioning work and stop prison breaks.'),
       h('p', {}, h('b', {}, 'Wounds and the fallen. '), 'Heroes can be hurt in raids, tavern brawls, prison breaks and dangerous work, and a grave wound can kill. The Infirmary heals them faster and saves lives; armor and sheltering protect your best. The Tombs keep the fallen and their deeds, and honored ancestors lift spirits, while the unburied weigh on them.'),
-      h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours and every hand works a double shift: twice the gold, bars, stone and gems for ${Math.round(D.hornHaulSecs(meta) / 60)} minutes, even if you close the game. Glittering veins sometimes appear while you watch: tap them for a bonus.`),
+      h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours and every hand works a double shift: twice the gold, bars, stone and gems for ${Math.round(D.hornHaulSecs(meta) / 60)} minutes, even if you close the game. Rich veins sometimes appear while you watch: strike one five times for a bonus.`),
       h('p', {}, h('b', {}, 'Crafting and trade. '), 'Smiths in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'),
       h('p', {}, h('b', {}, 'Tavern. '), 'Ale and the skalds’ songs lift spirits, which speeds up everything. Their songs also win favor with traders.'),
       h('p', {}, h('b', {}, 'Library. '), 'Skalds write books. A well-stocked library makes every dwarf learn faster and lets new dwarves arrive already skilled.'),
@@ -2832,7 +3073,7 @@ export function mount(view, params, ui) {
     if (!D.hornReady(meta)) { toast(`The horn can sound again in ${D.fmtDur((meta.horn.readyAt - D.now()) / 1000)}`); return; }
     const haul = D.soundHorn(meta);
     if (!haul) return;
-    shake = 8; haptic(40);
+    shake = 8; haptic(40); feel.snd.horn();
     floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.35, text: '2×', col: '#ffd34d', t: 0 });
     toast(`By pick and hammer! The war horn sounds: twice the gold, bars, stone and gems for ${D.fmtDur(haul.secs)}${haul.hurried ? `, and the builders gain ${D.fmtDur(haul.hurried)}` : ''}.`, 3000);
     save(); refresh();
@@ -2851,7 +3092,7 @@ export function mount(view, params, ui) {
     const dt = Math.min(5, (t - lastTick) / 1000); lastTick = t;
     const tr = D.tick(meta, dt);
     for (const e of (tr.peril || [])) toast(perilText(e), 3400);
-    for (const e of (tr.built || [])) { toast(buildText(e), 3200); haptic(30); fit(); }
+    for (const e of (tr.built || [])) { toast(buildText(e), 3200); feel.snd.double(); haptic(30); fit(); }
     for (const e of (tr.trinkets || [])) { toast(`💍 ${e.name ? `${e.name}’s` : 'A'} ${D.trinketName(e.trinket).toLowerCase()} is finished: ${D.trinketText(e.trinket)}.`, 3600); haptic(20); }
     if (tr.tales) {
       for (const ev of tr.tales.events) { const v = D.eventView(meta, ev); if (v) { toast(`📜 ${v.title}`, 3000); haptic(15); } }
@@ -2878,21 +3119,21 @@ export function mount(view, params, ui) {
       arriving = { pid: cv.pid, t: 0 };
       toast(cv.sold ? `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} bought ${f(cv.sold)} goods for ${f(cv.gold)} gold${cv.gems ? ` and ${cv.gems} gems` : ''}!` : `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} found nothing it wanted.`, 3200);
     }
-    if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * meta.depth), x: 0.2 + Math.random() * 0.6, t: 0 }; nextVeinAt = performance.now() + (240 + Math.random() * 180) * 1000; }
+    if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * shutFrom()), x: 0.2 + Math.random() * 0.6, t: 0, n: 0 }; if (!page) feel.snd.vein(); nextVeinAt = performance.now() + (240 + Math.random() * 180) * 1000; }
     const doneSteps = D.advanceTutorial(meta);
     if (doneSteps.length) { haptic(20); const last = doneSteps[doneSteps.length - 1]; toast(`✓ ${last.title}${last.reward ? ` · ${meta.motherHold} sends ${D.rewardText(last.reward)}` : ''}`, 2600); save(); renderBody(); renderRes(); }
-    renderRes(); renderHorn();
+    renderRes(); renderHorn(); renderVein();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }
     flushStepped();
     honorNews(HN.honorTick(meta));
   }, 500);
   const onVis = () => {
-    if (document.hidden) { save(); return; }
+    if (document.hidden) { save(); keepPlace(); return; }
     lastTick = performance.now();
     catchUp();
-    if (meta.pending) showAway();
-    showNews();
+    if (meta.pending) showAway(); // (the news follows once the haul is collected)
+    else showNews();
     refresh();
   };
   document.addEventListener('visibilitychange', onVis);
@@ -2912,7 +3153,7 @@ export function mount(view, params, ui) {
   }
 
   return () => {
-    destroyed = true; save(); planNotify(); offFlush();
+    destroyed = true; keepPlace(); clearTimeout(liftHush); feel.destroy(); save(); planNotify(); offFlush();
     cancelAnimationFrame(raf); clearInterval(iv); ro.disconnect();
     document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('popstate', onPop);

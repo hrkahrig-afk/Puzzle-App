@@ -88,6 +88,10 @@ export const gemShaftH = (meta) => meta.shafts.reduce((a, L, i) => a + shaftGems
 export const shaftSpots = (L) => 3 + 3 * L; // how many miners a shaft has room for
 export const shaftBars = (i, L) => ({ metal: metalOf(i), bars: L < 4 ? 0 : Math.ceil(ECON.shaftBar * Math.pow(L - 2, 1.2) * Math.pow(ECON.shaftBarGrow, L - 2)) }); // none for the first four levels
 export const shaftCost = (i, L) => Math.ceil(ECON.shaftC0 * layerValue(i) * Math.pow(1 + L, 1.5) * Math.pow(ECON.shaftGrow, L) * Math.pow(3, i));
+// a shaft's whole output doubles at these levels
+export const SHAFT_DOUBLES = [10, 20, 30];
+export const shaftDouble = (L) => 2 ** SHAFT_DOUBLES.filter((q) => L >= q).length;
+export const nextDouble = (L) => SHAFT_DOUBLES.find((q) => q > L) || null;
 export const milestone = () => 1;
 export const ORE_PER_BAR = 6;
 
@@ -391,7 +395,7 @@ export function newMeta(rand = Math.random, founder = null, carry = null) {
     fallen: [], horrors: [], buffs: [], builds: [], staffed: [1], crewV: 2, crewFix: [], minePrio: [], handsAt: [], focusCrew: null, smeltFocus: null, companies: {}, quotas: { miner: 50, farmer: 18, smith: 12, guard: 6, skald: 4 }, migrantCarry: 0,
     depth: 1, shafts: [1], rooms: Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0])),
     dig: null, dwarves: [], nextDwarf: 1, runes: {}, rune: null, relics: [],
-    renown: 0, horn: { readyAt: t }, pending: null, ledger: [],
+    renown: 0, horn: { readyAt: t }, pending: null, ledger: [], aim: null, walls: [],
     stats: { goldEarned: 0, goldHold: 0, raidsWon: 0, raidsLost: 0, horns: 0, veins: 0, deepest: 1 },
     nextRaid: t + 15 * 60 * 1000,
     slots: [], plots: [], stock: {}, artifacts: [], books: [0, 0, 0, 0, 0, 0], bookProgress: 0, prisoners: [],
@@ -413,6 +417,7 @@ export function migrate(m) {
   if (!m.favor) m.favor = { dwarf: 0, elf: 0, human: 0 };
   if (!m.books) m.books = [0, 0, 0, 0, 0, 0];
   if (!m.plots) m.plots = [];
+  if (!Array.isArray(m.walls)) m.walls = [];
   if (!m.stone) m.stone = [0, 0, 0, 0, 0];
   if (!m.companies) m.companies = {};
   if (!m.fallen) m.fallen = [];
@@ -449,6 +454,7 @@ export function migrate(m) {
   }
   if (!m.buffs) m.buffs = [];
   foldRoles(m);
+  if (m.aim && !(m.aim.k === 'shaft' ? m.shafts[m.aim.id] != null : ROOM[m.aim.id])) m.aim = null;
   m.prisoners = (m.prisoners || []).map((p, k) => p.offers ? p : { id: 1000 + k, foe: p.foe, layer: 0, at: now(), until: p.until, offers: ['plans', 'stash', 'seam'], asked: false });
   while (m.bars.length < NAMED_LAYERS) m.bars.push(0);
   // companies chartered before a charter brought its first hands get them now, once
@@ -534,10 +540,10 @@ export function rates(meta) {
   // gold: the clan always sells its richest ore, so gold counts the miners as if placed for the most of it
   const gCrew = base.slice();
   { let gl = miners; for (let i = meta.shafts.length - 1; i >= 0 && gl > 0; i--) { const room = Math.max(0, shaftSpots(meta.shafts[i]) - gCrew[i]); const n = Math.min(room, gl); gCrew[i] += n; gl -= n; } }
-  const goldOreH = meta.shafts.map((L, i) => (gCrew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
+  const goldOreH = meta.shafts.map((L, i) => (gCrew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * shaftDouble(L) * mineMult * global);
   // the ore for the furnaces and the masons follows where the miners actually work
   const place = placeMiners(meta, morale, base), { crew, idle: idleMiners } = place;
-  const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * mineMult * global);
+  const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * shaftDouble(L) * mineMult * global);
   const ore = oreH.map((o) => o / 3600);
   const totalOreH = oreH.reduce((a, b) => a + b, 0);
   // the smelter: bars from ore (it uses slag and offcuts, so gold isn't reduced)
@@ -549,7 +555,8 @@ export function rates(meta) {
   { const byM = {}; oreH.forEach((o, i) => { const m = metalOf(i); byM[m] = (byM[m] || 0) + o / 2; });
     let left = barsH, ms = Object.keys(byM).filter((m) => byM[m] > 0).sort((x, y) => byM[x] - byM[y]);
     // a favoured metal gets about 60% of the fires (as far as its ore allows)
-    const fav = meta.smeltFocus != null && byM[meta.smeltFocus] > 0 && ms.length > 1 ? String(meta.smeltFocus) : null;
+    const want = aimMetal(meta) ?? meta.smeltFocus;
+    const fav = want != null && byM[want] > 0 && ms.length > 1 ? String(want) : null;
     if (fav) { const n = Math.min(byM[fav], barsH * 0.6); bars[fav] += n / 3600; left -= n; byM[fav] -= n; ms = ms.filter((m) => m !== fav); }
     ms.forEach((m, k) => { const n = Math.min(byM[m], left / (ms.length - k)); bars[m] += n / 3600; left -= n; });
     if (fav && left > 0) { const n = Math.min(byM[fav], left); bars[fav] += n / 3600; } }
@@ -615,9 +622,10 @@ function xpTick(meta, dt) {
 // Away: the hold works for up to the storeroom limit; the haul waits to be collected.
 export function away(meta, seconds, rand = Math.random) {
   if (seconds < 60) { tick(meta, Math.max(0, seconds), rand); return null; }
-  const r = rates(meta);
   const cap = capHours(meta) * 3600;
   const worked = Math.min(seconds, cap);
+  reviewAim(meta);
+  const r = awayRates(meta, worked);
   const p = meta.pending || (meta.pending = { gold: 0, gems: 0, bars: Array(NAMED_LAYERS).fill(0), stone: [0, 0, 0, 0, 0], secs: 0, away: 0, raids: [], relics: [], levels: [], migrants: 0 });
   if (!p.stone) p.stone = [0, 0, 0, 0, 0];
   if (p.migrants == null) p.migrants = 0;
@@ -749,6 +757,7 @@ export function upgradeShaft(meta, i, n = 1) {
     if (meta.gold < c || meta.bars[b.metal] < b.bars) break;
     meta.gold -= c; meta.bars[b.metal] -= b.bars; meta.shafts[i]++; bought++;
   }
+  if (bought && isAim(meta, 'shaft', i)) meta.aim = null;
   return bought;
 }
 export function shaftBulk(meta, i, n) {
@@ -784,6 +793,7 @@ export function upgradeRoom(meta, id) {
   meta.gold -= c.gold;
   if (c.bc) meta.bars[c.bc.metal] -= c.bc.bars;
   if (c.sc) meta.stone[c.sc.type] -= c.sc.n;
+  if (isAim(meta, 'room', id)) meta.aim = null;
   if (c.secs) { orderBuild(meta, id, c.secs); return 'building'; }
   meta.rooms[id]++;
   if (id === 'infirmary') infirmaryUpgraded(meta, meta.rooms[id] - 1, meta.rooms[id]);
@@ -916,7 +926,9 @@ export function checkDig(meta, rand = Math.random) {
   life(meta, 'layers'); moment(meta, '⛏', `Broke through into ${layer(i).name}.`);
   for (const d of meta.dwarves) if (d.role === 'miner' && !isHurt(d)) { deed(d, 'layers'); d.deeds.deepest = layer(i).name; }
   const relic = i < NAMED_LAYERS ? findRelic(meta, rand, i) : null;
-  return { layer: i, relic, finds };
+  const news = { layer: i, relic, finds };
+  (meta.walls = meta.walls || []).push(news); // the player has yet to break through and see it: kept even if they leave first
+  return news;
 }
 
 // ---------- Runes ----------
@@ -995,7 +1007,7 @@ export function foundHold(meta, mountain, founder = null) {
   meta.companies = {}; // the companies stay behind; the heroes come along
   meta.depth = 1; meta.shafts = [1]; meta.dig = null; meta.pending = null;
   meta.rooms = Object.fromEntries(ROOMS.map((r) => [r.id, r.start || 0]));
-  meta.slots = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = []; meta.builds = []; meta.staffed = [1]; meta.crewFix = []; meta.minePrio = []; meta.handsAt = []; meta.focusCrew = null; meta.smeltFocus = null; meta.digFocus = false;
+  meta.slots = []; meta.walls = []; meta.stock = {}; meta.prisoners = []; meta.plots = []; meta.buffs = []; meta.builds = []; meta.staffed = [1]; meta.crewFix = []; meta.minePrio = []; meta.handsAt = []; meta.focusCrew = null; meta.smeltFocus = null; meta.digFocus = false; meta.aim = null;
   for (const d of meta.dwarves) delete d.shaft;
   for (const d of meta.dwarves) d.hurt = null;
   meta.horn.readyAt = t;
@@ -1165,6 +1177,8 @@ export function keepBars(meta) {
     const bc = room.grand ? grandBars(room.id, L) : roomBarCost(L, room.id);
     if (bc && bc.metal < meta.depth) keep[bc.metal] += bc.bars;
   }
+  // …and for a shaft the hold is saving for
+  if (meta.aim && meta.aim.k === 'shaft') { const b = shaftBars(meta.aim.id, meta.shafts[meta.aim.id]); keep[b.metal] += b.bars; }
   return keep;
 }
 // gems the crafters leave alone: enough for the most expensive rune you could carve next
@@ -2403,8 +2417,11 @@ export function placeMiners(meta, morale = 1, base = meta.shafts.map((L, i) => b
   let hands = mineHands(meta), idle = 0;
   // while the miners are focused on a dig, they all go where the dig needs them
   const focus = meta.digFocus && meta.focusCrew ? meta.focusCrew : null;
-  const handSet = focus ? [] : (meta.handsAt || []);
+  // while the hold saves for something, they fill the shaft that yields what is still missing first
+  const aimAt = focus ? null : aimShaft(meta);
+  const handSet = focus || aimAt != null ? [] : (meta.handsAt || []);
   const order = shaftOrder(meta);
+  if (aimAt != null) order.sort((a, b) => (b === aimAt ? 1 : 0) - (a === aimAt ? 1 : 0));
   const put = (i, d, p) => { const k = Math.min(p, room(i)); crew[i] += k; heroesAt[i].push(d.id); idle += p - k; };
   const putHands = (i, want) => { const k = Math.max(0, Math.min(want, hands, Math.floor(room(i) / hp + 1e-9))); crew[i] += k * hp; handsHere[i] += k; hands -= k; };
   const pool = [];
@@ -2412,7 +2429,7 @@ export function placeMiners(meta, morale = 1, base = meta.shafts.map((L, i) => b
   for (const d of heroMiners(meta)) {
     const p = dwarfPower(meta, d, morale);
     if (p <= 0) continue;
-    const at = focus ? null : d.shaft;
+    const at = focus || aimAt != null ? null : d.shaft;
     if (at != null && at < n && room(at) >= p - 1e-9) put(at, d, p);
     else { if (at != null && at < n) bumped.push(d.id); pool.push([d, p]); }
   }
@@ -2427,7 +2444,7 @@ export function placeMiners(meta, morale = 1, base = meta.shafts.map((L, i) => b
     if (hp > 0 && want() > 0) putHands(i, Math.floor(want() / hp + 1e-9));
   }
   // everyone else fills the shafts by priority (Off shafts keep only their own hands)
-  const open = order.filter((i) => prioOf(meta, i) > 0 && (!focus || focus[i] == null));
+  const open = order.filter((i) => (prioOf(meta, i) > 0 || i === aimAt) && (!focus || focus[i] == null));
   for (const [d, p] of pool) {
     let at = open.find((i) => room(i) >= p - 1e-9);
     if (at == null) at = open.reduce((best, i) => (room(i) > 0.01 && (best == null || room(i) > room(best)) ? i : best), null);
@@ -2438,6 +2455,110 @@ export function placeMiners(meta, morale = 1, base = meta.shafts.map((L, i) => b
   const idleHeroes = heroMiners(meta).filter((d) => dwarfPower(meta, d, morale) > 0 && !heroesAt.some((a) => a.includes(d.id))).length;
   return { crew, idle: idle + hands * hp, idleHands: hands, idleHeroes, heroesAt, handsHere, bumped, handPow: hp };
 }
+// ---------- Saving for one thing ----------
+// The player picks a room or a shaft to save for. The crafters leave its bars alone, and the miners and the
+// smelter work on whatever it still lacks: first its bars, then its stone. The crews' own settings are never
+// changed, so everyone is back in place as soon as nothing is missing.
+export const isAim = (meta, k, id) => !!meta.aim && meta.aim.k === k && meta.aim.id === id;
+export function aimCost(meta, aim = meta.aim) {
+  if (!aim) return null;
+  if (aim.k === 'shaft') {
+    if (!(aim.id < meta.shafts.length)) return null;
+    const L = meta.shafts[aim.id], b = shaftBars(aim.id, L);
+    return { gold: shaftCost(aim.id, L), bars: b.bars ? [b.metal, b.bars] : null, stone: null };
+  }
+  if (!ROOM[aim.id]) return null;
+  const c = canUpgradeRoom(meta, aim.id);
+  if (c.locked || c.max || c.building || (c.bc && c.bc.metal >= meta.depth) || (c.sc && stoneSource(c.sc.type) >= meta.depth)) return null;
+  return { gold: c.gold, bars: c.bc ? [c.bc.metal, c.bc.bars] : null, stone: c.sc ? [c.sc.type, c.sc.n] : null };
+}
+// what is still missing, counting a haul that waits to be collected
+function aimShort(meta) {
+  const c = aimCost(meta), p = meta.pending || {};
+  if (!c) return null;
+  const lack = (need, have, more) => { if (!need) return null; const n = need[1] - have[need[0]] - ((more || [])[need[0]] || 0); return n > 1e-6 ? [need[0], n] : null; };
+  return { bars: lack(c.bars, meta.bars, p.bars), stone: lack(c.stone, meta.stone, p.stone) };
+}
+const steering = (meta) => (meta.aim && meta.aim.steer && !meta.digFocus ? aimShort(meta) : null);
+function aimMetal(meta) { const s = steering(meta); return s && s.bars ? s.bars[0] : null; }
+export function aimShaft(meta) {
+  const s = steering(meta);
+  if (!s || !(s.bars || s.stone)) return null;
+  let best = null, bv = 0;
+  meta.shafts.forEach((L, i) => {
+    const yields = s.bars ? (metalOf(i) === s.bars[0] ? 1 : 0) : stoneYield(i)[s.stone[0]];
+    const v = yields * shaftSpots(L) * shaftMult(L) * shaftDouble(L);
+    if (v > bv) { bv = v; best = i; }
+  });
+  return best;
+}
+// work through the time ahead in stretches, each until the thing being worked on is no longer missing
+function aimStretches(meta, secs, each) {
+  let left = secs;
+  for (let k = 0; k < 4 && left > 0; k++) {
+    const s = aimShort(meta), r = rates(meta);
+    let dt = left;
+    if (s && s.bars && r.bars[s.bars[0]] > 0) dt = Math.min(dt, s.bars[1] / r.bars[s.bars[0]] + 1);
+    else if (s && !s.bars && s.stone && r.stone[s.stone[0]] > 0) dt = Math.min(dt, s.stone[1] / r.stone[s.stone[0]] + 1);
+    each(r, dt); left -= dt;
+    for (let i = 0; i < NAMED_LAYERS; i++) meta.bars[i] += r.bars[i] * dt;
+    for (let j = 0; j < 5; j++) meta.stone[j] += r.stone[j] * dt;
+    if (!s || !(s.bars || s.stone)) break;
+  }
+}
+// the average rates over a time away: the miners move on once what they were after has come in
+function awayRates(meta, secs) {
+  const r = rates(meta), s = steering(meta);
+  if (!s || !(s.bars || s.stone) || !(secs > 0)) return r;
+  const bars = meta.bars.slice(), stone = meta.stone.slice(), sum = { bars: r.bars.map(() => 0), stone: r.stone.map(() => 0) };
+  let done = 0, lastR = r;
+  try { aimStretches(meta, secs, (q, dt) => { q.bars.forEach((v, i) => { sum.bars[i] += v * dt; }); q.stone.forEach((v, i) => { sum.stone[i] += v * dt; }); done += dt; lastR = q; }); }
+  finally { meta.bars = bars; meta.stone = stone; }
+  const rest = Math.max(0, secs - done);
+  r.bars = sum.bars.map((v, i) => (v + lastR.bars[i] * rest) / secs); r.stone = sum.stone.map((v, i) => (v + lastR.stone[i] * rest) / secs);
+  return r;
+}
+// hours until everything for it is there (Infinity if something isn't coming in)
+export function aimWait(meta, steer = !!(meta.aim && meta.aim.steer)) {
+  const c = aimCost(meta);
+  if (!c) return null;
+  const copy = JSON.parse(JSON.stringify(meta)); copy.aim.steer = steer;
+  if (copy.pending) { for (let i = 0; i < NAMED_LAYERS; i++) copy.bars[i] += copy.pending.bars[i] || 0; for (let j = 0; j < 5; j++) copy.stone[j] += (copy.pending.stone || [])[j] || 0; copy.gold += copy.pending.gold || 0; copy.pending = null; }
+  const gold = Math.max(0, c.gold - copy.gold) / Math.max(1e-9, rates(copy).gold);
+  let t = 0;
+  const s0 = aimShort(copy);
+  if (s0.bars || s0.stone) {
+    if (steer) aimStretches(copy, 400 * 86400, (r, dt) => { const s = aimShort(copy); if (s.bars || s.stone) t += dt; });
+    else { const r = rates(copy); if (s0.bars) t = Math.max(t, s0.bars[1] / Math.max(1e-12, r.bars[s0.bars[0]])); if (s0.stone) t = Math.max(t, s0.stone[1] / Math.max(1e-12, r.stone[s0.stone[0]])); }
+  }
+  const w = Math.max(gold, t) / 3600;
+  return w > 24 * 390 ? Infinity : w;
+}
+// how much of it is there already, by whatever is furthest behind
+export function aimProgress(meta) {
+  const c = aimCost(meta), p = meta.pending || {};
+  if (!c) return 0;
+  const part = (need, have) => Math.min(1, need > 0 ? have / need : 1);
+  return Math.min(part(c.gold, meta.gold + (p.gold || 0)), c.bars ? part(c.bars[1], meta.bars[c.bars[0]] + ((p.bars || [])[c.bars[0]] || 0)) : 1, c.stone ? part(c.stone[1], meta.stone[c.stone[0]] + ((p.stone || [])[c.stone[0]] || 0)) : 1);
+}
+export function setAim(meta, k, id) {
+  const aim = { k, id, steer: true };
+  if (!aimCost(meta, aim)) return null;
+  meta.aim = aim;
+  // the miners can follow only one goal: a dig they are focused on gives way, but only if they are needed here
+  const was = { digFocus: meta.digFocus, focusCrew: meta.focusCrew, smeltFocus: meta.smeltFocus };
+  if (was.digFocus) clearFocus(meta);
+  const after = aimWait(meta, true), before = aimWait(meta, false);
+  aim.steer = after < before - 0.02; // leave the miners be when moving them gains nothing
+  if (was.digFocus && !aim.steer) Object.assign(meta, was);
+  return { before, after: aim.steer ? after : before, steer: aim.steer, dig: !!was.digFocus && aim.steer };
+}
+// look again whether moving the miners helps: gold may have been the only thing missing, and has come in since
+export function reviewAim(meta) {
+  if (!meta.aim || meta.digFocus || !aimCost(meta)) return;
+  meta.aim.steer = aimWait(meta, true) < aimWait(meta, false) - 0.02;
+}
+export function clearAim(meta) { meta.aim = null; }
 export const freePlaces = () => 0; // (miners used to wait to be moved into new places)
 export function staffShaft(meta, i) { meta.staffed = meta.staffed || []; meta.staffed[i] = meta.shafts[i]; }
 export function restaffAll(meta) { meta.staffed = meta.shafts.slice(); }
