@@ -973,6 +973,8 @@ body.dv-fs:has(.scrim) #toasts { top: calc(14px + env(safe-area-inset-top)); bot
 .dv-lift-in { position: absolute; inset: 16px 0; }
 .dv-lift-rail { position: absolute; right: 18px; top: 0; bottom: 0; width: 6px; background: #6b7380; border: 2px solid #241a24; border-width: 0 2px; }
 .dv-lift-stop { position: absolute; right: 2px; width: 38px; height: 38px; margin-top: -19px; padding: 2px 0 0; border: 2px solid #241a24; border-radius: 6px; background: #6e4229; color: #f3e6cc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.dv-lift-stop, .dv-lift-car { z-index: 1; }
+.dv-lift-car.between { z-index: 0; } /* it passes behind the signs */
 .dv-lift-stop span { font-size: 14px; line-height: 1; }
 .dv-lift-stop small { font: 700 10px/1.1 system-ui, sans-serif; }
 .dv-lift-stop:focus-visible { outline: 2px solid #ffd35a; }
@@ -1041,6 +1043,9 @@ body.dv-fs:has(.scrim) #toasts { top: calc(14px + env(safe-area-inset-top)); bot
 .dv-deal.wait:disabled { border-color: var(--border); }
 .dv-deal.wait .short { color: var(--wrong); }
 .dv-deal.aimed { background: color-mix(in srgb, var(--dwarf) 20%, var(--bg)); }
+.dv-unaim { flex: none; margin-right: 8px; font-size: 13.5px; }
+.dv-card .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dv-card > .dv-row > b + small { flex: none; max-width: 50%; }
 .dv-working { flex: 1; } .dv-working b { display: block; margin-bottom: 6px; }
 .dv-steps { display: flex; gap: 8px; }
 .dv-step2 { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--text); font: 600 13.5px var(--font); cursor: pointer; }
