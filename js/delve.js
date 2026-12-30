@@ -1,5 +1,5 @@
 // Deepdelve: a dwarf hold you check on once a day. UI, scene art and the live loop.
-import { h, icon, iconBtn, store, sheet, toast, haptic } from './core.js';
+import { h, store, sheet, toast, haptic } from './core.js';
 import * as D from './delve-engine.js';
 import * as HN from './delve-honor.js';
 import { makeFeel, soundOn, calmMotion } from './delve-feel.js';
@@ -7,7 +7,6 @@ import { setPlan, onFlush, catOn, setCat, notifySettings, notifySupported, notif
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;
-
 
 export function loadDelve() { return D.migrate(store.get(KEY)) || null; }
 
@@ -102,37 +101,38 @@ export function mount(view, params, ui) {
   ui.setActions([]);
   document.body.classList.add('dv-fs');
 
-  // ----- layout: the hold fills the screen; tabs open full-screen pages over it -----
+  // ----- layout: the hold fills the screen; its places open full-screen pages over it -----
   const SCENE_PAD = 150; // room to scroll the deepest layer above the tab bar
   const resBar = h('div', { class: 'dv-res dv-tap', role: 'button', 'aria-label': 'Your stores and what they make each hour', onclick: () => showStores() });
-  const holdBtn = h('button', { class: 'dv-holdbtn', onclick: () => openPage('hold') });
   const topBar = h('div', { class: 'dv-top' },
     h('button', { class: 'dv-round', 'aria-label': 'Back', onclick: () => document.getElementById('backBtn')?.click() }, '‹'),
-    holdBtn, resBar, h('button', { class: 'dv-round', 'aria-label': 'How to play', onclick: () => showHelp() }, '?'));
-  const advBtn = h('button', { class: 'dv-adv', onclick: () => showAdvisor() });
-  const ticker = h('button', { class: 'dv-ticker', onclick: () => (meta.dig ? openPage('mines', 'dig') : (meta.builds || []).length ? openPage('build', 'yard') : openPage('clan', 'exped')) });
+    resBar, h('button', { class: 'dv-round', 'aria-label': 'Help and settings', onclick: () => openPage('help') }, '?'));
+  const advBtn = h('button', { class: 'dv-adv', onclick: () => showNow() });
+  const ticker = h('button', { class: 'dv-ticker', onclick: () => showNow() });
   const tutBox = h('div', { class: 'dv-tutbox' });
   const evPill = h('button', { class: 'dv-evpill', onclick: () => showEvent() });
   const canvas = h('canvas', { class: 'dv-canvas' });
   const spacer = h('div', {});
-  const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer);
+  const tagLayer = h('div', { class: 'dv-tags-on', hidden: true }); // prices on the hold
+  const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer, tagLayer);
   const veinBtn = h('button', { class: 'dv-evpill dv-veinpill', hidden: true, onclick: () => { if (vein) lookAt(vein.layer); } });
   const breakBtn = h('button', { class: 'btn btn-primary dv-break', style: { '--c': 'var(--dwarf)' }, hidden: true, onclick: () => breakThrough() }, 'Break through!');
-  const aimPill = h('button', { class: 'dv-aimpill', hidden: true, onclick: () => { if (meta.aim) (meta.aim.k === 'shaft' ? showShaft : showRoom)(meta.aim.id); } });
+  const aimPill = h('button', { class: 'dv-aimpill', hidden: true, onclick: () => { if (meta.aim) (meta.aim.k === 'shaft' ? openLayer : openRoom)(meta.aim.id); } });
   const collectBtn = h('button', { class: 'btn btn-primary dv-collect', style: { '--c': 'var(--dwarf)' }, onclick: () => showAway() }, 'Collect the haul');
   const sceneWrap = h('div', { class: 'dv-scene' }, scroller);
   // the mine lift: a strip at the edge with stops for the parts of the hold
   const liftCar = h('i', { class: 'dv-lift-car' }), liftAt = h('span', { class: 'dv-lift-at', 'aria-hidden': 'true' });
   const LIFT = [['⛰️', 'Peak'], ['🏛️', 'Hall'], ['🚪', 'Rooms'], ['⛏️', 'Mines']];
-  const liftStops = LIFT.map(([ic, name], k) => h('button', { class: 'dv-lift-stop', style: { top: `${k * 20}%` }, 'aria-label': `Lift to: ${name}`, onclick: () => { if (performance.now() - liftUp > 500) rideTo(k); } }, ic));
+  const liftStops = LIFT.map(([ic, name], k) => h('button', { class: 'dv-lift-stop', style: { top: `${k * 20}%` }, 'aria-label': `Lift to: ${name}`, onclick: () => { if (performance.now() - liftUp > 500) rideTo(k); } }, h('span', {}, ic), h('small', {}, name)));
   const lift = h('div', { class: 'dv-lift' }, h('div', { class: 'dv-lift-in' }, h('i', { class: 'dv-lift-rail' }), ...liftStops, liftCar, liftAt));
   let liftUp = -1e9; // when a finger last left the lift: the click that follows it is not a second ride
-  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-mid' }, breakBtn), lift, h('div', { class: 'dv-hud-bottom' }, tutBox, veinBtn, aimPill, evPill, ticker, collectBtn));
+  const buildBar = h('div', { class: 'dv-buildbar', hidden: true });
+  const hud = h('div', { class: 'dv-hud' }, topBar, h('div', { class: 'dv-hud-row' }, advBtn, hornBtn), h('div', { class: 'dv-hud-mid' }, breakBtn), lift, h('div', { class: 'dv-hud-bottom' }, tutBox, veinBtn, aimPill, evPill, ticker, collectBtn), buildBar);
   const pageGold = h('span', { class: 'dv-pgold' });
   const pageTitle = h('h3', {});
   const secsEl = h('div', { class: 'dv-secs' });
-  const body = h('div', { class: 'dv-body' });
-  const pageEl = h('div', { class: 'dv-page' }, h('div', { class: 'dv-phead' }, h('button', { class: 'dv-x', 'aria-label': 'Close', onclick: () => closePage() }, '✕'), pageTitle, pageGold), secsEl, body);
+  const body = h('div', { class: 'dv-body' }), footEl = h('div', { class: 'dv-foot' });
+  const pageEl = h('div', { class: 'dv-page' }, h('div', { class: 'dv-phead' }, h('button', { class: 'dv-x', 'aria-label': 'Close', onclick: () => closePage() }, '✕'), pageTitle, pageGold), secsEl, body, footEl);
   pageEl.hidden = true;
   const tabBar = h('nav', { class: 'dv-tabbar' });
   const root = h('div', { class: 'dv dv-fs' }, sceneWrap, hud, pageEl, tabBar);
@@ -170,6 +170,7 @@ export function mount(view, params, ui) {
   const artH = () => LAYERS_Y + (meta.depth + 2) * LAYER_H;
   const totalH = () => artH() * U;
   function fit() {
+    const again = fitted;
     W = scroller.clientWidth; VH = scroller.clientHeight;
     dpr = Math.min(3, window.devicePixelRatio || 1);
     DEV = Math.max(2, Math.round((W * dpr) / 180));
@@ -186,6 +187,7 @@ export function mount(view, params, ui) {
     if (!fitted) { fitted = true; const at = store.get('dv:at', null); scroller.scrollTop = Math.round((at && at.hold === meta.holdNo && Number.isFinite(at.y) ? at.y : UP) * U); }
     lift.style.right = `${scroller.offsetWidth - W}px`; lift.hidden = VH < 440; // (no room for it on a phone held sideways)
     liftSync();
+    if (again) renderTags(); // the prices move with the hold
   }
   const keepPlace = () => { if (fitted && !erased) store.set('dv:at', { hold: meta.holdNo, y: Math.round(scroller.scrollTop / U) }); };
   let fitted = false;
@@ -239,7 +241,7 @@ export function mount(view, params, ui) {
     feel.snd.lift(); haptic(12);
     const call = k === 3 && (veil || vein); // straight to what waits
     liftK = k || 0;
-    liftShow(false, call ? (veil ? 'The last wall' : 'Rich vein') : k == null ? '' : LIFT[k][1]);
+    if (call || k == null) liftShow(false, call ? (veil ? 'The last wall' : 'Rich vein') : ''); // a stop carries its own name
     if (call) return lookAt(call.layer);
     scroller.scrollTo({ top: k == null ? liftScroll(q) : liftPoints()[k], behavior: calmMotion() ? 'auto' : 'smooth' });
   }
@@ -864,6 +866,7 @@ export function mount(view, params, ui) {
   }
 
   // ---------- frame ----------
+  let canNow = new Set(); // what the hold can pay for right now: marked with a small arrow
   const floats = [], foes = [];
   let veil = null, flash = 0; // a layer just reached, still behind its last wall of rock
   let grit = []; // sparks where picks strike
@@ -1009,7 +1012,7 @@ export function mount(view, params, ui) {
       if (B && !bp && !locked) label('Waiting for builders', r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.75)', 'center');
       label(D.ROOM[id].name, r.x + 4, r.y + 9, 10, locked ? 'rgba(255,255,255,.45)' : '#f5e6c8');
       if (bp) label(`${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)}`, r.x + r.w - 4, r.y + 9, 9, '#ffbf3a', 'right');
-      else if (!locked && L > 0) label(`Lv ${L}`, r.x + r.w - (r.x > AW / 3 && !lift.hidden ? 19 : 4), r.y + 9, 10, '#ffd34d', 'right'); // clear of the lift
+      else if (!locked && L > 0) label(`${canNow.has(id) ? '▲ ' : ''}Lv ${L}`, r.x + r.w - (r.x > AW / 3 && !lift.hidden ? 21 : 4), r.y + 9, 10, '#ffd34d', 'right'); // clear of the lift
       if (locked) label(`🔒 ${D.layer(D.ROOM[id].unlock).name}`, r.x + r.w / 2, r.y + CH / 2 + 8, 9, 'rgba(255,255,255,.55)', 'center');
     });
     if (selRoom && ROOM_LIST.includes(selRoom)) {
@@ -1072,7 +1075,7 @@ export function mount(view, params, ui) {
         for (let k = 0; k < 3; k++) drawFoe(fo, fx + k * 11, y + 39);
         if (fo.t > 1.6 && fo.t < 2.8) for (let k = 0; k < 3; k++) px(fx - 4 + Math.random() * 8, y + 34 + Math.random() * 8, 1, 1, '#fff6c4');
       }
-      label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]} · ${f(R0.oreH[i])} ore/h`, 5, y + 9, 10.5, L.color);
+      label(`${L.name} · ${L.metal} · Lv ${meta.shafts[i]}${canNow.has('s' + i) ? ' ▲' : ''} · ${f(R0.oreH[i])} ore/h`, 5, y + 9, 10.5, L.color);
     }
     for (const q of grit) { q.t += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 90 * dt; px(q.x, q.y, 1, 1, q.c); lights.push([q.x, q.y, 2]); }
     grit = grit.filter((q) => q.t < 0.5).slice(-60);
@@ -1182,19 +1185,19 @@ export function mount(view, params, ui) {
     if (ay < 0) return; // up the mountain
     if (ay < TOP_H) {
       const ry = ay + CUT;
-      if (ax >= HX && ry >= HY - 4) return showRoom('greathall');
-      if (ax < HX && ry > 80) return ax < 12 && ry > 150 ? openPage('make', 'trade') : showRoom('gatehouse');
+      if (ax >= HX && ry >= HY - 4) return openRoom('greathall');
+      if (ax < HX && ry > 80) return ax < 12 && ry > 150 ? openRoom('depot') : openRoom('gatehouse');
       return;
     }
     if (ay < LAYERS_Y) {
-      ROOM_LIST.forEach((id, k) => { const r = roomRect(k); if (ax >= r.x && ax <= r.x + r.w && ay >= r.y && ay <= r.y + r.h) showRoom(id); });
+      ROOM_LIST.forEach((id, k) => { const r = roomRect(k); if (ax >= r.x && ax <= r.x + r.w && ay >= r.y && ay <= r.y + r.h) openRoom(id); });
       return;
     }
     const i = Math.floor((ay - LAYERS_Y) / LAYER_H);
     if (veil && i === veil.layer) return breakThrough();
     if (i >= shutFrom() && i < meta.depth) return showNews();
-    if (i >= 0 && i < meta.depth) showShaft(i);
-    else if (i === meta.depth) openPage('mines', 'dig');
+    if (i >= 0 && i < meta.depth) openLayer(i);
+    else if (i === meta.depth) openPage('dig');
   });
   const ro = new ResizeObserver(fit);
   ro.observe(scroller);
@@ -1256,109 +1259,177 @@ export function mount(view, params, ui) {
   }
   collectBtn.hidden = !meta.pending;
 
-  // ----- panel -----
+  // ----- pages: the hold itself is the menu -----
+  // Tapping a room or a layer opens its place. Pages of their own are only for what is not a place.
   let qty = store.get('dv:qty', 1);
   const PAGES = {
-    build: { name: 'Build', ic: '🔨', secs: [['rooms', 'Rooms'], ['grand', 'Grand works'], ['yard', 'Builders’ yard']] },
-    mines: { name: 'Mines', ic: '⛏', secs: [['dig', 'Dig'], ['shafts', 'Shafts']] },
-    clan: { name: 'Clan', ic: '🧔', secs: [['heroes', 'Heroes'], ['exped', 'Expeditions'], ['companies', 'Companies'], ['migrants', 'Migrants']] },
-    watch: { name: 'Watch', ic: '🛡', secs: [['raids', 'Raids'], ['jail', 'Jail'], ['infirmary', 'Infirmary'], ['tombs', 'Tombs']] },
-    make: { name: 'Make', ic: '⚒', secs: [['farms', 'Farms'], ['craft', 'Workshop'], ['trade', 'Caravans']] },
-    lore: { name: 'Lore', ic: '📜', secs: [['library', 'Library'], ['runes', 'Runes'], ['treasures', 'Treasures'], ['horrors', 'Horrors']] },
-    hold: { name: 'Hold', ic: '🏰', secs: [['overview', 'Overview'], ['deeds', 'Deeds'], ['chronicle', 'Chronicle'], ['settings', 'Settings']] },
+    list: 'All upgrades', heroes: 'Heroes', journeys: 'Journeys', help: 'Help and settings', dig: 'Dig deeper',
+    book: '', room: '', layer: '', // named after the hold, the room or the layer
   };
-  const BAR = ['build', 'mines', 'clan', 'watch', 'make', 'lore'];
-  const ROOM_GROUPS = [['Work', ['smelter', 'forge', 'workshop', 'depot', 'farm']], ['Living', ['halls', 'storeroom', 'brewery', 'tavern']], ['Safety', ['guard', 'jail', 'infirmary', 'tomb']], ['Learning and guilds', ['guildhall', 'library', 'museum', 'runehall']]];
-  // where a room's own controls live
-  const ROOM_PAGE = { guard: ['watch', 'raids'], jail: ['watch', 'jail'], infirmary: ['watch', 'infirmary'], tomb: ['watch', 'tombs'], farm: ['make', 'farms'], workshop: ['make', 'craft'], depot: ['make', 'trade'],
-    library: ['lore', 'library'], museum: ['lore', 'treasures'], runehall: ['lore', 'runes'], guildhall: ['clan', 'companies'], halls: ['clan', 'heroes'], tavern: ['clan', 'heroes'], brewery: ['clan', 'heroes'], smelter: ['mines', 'shafts'] };
-  const OLD_TAB = { hold: ['mines', 'dig'], clan: ['clan'], watch: ['watch'], farms: ['make', 'farms'], craft: ['make', 'craft'], trade: ['make', 'trade'], lore: ['lore'], treasures: ['lore', 'treasures'], ledger: ['hold', 'chronicle'] };
+  const BOOK = [['overview', 'The hold'], ['deeds', 'Deeds'], ['chronicle', 'Chronicle']];
+  const MENU = ['heroes', 'journeys', 'book', 'help']; // opened from the bar: nothing to step back to
   let seen = new Set(store.get('dv:seen', []));
   function markSeen(keys) { let ch = false; for (const k of keys) if (k && !seen.has(k)) { seen.add(k); ch = true; } if (ch) { store.set('dv:seen', [...seen]); tabSig = ''; } }
   const unseen = (list) => list.filter((n) => !n.later && !seen.has(n.key));
-  let page = null, pushed = false, selRoom = null, tabSig = '', secSig = '', tutSig = '', tutMin = !!store.get('dv:tutMin', false);
-  const secOf = (p) => { const s0 = store.get('dv:sec:' + p, null); return PAGES[p].secs.some(([id]) => id === s0) ? s0 : PAGES[p].secs[0][0]; };
-  function openPage(p, s0) {
-    if (!PAGES[p]) return;
-    if (s0) store.set('dv:sec:' + p, s0);
-    const was = page;
-    if (was !== p || s0) body.scrollTop = 0;
-    page = p; selRoom = null;
-    markSeen(advisorNeeds().filter((n) => n.tab === p).map((n) => n.key));
-    // the phone's back gesture closes the page instead of leaving the game
-    if (!was && !pushed) { try { history.pushState(history.state, '', location.hash); pushed = true; } catch (e) { /* ignore */ } }
-    renderPage(); renderHud();
+  let page = null, pushed = false, selRoom = null, selLayer = 0, trail = []; // trail: the pages this one was opened from
+  let tabSig = '', secSig = '', tutSig = '', tutMin = !!store.get('dv:tutMin', false);
+  const bookSec = () => { const s0 = store.get('dv:sec:book', null); return BOOK.some(([id]) => id === s0) ? s0 : BOOK[0][0]; };
+  const argOf = () => (page === 'room' ? selRoom : page === 'layer' ? selLayer : undefined);
+  function setPage(p, arg) { page = p; selRoom = p === 'room' ? arg : null; if (p === 'layer') selLayer = arg; }
+  // the phone's back gesture closes the page instead of leaving the game
+  function pushBack() { if (!pushed) { try { history.pushState(history.state, '', location.hash); pushed = true; } catch (e) { /* ignore */ } } }
+  // arg: the room of a room page, the layer of a layer page, or the part of the Book
+  function openPage(p, arg) {
+    if (!(p in PAGES)) return;
+    const was = page, from = was ? null : placeOf(p, arg);
+    if (MENU.includes(p)) trail = [];
+    else if (was && !(was === p && (p === 'layer' || argOf() === arg))) trail.push([was, argOf(), body.scrollTop]);
+    if (p === 'book' && arg) store.set('dv:sec:book', arg);
+    setPage(p, arg);
+    const here = p === 'room' ? `room:${arg}` : p;
+    markSeen(advisorNeeds().filter((n) => n.at === here && !n.unread).map((n) => n.key));
+    pushBack();
+    renderPage(); renderHud(); body.scrollTop = 0; glide(from, true);
   }
+  const openRoom = (id) => openPage('room', id);
+  const openLayer = (i) => openPage('layer', i);
+  const deepest = () => shutFrom() - 1; // the deepest layer that is open
+  function closeAll() { trail = []; closePage(); }
   function closePage(fromPop) {
     if (!page) return;
-    page = null;
-    if (pushed) { pushed = false; if (!fromPop) history.back(); }
-    renderPage(); renderHud();
+    if (trail.length) { // one step back, to the page this one was opened from
+      const [p, arg, y] = trail.pop();
+      setPage(p, arg);
+      if (fromPop) { pushed = false; pushBack(); }
+      renderPage(); renderHud(); body.scrollTop = y;
+      return;
+    }
+    glide(placeOf(page, argOf()), false);
+    setPage(null);
+    if (pushed) { pushed = false; if (!fromPop) { ownBack = true; history.back(); } }
+    renderBody();
   }
-  function setTab(id) { const [p, s0] = OLD_TAB[id] || ['build']; openPage(p, s0); }
-  const onPop = () => { if (!destroyed && page) closePage(true); };
+  let ownBack = false; // the step back that closing a page takes itself, not the phone's gesture
+  const onPop = () => {
+    if (destroyed) return;
+    if (ownBack) { ownBack = false; if (page) { pushed = false; pushBack(); } return; } // another page was opened meanwhile: it keeps its own step
+    if (page) closePage(true);
+  };
   window.addEventListener('popstate', onPop);
+  // where a room or a layer stands on the screen, if it can be seen
+  function placeOf(p, a) {
+    let r = null;
+    if (p === 'room') r = a === 'greathall' ? { x: HX - 2, y: HY - 2 - CUT, w: HWf() + 4, h: HH + 4 } : a === 'gatehouse' ? { x: 0, y: 84 - CUT, w: HX + 4, h: 96 } : roomRect(ROOM_LIST.indexOf(a));
+    else if (p === 'layer') r = { x: 0, y: LAYERS_Y + a * LAYER_H, w: AW, h: LAYER_H };
+    if (!r) return null;
+    const b = { x: r.x * U, y: (r.y + UP) * U - scroller.scrollTop, w: r.w * U, h: r.h * U };
+    return b.y + b.h > 0 && b.y < VH ? b : null;
+  }
+  // the place itself grows into its page, and shrinks back into the hold
+  function glide(b, opening) {
+    root.querySelectorAll('.dv-ghost').forEach((g) => g.remove());
+    if (!b || calmMotion() || !pageEl.animate) return;
+    const pic = body.querySelector('.dv-rpic'); if (!pic || pageEl.hidden) return;
+    const R1 = root.getBoundingClientRect(), t = pic.getBoundingClientRect(), to = { x: t.left - R1.left, y: t.top - R1.top, w: t.width, h: t.height };
+    const ghost = h('canvas', { class: 'dv-ghost dv-gpic' }); ghost.width = pic.width; ghost.height = pic.height; ghost.getContext('2d').drawImage(pic, 0, 0);
+    Object.assign(ghost.style, { left: `${to.x}px`, top: `${to.y}px`, width: `${to.w}px`, height: `${to.h}px` });
+    const small = `translate(${b.x - to.x}px, ${b.y - to.y}px) scale(${b.w / to.w}, ${b.h / to.h})`;
+    const hole = `inset(${Math.max(0, b.y)}px ${Math.max(0, R1.width - b.x - b.w)}px ${Math.max(0, R1.height - b.y - b.h)}px ${Math.max(0, b.x)}px round 8px)`, full = 'inset(0px 0px 0px 0px round 0px)';
+    const time = { duration: opening ? 300 : 240, easing: 'cubic-bezier(.3,.7,.2,1)' };
+    let sheetEl = pageEl;
+    if (!opening) { sheetEl = pageEl.cloneNode(true); sheetEl.classList.add('dv-ghost'); sheetEl.querySelectorAll('[data-tut]').forEach((e) => e.removeAttribute('data-tut')); root.append(sheetEl); sheetEl.querySelector('.dv-body').scrollTop = body.scrollTop; }
+    root.append(ghost);
+    const a1 = sheetEl.animate({ clipPath: opening ? [hole, full] : [full, hole] }, time);
+    ghost.animate({ transform: opening ? [small, 'none'] : ['none', small] }, time);
+    const end = () => { ghost.remove(); if (!opening) sheetEl.remove(); };
+    a1.onfinish = end; a1.oncancel = end; setTimeout(end, time.duration + 120);
+  }
+  // the bar: one switch and three pages
   function drawTabs() {
-    const dots = tabDots();
-    const sig = page + '|' + BAR.map((id) => (dots[id] ? 1 : 0)).join('');
+    const dots = tabDots(), road = D.expedUnlocked(meta) || (meta.exped && meta.exped.parties.length);
+    const items = [['heroes', '🧔', 'Heroes'], road ? ['journeys', '🧭', 'Journeys'] : null, ['book', '📜', 'Book']].filter(Boolean);
+    const root0 = trail.length ? trail[0][0] : page, lit = building && !page;
+    const sig = `${page}|${root0}|${building}|${items.map(([id]) => id + (dots[id] ? 1 : 0)).join('')}|${canNow.size}`;
     if (sig === tabSig) return;
     tabSig = sig;
-    tabBar.replaceChildren(...BAR.map((id) => h('button', { class: 'dv-tab' + (page === id ? ' on' : ''), onclick: () => (page === id ? closePage() : openPage(id)) },
-      h('span', { class: 'ic' }, PAGES[id].ic), h('span', {}, PAGES[id].name), dots[id] ? h('i', { class: 'dot' }) : null)));
+    tabBar.replaceChildren(
+      h('button', { class: 'dv-tab' + (lit ? ' on lit' : ''), 'aria-pressed': String(lit), onclick: () => { if (page) { closeAll(); if (!building) setBuild(true); } else setBuild(!building); } },
+        h('span', { class: 'ic' }, '🔨'), h('span', {}, 'Build'), canNow.size && !lit ? h('i', { class: 'cnt' }, String(canNow.size)) : null),
+      ...items.map(([id, ic, name]) => h('button', { class: 'dv-tab' + (root0 === id ? ' on' : ''), onclick: () => (page === id ? closePage() : openPage(id)) },
+        h('span', { class: 'ic' }, ic), h('span', {}, name), dots[id] ? h('i', { class: 'dot' }) : null)));
   }
   function perkPending() {
     return Object.entries(meta.companies).some(([rid, c]) => { const rk = D.rankOf(c.workers); for (let k = 0; k <= rk; k++) if (D.PERKS[rid] && D.PERKS[rid][k] && c.perks[k] == null) return true; return false; });
   }
   function tabDots() {
     const o = {};
-    for (const n of unseen(advisorNeeds())) if (n.tab) o[n.tab] = true;
+    for (const n of unseen(advisorNeeds())) if (n.at) o[n.at] = true;
     return o;
   }
   // ----- the advisor: what the hold needs right now -----
   function advisorNeeds() {
     const r = D.rates(meta), out = [], pc = (v) => `${Math.round(v * 100)}%`;
     for (const ev of D.pendingEvents(meta)) { const v = D.eventView(meta, ev); if (v) out.push({ key: 'ev:' + ev.uid, ic: '📜', t: v.title, s: `A matter for the hold. It waits ${D.fmtDur(Math.max(0, (v.until - D.now()) / 1000))} for an answer.`, go: 'Decide', fn: () => showEvent(ev.uid) }); }
-    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const pv = D.partyView(meta, p0); if (pv.overdue) out.push({ key: 'over:' + p0.uid, tab: 'clan', ic: '🐦', t: `No word from ${pv.names.join(', ')}`, s: `${pv.name} · overdue, last word ${D.fmtDur(pv.quiet)} ago`, go: 'See', fn: () => openPage('clan', 'exped') }); }
-    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const nw = D.partyNews(meta, p0); if (nw.length) out.push({ key: 'news:' + p0.uid + ':' + nw[nw.length - 1].at, tab: 'clan', ic: '🐦', t: `${nw.length > 1 ? `${nw.length} ravens` : 'A raven'} from ${p0.names.length > 2 ? `${p0.names[0]} and the party` : p0.names.join(' and ')}`, s: nw[nw.length - 1].text, go: 'Read', fn: () => showRoadNews(p0.uid) }); }
-    for (const rep of D.unseenReports(meta)) out.push({ key: 'rep:' + rep.uid, ic: '🧭', t: `${rep.names.join(', ')} ${rep.names.length > 1 ? 'are' : 'is'} back`, s: rep.name, go: 'Read', fn: () => showReport(rep.uid) });
-    { const ex = meta.exped; if (ex && D.expedUnlocked(meta) && ex.leads.length && ex.parties.length < D.maxParties(meta)) out.push({ key: 'lead:' + ex.leads.map((l) => l.uid).join(','), tab: 'clan', ic: '🧭', t: ex.leads.length > 1 ? `Word of ${ex.leads.length} expeditions` : 'Word of an expedition', s: ex.leads.map((l) => D.leadView(meta, l).name).join(' · '), go: 'See', fn: () => openPage('clan', 'exped') }); }
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const pv = D.partyView(meta, p0); if (pv.overdue) out.push({ key: 'over:' + p0.uid, at: 'journeys', ic: '🐦', t: `No word from ${pv.names.join(', ')}`, s: `${pv.name} · overdue, last word ${D.fmtDur(pv.quiet)} ago`, go: 'See', fn: () => openPage('journeys') }); }
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const nw = D.partyNews(meta, p0); if (nw.length) out.push({ key: 'news:' + p0.uid + ':' + nw[nw.length - 1].at, at: 'journeys', unread: true, ic: '🐦', t: `${nw.length > 1 ? `${nw.length} ravens` : 'A raven'} from ${p0.names.length > 2 ? `${p0.names[0]} and the party` : p0.names.join(' and ')}`, s: nw[nw.length - 1].text, go: 'Read', fn: () => showRoadNews(p0.uid) }); }
+    for (const rep of D.unseenReports(meta)) out.push({ key: 'rep:' + rep.uid, at: 'journeys', unread: true, ic: '🧭', t: `${rep.names.join(', ')} ${rep.names.length > 1 ? 'are' : 'is'} back`, s: rep.name, go: 'Read', fn: () => showReport(rep.uid) });
+    { const ex = meta.exped; if (ex && D.expedUnlocked(meta) && ex.leads.length && ex.parties.length < D.maxParties(meta)) out.push({ key: 'lead:' + ex.leads.map((l) => l.uid).join(','), at: 'journeys', ic: '🧭', t: ex.leads.length > 1 ? `Word of ${ex.leads.length} expeditions` : 'Word of an expedition', s: ex.leads.map((l) => D.leadView(meta, l).name).join(' · '), go: 'See', fn: () => openPage('journeys') }); }
     const odds = D.raidOdds(r.defense, r.threat);
-    if (D.roomUnlocked(meta, 'guard') && odds < 0.7) out.push({ key: 'raids', tab: 'watch', ic: '🛡', t: 'Raids get through too often', s: `You drive off ${pc(odds)} of ordinary raids. Raise the Guardhouse, add guards or carve the Rune of Warding.`, go: 'Guardhouse', fn: () => showRoom('guard') });
+    if (D.roomUnlocked(meta, 'guard') && odds < 0.7) out.push({ key: 'raids', at: 'room:guard', ic: '🛡', t: 'Raids get through too often', s: `You drive off ${pc(odds)} of ordinary raids. Raise the Guardhouse, add guards or carve the Rune of Warding.`, go: 'Guardhouse', fn: () => openRoom('guard') });
     const ub = D.unburied(meta);
-    if (ub > 0) out.push({ key: `unburied:${ub}`, tab: 'watch', ic: '⚰', t: `${ub} of the fallen lie unburied`, s: meta.rooms.tomb ? 'The crypts are full: upgrade the Tombs. Spirits suffer meanwhile.' : 'Build the Tombs to lay them to rest. Spirits suffer meanwhile.', go: 'Tombs', fn: () => showRoom('tomb') });
+    if (ub > 0) out.push({ key: `unburied:${ub}`, at: 'room:tomb', ic: '⚰', t: `${ub} of the fallen lie unburied`, s: meta.rooms.tomb ? 'The crypts are full: upgrade the Tombs. Spirits suffer meanwhile.' : 'Build the Tombs to lay them to rest. Spirits suffer meanwhile.', go: 'Tombs', fn: () => openRoom('tomb') });
     const gw = meta.dwarves.filter((d) => D.isHurt(d) && d.hurt.grave);
-    if (gw.length) out.push({ key: `wound:${gw.map((d) => d.id).sort().join(',')}`, who: gw.map((d) => d.id), tab: 'watch', ic: '🩹', t: `${gw.map((d) => d.name).join(', ')} ${gw.length > 1 ? 'are' : 'is'} gravely wounded`, s: meta.rooms.infirmary ? 'A grave wound can still kill. Shelter them while they heal, or raise the Infirmary.' : 'Build the Infirmary: wounds heal faster and kill less often.', go: gw.length === 1 ? 'See' : 'Infirmary', fn: () => (gw.length === 1 ? showHero(gw[0]) : openPage('watch', 'infirmary')) });
+    if (gw.length) out.push({ key: `wound:${gw.map((d) => d.id).sort().join(',')}`, who: gw.map((d) => d.id), at: 'room:infirmary', ic: '🩹', t: `${gw.map((d) => d.name).join(', ')} ${gw.length > 1 ? 'are' : 'is'} gravely wounded`, s: meta.rooms.infirmary ? 'A grave wound can still kill. Shelter them while they heal, or raise the Infirmary.' : 'Build the Infirmary: wounds heal faster and kill less often.', go: gw.length === 1 ? 'See' : 'Infirmary', fn: () => (gw.length === 1 ? showHero(gw[0]) : openRoom('infirmary')) });
     const frail = meta.dwarves.filter((d) => { const a = D.ageStatus(d); return a && a.frail; });
-    if (frail.length) out.push({ key: `frail:${frail.map((d) => d.id).sort().join(',')}`, who: frail.map((d) => d.id), tab: 'clan', ic: '⌛', t: `${frail.map((d) => d.name).join(', ')} may die of old age any day`, s: 'Make the most of them while they last, and raise successors.', go: 'Clan', fn: () => openPage('clan', 'heroes') });
-    if (r.foodFrac < 1) out.push({ key: 'food', tab: 'make', ic: '🌾', t: 'Food is short', s: `${f(r.foodSupply)} grown, ${f(r.foodNeed)} eaten. Add farmers or farm plots.`, go: 'Farms', fn: () => openPage('make', 'farms') });
-    if (r.aleFrac < 1) out.push({ key: 'ale', tab: 'make', ic: '🍺', t: 'Ale is short', s: `${f(r.aleSupply)} brewed, ${f(r.aleNeed)} drunk: spirits sag. Add farmers or raise the Brewery.`, go: 'Brewery', fn: () => showRoom('brewery') });
-    if (perkPending()) out.push({ key: 'perk', tab: 'clan', ic: '⚒', t: 'A company can choose a perk', s: 'A company has risen in rank: pick its perk.', go: 'Companies', fn: () => openPage('clan', 'companies') });
-    if (D.prisoners(meta).some((p0) => !p0.asked)) out.push({ key: `captives:${D.prisoners(meta).filter((p0) => !p0.asked).map((p0) => p0.id).sort().join(',')}`, tab: 'watch', ic: '⛓', t: 'Captives wait to be questioned', s: 'Question them for secrets, or put them to death to lift spirits.', go: 'Jail', fn: () => openPage('watch', 'jail') });
+    if (frail.length) out.push({ key: `frail:${frail.map((d) => d.id).sort().join(',')}`, who: frail.map((d) => d.id), at: 'heroes', ic: '⌛', t: `${frail.map((d) => d.name).join(', ')} may die of old age any day`, s: 'Make the most of them while they last, and raise successors.', go: 'Heroes', fn: () => openPage('heroes') });
+    if (r.foodFrac < 1) out.push({ key: 'food', at: 'room:farm', ic: '🌾', t: 'Food is short', s: `${f(r.foodSupply)} grown, ${f(r.foodNeed)} eaten. Add farmers or farm plots.`, go: 'Farms', fn: () => openRoom('farm') });
+    if (r.aleFrac < 1) out.push({ key: 'ale', at: 'room:brewery', ic: '🍺', t: 'Ale is short', s: `${f(r.aleSupply)} brewed, ${f(r.aleNeed)} drunk: spirits sag. Add farmers or raise the Brewery.`, go: 'Brewery', fn: () => openRoom('brewery') });
+    if (perkPending()) out.push({ key: 'perk', at: 'room:guildhall', ic: '⚒', t: 'A company can choose a perk', s: 'A company has risen in rank: pick its perk.', go: 'Companies', fn: () => openRoom('guildhall') });
+    if (D.prisoners(meta).some((p0) => !p0.asked)) out.push({ key: `captives:${D.prisoners(meta).filter((p0) => !p0.asked).map((p0) => p0.id).sort().join(',')}`, at: 'room:jail', ic: '⛓', t: 'Captives wait to be questioned', s: 'Question them for secrets, or put them to death to lift spirits.', go: 'Jail', fn: () => openRoom('jail') });
     if (!meta.dig) {
       const cd = D.canDig(meta), L = D.layer(meta.depth);
-      if (cd.ok) out.push({ key: `dig:${meta.depth}`, tab: 'mines', ic: '⛏', t: `Ready to dig to ${L.name}`, s: `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}.`, go: 'Dig', fn: () => openPage('mines', 'dig') });
+      if (cd.ok) out.push({ key: `dig:${meta.depth}`, at: 'dig', ic: '⛏', t: `Ready to dig to ${L.name}`, s: `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}.`, go: 'Dig', fn: () => openPage('dig') });
       else if (!meta.digFocus && cd.c && cd.c.need.some(([m, n]) => meta.bars[m] < n)) {
         const cs = D.crewStarve(meta);
         const pv = cs ? null : D.focusPreview(meta);
-        if (cs) out.push({ key: `crews:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Your shaft settings are slowing the dig', s: `The bars for ${L.name} are ${starveTxt(cs)}`, go: 'Reset crews', fn: allAuto });
-        else if (pv && pv.after < pv.before - 0.05) out.push({ key: `focus:${meta.depth}`, tab: 'mines', ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
+        if (cs) out.push({ key: `crews:${meta.depth}`, at: 'dig', ic: '⛏', t: 'Your shaft settings are slowing the dig', s: `The bars for ${L.name} are ${starveTxt(cs)}`, go: 'Reset crews', fn: allAuto });
+        else if (pv && pv.after < pv.before - 0.05) out.push({ key: `focus:${meta.depth}`, at: 'dig', ic: '⛏', t: 'Bars are holding up the dig', s: `${L.name} needs more bars: about ${D.fmtDur(pv.before * 3600)}. Focusing the miners: about ${D.fmtDur(pv.after * 3600)}, gold unchanged.`, go: 'Focus', fn: () => { if (D.focusDig(meta)) { haptic(15); save(); refresh(); toast('The miners turn to the veins the dig needs. They return to their usual places once it starts.', 3000); } } });
       }
     }
     if (r.idleMiners >= 0.5) { const ih = r.place.idleHeroes, ia = r.place.idleHands, who = [ih ? `${ih} hero${ih > 1 ? 'es' : ''}` : '', ia ? `${f(ia)} hand${ia > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ') || 'Some miners';
-      out.push({ key: 'idle', tab: 'mines', ic: '⛏', t: `${who} ${ih + ia > 1 ? 'have' : 'has'} no place to dig`, s: meta.shafts.some((L0, i) => D.prioOf(meta, i) === 0) ? 'Every shaft they may use is full. Raise a shaft from Off, or upgrade one for more room.' : 'Every shaft is full. Upgrade a shaft for more room.', go: 'Shafts', fn: () => openPage('mines', 'shafts') }); }
-    if (Object.keys(meta.companies).length && r.hands >= r.bunks) out.push({ key: 'beds', later: true, ic: '🛏', t: 'Every bunk is taken', s: `${f(r.hands)} of ${f(r.bunks)}. Migrants turn away until the Halls grow.`, go: 'Halls', fn: () => showRoom('halls') });
-    if (D.capHours(meta) < 6) out.push({ key: 'store', later: true, ic: '📦', t: `The hold stops after ${+D.capHours(meta).toFixed(1)} h away`, s: 'Raise the Storerooms so the hold keeps working between your visits.', go: 'Storerooms', fn: () => showRoom('storeroom') });
+      out.push({ key: 'idle', at: 'layer', ic: '⛏', t: `${who} ${ih + ia > 1 ? 'have' : 'has'} no place to dig`, s: meta.shafts.some((L0, i) => D.prioOf(meta, i) === 0) ? 'Every shaft they may use is full. Raise a shaft from Off, or upgrade one for more room.' : 'Every shaft is full. Upgrade a shaft for more room.', go: 'Shafts', fn: () => openLayer(deepest()) }); }
+    if (Object.keys(meta.companies).length && r.hands >= r.bunks) out.push({ key: 'beds', later: true, ic: '🛏', t: 'Every bunk is taken', s: `${f(r.hands)} of ${f(r.bunks)}. Migrants turn away until the Halls grow.`, go: 'Halls', fn: () => openRoom('halls') });
+    if (D.capHours(meta) < 6) out.push({ key: 'store', later: true, ic: '📦', t: `The hold stops after ${+D.capHours(meta).toFixed(1)} h away`, s: 'Raise the Storerooms so the hold keeps working between your visits.', go: 'Storerooms', fn: () => openRoom('storeroom') });
     return out;
   }
   function needRows(list, closeFn) {
     return list.map((n) => h('div', { class: 'dv-nrow' + (n.later ? ' later' : !seen.has(n.key) ? ' fresh' : ' seen') }, h('span', { class: 'ic' }, n.ic),
       h('div', { class: 'lbl' }, h('b', {}, n.later ? `Later: ${n.t.charAt(0).toLowerCase()}${n.t.slice(1)}` : n.t), h('small', {}, n.s)),
-      h('button', { class: 'btn btn-soft dv-go', onclick: () => { markSeen([n.key]); if (closeFn) closeFn(); n.fn(); renderHud(); } }, n.go)));
+      h('button', { class: 'btn btn-soft dv-go', onclick: () => { markSeen([n.key]); closeFn(); n.fn(); renderHud(); } }, n.go)));
   }
-  function showAdvisor() {
-    const list = advisorNeeds();
-    let close = null;
-    close = sheet('What the hold needs', h('div', {}, ...(list.length ? needRows(list, () => close()) : [h('p', { class: 'hint' }, 'All is well. The Deep provides.')])));
+  // ----- under the flag: what needs you, and what is under way -----
+  function nowNeeds() {
+    const all = advisorNeeds(), reps = all.filter((n) => n.key.startsWith('rep:'));
+    if (reps.length < 2) return all;
+    const one = { key: reps[0].key, ic: '🧭', t: `${reps.length} parties are back`, s: 'Read what became of them under Came home.', go: 'Read', fn: () => { markSeen(reps.map((n) => n.key)); openPage('journeys'); requestAnimationFrame(() => { const e = [...body.querySelectorAll('.dv-head')].find((q) => /Came home/.test(q.textContent)); if (e) e.scrollIntoView({ block: 'start' }); }); } };
+    return all.filter((n) => !n.key.startsWith('rep:')).concat(one).sort((a, b) => (a.later ? 1 : 0) - (b.later ? 1 : 0));
+  }
+  function underWay() {
+    const rows = [], add = (ic, t, left, pct, fn) => rows.push({ ic, t, left, pct, fn });
+    if (meta.dig) add('⛏', `Digging to ${D.layer(meta.dig.layer).name}`, (meta.dig.endAt - D.now()) / 1000, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt), () => openPage('dig'));
+    for (const b of meta.builds || []) { const bp = D.buildProgress(b); add('🏗', `${b.kind === 'new' ? 'Building the ' : ''}${D.ROOM[b.room].name}${b.start == null ? ' · waiting for a crew' : ''}`, bp.left, bp.pct, () => openRoom(b.room)); }
+    if (meta.rune) add('ᚱ', `${D.RUNE[meta.rune.id].name} ${D.runeLv(meta, meta.rune.id) + 1}`, (meta.rune.endAt - D.now()) / 1000, (D.now() - meta.rune.startAt) / (meta.rune.endAt - meta.rune.startAt), () => openRoom('runehall'));
+    for (const p0 of (meta.exped ? meta.exped.parties : [])) { const pv = D.partyView(meta, p0); add('🧭', `${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''}: ${pv.name}`, pv.left, pv.pct, () => openPage('journeys')); }
+    for (const j of meta.commissions || []) add('💍', D.TRINKET[j.kind].name, (j.end - D.now()) / 1000, null, () => openRoom('workshop'));
+    { const nx = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).map((P0) => [P0, D.nextCaravan(meta, P0.id)]).filter(([, t]) => t).sort((a, b) => a[1] - b[1])[0]; if (nx && meta.rooms.depot) add('🐴', `Caravan: ${nx[0].short}`, (nx[1] - D.now()) / 1000, null, () => openRoom('depot')); }
+    return rows.sort((a, b) => a.left - b.left);
+  }
+  function showNow() {
+    const list = nowNeeds(), way = underWay(); let close = null;
+    close = sheet('The hold now', h('div', { class: 'dv-now2' },
+      list.length ? h('div', {}, ...needRows(list, () => close())) : h('p', { class: 'hint' }, 'Nothing needs you. All is well.'),
+      way.length ? h('div', { class: 'dv-head' }, h('span', {}, 'Under way')) : null,
+      ...way.map((w) => h('button', { class: 'dv-way', onclick: () => { close(); w.fn(); } }, h('span', { class: 'ic' }, w.ic), h('span', { class: 'lbl' }, w.t, w.pct == null ? null : h('span', { class: 'dv-bar thin' }, h('i', { style: { width: `${Math.max(0, Math.min(1, w.pct)) * 100}%` } }))), h('b', {}, w.left <= 0 ? 'any time' : D.fmtDur(w.left))))));
   }
   // the vein's sign shows wherever you are looking, until the vein itself is on the screen
   function renderVein() {
@@ -1368,90 +1439,304 @@ export function mount(view, params, ui) {
     const y = vein ? layerTop(vein.layer) + 30 * U : 0;
     veinBtn.hidden = !vein || (y > 110 && y < VH - 170);
     if (vein) veinBtn.textContent = `💎 Rich vein in ${D.layer(vein.layer).name} · Show me`;
-    breakBtn.hidden = !veil || veil.busy;
+    breakBtn.hidden = !veil || veil.busy || (building && (layerTop(veil.layer) > VH - 150 || layerTop(veil.layer) < 0)); // with prices shown it waits until its wall is on the screen
     if (!page) { renderAim(); liftSync(); }
   }
   // ----- the hold screen's floating bits -----
+  // at most one sign and one line stand above the bar
   function renderHud() {
-    drawTabs();
+    drawTabs(); root.classList.toggle('building', building && !page);
     if (page) return;
-    holdBtn.textContent = `🏰 ${D.holdName(meta)}`;
-    const all = advisorNeeds(), needs = all.filter((n) => !n.later), fresh = unseen(all);
-    // forget notices that no longer apply, so they light up again if they return
-    const live = new Set(all.map((n) => n.key));
+    const all = advisorNeeds(), needs = nowNeeds().filter((n) => !n.later), fresh = unseen(needs);
+    const live = new Set(all.map((n) => n.key)); // forget notices that no longer apply, so they light up again if they return
     if ([...seen].some((k) => !live.has(k))) { seen = new Set([...seen].filter((k) => live.has(k))); store.set('dv:seen', [...seen]); }
-    advBtn.hidden = !needs.length;
+    advBtn.hidden = false;
     advBtn.classList.toggle('quiet', !fresh.length);
-    advBtn.replaceChildren(fresh.length ? '⚑ The hold needs you' : '⚑ The hold needs', fresh.length ? h('b', {}, String(fresh.length)) : h('small', {}, String(needs.length)));
-    const bits = [];
-    if (meta.dig) bits.push(`⛏ ${D.layer(meta.dig.layer).name} · ${D.fmtDur(Math.max(0, (meta.dig.endAt - D.now()) / 1000))} left`);
-    const act = (meta.builds || []).filter((b) => b.start != null).sort((a, b) => a.end - b.end);
-    if (act.length) { const bp = D.buildProgress(act[0]); bits.push(`🏗 ${D.ROOM[act[0].room].name} · ${D.fmtDur(bp.left)}${meta.builds.length > 1 ? ` · +${meta.builds.length - 1} more` : ''}`); }
-    for (const p0 of (meta.exped ? meta.exped.parties : [])) bits.push(`🧭 ${p0.names[0]}${p0.names.length > 1 ? ` +${p0.names.length - 1}` : ''} · ${p0.end <= D.now() ? 'overdue' : D.fmtDur((p0.end - D.now()) / 1000)}${D.partyNews(meta, p0).length ? ' · 🐦 new word' : ''}`);
-    const evs = D.pendingEvents(meta);
-    evPill.hidden = !evs.length;
+    advBtn.replaceChildren(fresh.length ? '⚑ The hold needs you' : '⚑ The hold now', fresh.length ? h('b', {}, String(needs.length)) : needs.length ? h('small', {}, String(needs.length)) : '');
+    const evs = D.pendingEvents(meta), tut = !!D.tutorialStep(meta);
     if (evs.length) { const v0 = D.eventView(meta, evs[0]); evPill.textContent = `📜 ${v0 ? v0.title : 'A matter for the hold'}${evs.length > 1 ? `  +${evs.length - 1}` : ''}`; }
+    evPill.hidden = !evs.length || !!meta.pending || !veinBtn.hidden || building;
     renderAim();
-    ticker.hidden = !bits.length;
-    ticker.textContent = bits.join('   ');
+    const way = underWay();
+    ticker.hidden = !way.length || !aimPill.hidden || building || tut || !!meta.pending;
+    if (way.length) ticker.textContent = `${way[0].ic} ${way[0].t} · ${way[0].left <= 0 ? 'any time' : D.fmtDur(way[0].left)}${way.length > 1 ? `   +${way.length - 1}` : ''}`;
     collectBtn.hidden = !meta.pending;
-    const st = D.tutorialStep(meta);
-    const sig = st ? `${meta.tut}|${tutMin}|${!!(st.needs && !st.needs(meta))}` : '';
+    const st = D.tutorialStep(meta), sig = st ? `${meta.tut}|${tutMin}|${!!(st.needs && !st.needs(meta))}` : '';
     if (sig !== tutSig) {
       tutSig = sig;
       if (!st) tutBox.replaceChildren();
       else if (tutMin) tutBox.replaceChildren(h('button', { class: 'dv-tutpill', onclick: () => { tutMin = false; store.set('dv:tutMin', false); tutSig = ''; renderHud(); } }, `📜 Guide · ${st.title}`));
       else {
-        const c = tutorialCard();
-        const hd = c && c.querySelector('.dv-tut-head');
+        const c = tutorialCard(), hd = c && c.querySelector('.dv-tut-head');
         if (hd) hd.insertBefore(h('button', { class: 'dv-tut-skip dv-tut-hide', onclick: () => { tutMin = true; store.set('dv:tutMin', true); tutSig = ''; renderHud(); } }, 'Hide'), hd.children[1] || null);
         tutBox.replaceChildren(...(c ? [c] : []));
       }
     }
   }
+  // ----- Build: prices on the hold itself -----
+  let building = !!store.get('dv:build', false);
+  const swatch = (c) => h('i', { class: 'dv-sw', style: { '--m': c } });
+  function piecesOf(gold, bars, stone) {
+    const out = [{ name: 'gold', c: '#ffd35a', n: gold, have: meta.gold }];
+    bars.forEach((n, m) => { if (n > 0) out.push({ name: D.layer(m).metal.toLowerCase(), c: D.LAYERS[m].color, n, have: meta.bars[m] }); });
+    stone.forEach((n, k) => { if (n > 0) out.push({ name: D.STONES[k].name.toLowerCase(), short: STONE_SHORT[k].toLowerCase(), c: D.STONES[k].color, n, have: meta.stone[k] }); });
+    return out;
+  }
+  // one offer for a room or a shaft, following the x1 / x10 / Max picker (or one level only)
+  function offer(k, id, q = qty) {
+    const arr = (n, i, v) => { const a = Array(n).fill(0); if (v) a[i] = v; return a; };
+    if (k === 'shaft') {
+      const b = D.shaftBulk(meta, id, q), none = q === 'max' && !b.n, sb = D.shaftBars(id, meta.shafts[id]);
+      const n = none ? 1 : b.n, gold = none ? D.shaftCost(id, meta.shafts[id]) : b.cost, bars = none ? sb.bars : b.bars;
+      return { k, id, n, ok: !none && b.ok, pieces: piecesOf(gold, arr(D.NAMED_LAYERS, sb.metal, bars), []), buy: () => buyShaft(id, n) };
+    }
+    const c = D.canUpgradeRoom(meta, id);
+    if (c.locked || c.max || c.building) return { k, id, none: true, c };
+    const b = D.roomBulk(meta, id, q), one = b.n <= 1, n = one ? 1 : b.n;
+    const bars = one ? arr(D.NAMED_LAYERS, c.bc && c.bc.metal, c.bc && c.bc.bars) : b.bars, stone = one ? arr(5, c.sc && c.sc.type, c.sc && c.sc.n) : (b.stone || []);
+    const pieces = piecesOf(one ? c.gold : b.gold, bars, stone);
+    const ok = one ? c.ok : pieces.every((p) => p.have >= p.n);
+    return { k, id, n, ok, pieces, secs: one ? c.secs : 0, why: c.why, c, buy: () => { const got = buyRoom(id, n); if (got && D.buildOf(meta, id)) toast(`The builders start on the ${D.ROOM[id].name}: ${D.fmtDur(D.buildOf(meta, id).secs)}.`, 2600); return got; } };
+  }
+  const trim0 = (n) => f(n).replace(/(\.\d*?)0+(?=\D|$)/, '$1').replace(/\.(?=\D|$)/, ''); // 5.50K -> 5.5K
+  const costEls = (o) => o.pieces.map((p) => h('span', { class: 'dv-pc' + (p.have < p.n ? ' short' : '') }, swatch(p.c), trim0(p.n), p.name === 'gold' ? '' : h('small', {}, p.short || p.name)));
+  const priceEls = (o) => o.pieces.map((p) => h('span', { class: 'dv-pc' + (p.have < p.n ? ' short' : '') }, swatch(p.c), trim0(p.n), p.name !== 'gold' ? ` ${p.name}` : ''));
+  const shortTxt = (o) => { const s0 = o.pieces.filter((p) => p.have < p.n); return s0.length ? `${s0.map((p) => `${f(p.n - p.have)} ${p.name}`).join(', ')} short` : (o.why || ''); };
+  const gainOf = (k, id) => (k === 'shaft' ? nextGain('s' + id, () => { meta.shafts[id]++; }, () => { meta.shafts[id]--; }) : GAIN_ROOMS.has(id) ? nextGain('r' + id, () => { meta.rooms[id]++; }, () => { meta.rooms[id]--; }) : null);
+  const gainShort = (g) => (g && g.abs > 0.05 ? `${gainNum(g)}/h` : '');
+  // the one upgrade button: buys when it can, and saves up when it cannot
+  function dealBtn(o, big) {
+    const L = o.k === 'shaft' ? meta.shafts[o.id] : meta.rooms[o.id], grand = o.k === 'room' && D.ROOM[o.id].grand;
+    const tut = (o.k === 'shaft' ? 'shaft' : 'room-') + o.id;
+    if (o.ok) return h('button', { class: 'btn dv-deal' + (big ? ' big' : ''), 'data-tut': tut, onclick: (e) => { e.stopPropagation(); o.buy(); } },
+      big ? h('b', {}, `${grand ? `Build stage ${L + 1}` : L ? `Upgrade to level ${L + o.n}` : 'Build it'}${o.secs ? ` · ⏱ ${D.fmtDur(o.secs)}` : ''}`) : null, h('span', { class: 'dv-price' }, ...priceEls(o), !big && o.n > 1 ? h('em', {}, `×${o.n}`) : null, !big && o.secs ? h('em', {}, `⏱ ${D.fmtDur(o.secs)}`) : null));
+    const aimed = D.isAim(meta, o.k, o.id), can = !!D.aimCost(meta, { k: o.k, id: o.id }) && !o.pieces.every((p) => p.have >= p.n);
+    return h('button', { class: 'btn dv-deal wait' + (big ? ' big' : '') + (aimed ? ' aimed' : ''), 'data-tut': tut, disabled: !can && !aimed, onclick: (e) => { e.stopPropagation(); if (aimed) stopAim(); else startAim(o.k, o.id); } },
+      big ? h('b', {}, aimed ? '🎯 Saving for this · tap to stop' : can ? '🎯 Save for this' : o.why || 'Not yet') : null,
+      h('span', { class: 'dv-price' }, ...priceEls(o)), big ? h('small', {}, shortTxt(o)) : h('small', {}, aimed ? '🎯 Saving' : can ? '🎯 Save up' : 'Not yet'));
+  }
+  const tags = new Map();
+  function renderTags() {
+    const show = building && !page, shut = shutFrom();
+    canNow = new Set();
+    for (const R1 of D.ROOMS) if (D.canUpgradeRoom(meta, R1.id).ok) canNow.add(R1.id);
+    for (let i = 0; i < shut; i++) { const sb = D.shaftBars(i, meta.shafts[i]); if (meta.gold >= D.shaftCost(i, meta.shafts[i]) && meta.bars[sb.metal] >= sb.bars) canNow.add('s' + i); }
+    tagLayer.hidden = !show;
+    buildBar.hidden = !show;
+    if (!show) return;
+    const live = new Set();
+    const put = (key, o, x0, y0, w, open, over) => {
+      live.add(key);
+      let t = tags.get(key);
+      if (!t) { t = { el: h('button', { class: 'dv-tag-b' }) }; t.el.addEventListener('click', () => t.go()); tags.set(key, t); tagLayer.append(t.el); }
+      t.go = () => { if (o.ok) o.buy(); else open(); }; // it buys exactly what it shows
+      const g = o.k === 'dig' ? '' : o.n === 1 ? gainShort(gainOf(o.k, o.id)) : `×${o.n}`;
+      const sig = JSON.stringify([o.ok, o.n, o.pieces && o.pieces.map((p) => [f(p.n), p.have < p.n]), g, over, D.isAim(meta, o.k, o.id), x0, y0, w, U, o.secs]);
+      if (t.sig === sig) return;
+      t.sig = sig;
+      t.el.className = 'dv-tag-b' + (o.ok ? '' : ' wait') + (D.isAim(meta, o.k, o.id) ? ' aimed' : '');
+      Object.assign(t.el.style, { left: `${x0 * U}px`, top: `${(y0 + UP) * U}px`, maxWidth: `${w * U}px`, translate: /^[rs]/.test(key) && key !== 'rgreathall' ? '0 calc(-100% + 39px)' : '' }); // they stand on the floor and grow upwards
+      t.el.setAttribute('aria-label', `${o.k === 'dig' ? over : `${o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name}, ${o.ok ? 'buy' : 'not yet'}`}: ${o.pieces.map((p) => `${f(p.n)} ${p.name}`).join(', ')}`);
+      const [gold, ...rest] = costEls(o), note = [o.secs ? `⏱ ${D.fmtDur(o.secs)}` : '', key === 'rgatehouse' ? '' : g].filter(Boolean).join(' ');
+      t.el.replaceChildren(...[over ? h('small', {}, over) : null, h('span', { class: 'dv-price' }, gold, note ? h('em', {}, note) : null), rest.length ? h('span', { class: 'dv-price' }, ...rest) : null].filter(Boolean));
+    };
+    ROOM_LIST.forEach((id, k) => { const o = offer('room', id); if (o.none) return; const r = roomRect(k); put('r' + id, o, r.x + 3, r.y + CH - 19, r.w - (k % 2 ? 24 : 6), () => openRoom(id), meta.rooms[id] ? '' : 'Build'); });
+    { const o = offer('room', 'greathall'); if (!o.none) put('rgreathall', o, HX + 4, HY - CUT + 13, HWf() - 28, () => openRoom('greathall'), `Great Hall, stage ${meta.rooms.greathall + 1}`); }
+    { const o = offer('room', 'gatehouse'); if (!o.none) put('rgatehouse', o, 2, GB - CUT - 14, HX + 6, () => openRoom('gatehouse'), 'Gatehouse'); }
+    for (let i = 0; i < shut; i++) put('s' + i, offer('shaft', i), 6, LAYERS_Y + i * LAYER_H + LAYER_H - 22, AW - 40, () => openLayer(i), '');
+    if (!meta.dig && !veil && shut === meta.depth) {
+      const cd = D.canDig(meta), L = D.layer(meta.depth);
+      put('dig', { k: 'dig', id: 0, n: 0, ok: cd.ok, pieces: digPieces(cd.c), buy: digNow }, Math.round(AW * 0.12), LAYERS_Y + meta.depth * LAYER_H + 36, AW * 0.7, () => openPage('dig'), `Dig to ${L.name} · ⏱ ${D.fmtDur(D.digTime(meta, meta.depth))}`);
+    }
+    for (const [key, t] of tags) if (!live.has(key)) { t.el.remove(); tags.delete(key); }
+  }
+  const digPieces = (c) => { const need = Array(D.NAMED_LAYERS).fill(0); for (const [m, n] of c.need) need[m] = n; return piecesOf(c.gold, need, []); };
+  function digNow() { const L = D.layer(meta.depth); if (D.startDig(meta)) { answered = true; feel.snd.crack(); feel.build('The dig begins'); toast(`Digging toward ${L.name}`); save(); refresh(); } }
+  function drawBuildBar() {
+    buildBar.replaceChildren(h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), 'aria-label': `Buy ${l}`, onclick: () => { qty = v; store.set('dv:qty', v); feel.snd.tick(); drawBuildBar(); renderTags(); } }, l))),
+      h('button', { class: 'dv-listbtn', onclick: () => openPage('list') }, 'As a list'));
+  }
+  drawBuildBar();
+  function setBuild(v) { building = v; store.set('dv:build', v); feel.snd.tick(); haptic(8); tabSig = ''; renderHud(); renderTags(); }
   // ----- full-screen pages -----
-  function splitHeads(el) {
-    const segs = [{ t: '', n: [] }];
-    for (const c of [...el.children]) { if (c.classList.contains('dv-head')) segs.push({ t: c.textContent.trim(), n: [c] }); else segs[segs.length - 1].n.push(c); }
-    return segs;
-  }
-  const pick = (segs, test) => h('div', {}, ...segs.filter((sg) => test(sg.t)).flatMap((sg) => sg.n));
-  function pageContent(p, sec) {
-    if (p === 'build') return sec === 'grand' ? roomsPart(true) : sec === 'yard' ? yardPart() : roomsPart(false);
-    if (p === 'mines') return sec === 'shafts' ? shaftsPart() : digPart();
-    if (p === 'clan') {
-      if (sec === 'exped') return expedPart();
-      const segs = splitHeads(dwarvesTab());
-      if (sec === 'companies') return pick(segs, (t) => t === 'Companies');
-      if (sec === 'migrants') { const m = pick(segs, (t) => t === 'Where migrants go'); return m.children.length ? m : h('p', { class: 'hint' }, 'Once the Guild Hall charters its first company, migrants start to arrive. Here you choose which companies they join.'); }
-      return pick(segs, (t) => !t || /^Heroes|^The heroes/.test(t));
-    }
-    if (p === 'watch') {
-      if (sec === 'tombs') return tombPart();
-      const segs = splitHeads(watchTab());
-      return sec === 'jail' ? pick(segs, (t) => /^Jail/.test(t)) : sec === 'infirmary' ? pick(segs, (t) => t === 'Infirmary') : pick(segs, (t) => !t);
-    }
-    if (p === 'make') return sec === 'craft' ? craftTab() : sec === 'trade' ? tradeTab() : farmsTab();
-    if (p === 'lore') return sec === 'runes' ? runesTab() : sec === 'treasures' ? h('div', {}, museumPart(), h('div', { class: 'dv-head' }, h('span', {}, 'Relics')), relicsTab()) : sec === 'horrors' ? bestiaryPart() : libraryPart();
-    if (p === 'hold') return sec === 'chronicle' ? chroniclePart() : sec === 'deeds' ? deedsPart() : sec === 'settings' ? settingsPart() : overviewPart();
-    return h('div', {});
-  }
   function renderPage() {
     pageEl.hidden = !page; hud.hidden = !!page;
-    if (!page) { secSig = ''; body.replaceChildren(); return; }
-    const P0 = PAGES[page], sec = secOf(page);
-    pageTitle.textContent = page === 'hold' ? D.holdName(meta) : P0.name;
-    if (secSig !== page + '|' + sec) {
-      secSig = page + '|' + sec;
-      secsEl.replaceChildren(...P0.secs.map(([id, l]) => h('button', { class: 'dv-sec' + (id === sec ? ' on' : ''), onclick: () => { store.set('dv:sec:' + page, id); body.scrollTop = 0; renderPage(); } }, l)));
-      secsEl.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const own = page === 'room' || page === 'layer' || page === 'dig'; // a place has its own button at the bottom instead of the bar
+    tabBar.hidden = own; footEl.hidden = !own;
+    if (!page) { secSig = ''; body.replaceChildren(); footEl.replaceChildren(); return; }
+    const sec = page === 'book' ? bookSec() : '';
+    if (page === 'room') {
+      const room = D.ROOM[selRoom], L = meta.rooms[selRoom];
+      pageTitle.replaceChildren(room.name, h('small', {}, !D.roomUnlocked(meta, selRoom) ? 'Locked' : room.grand ? `Stage ${L} of ${D.grandMax(selRoom)}` : L ? `Level ${L}` : 'Not built'));
+    } else if (page === 'layer') pageTitle.replaceChildren(D.layer(selLayer).name, h('small', {}, `Level ${meta.shafts[selLayer]}`));
+    else pageTitle.replaceChildren(page === 'book' ? D.holdName(meta) : PAGES[page]);
+    if (secSig !== `${page}|${sec}`) {
+      secSig = `${page}|${sec}`;
+      secsEl.hidden = !sec;
+      secsEl.replaceChildren(...(sec ? BOOK : []).map(([id, l]) => h('button', { class: 'dv-sec' + (id === sec ? ' on' : ''), onclick: () => { store.set('dv:sec:book', id); body.scrollTop = 0; renderPage(); } }, l)));
     }
-    const scrollY = body.scrollTop;
-    const tc = tutorialCard();
-    body.replaceChildren(...[tc, pageContent(page, sec)].filter(Boolean));
-    body.scrollTop = scrollY;
+    const y = body.scrollTop;
+    body.replaceChildren(...[own ? null : tutorialCard(), pageContent(sec)].filter(Boolean));
+    if (own) footEl.replaceChildren(footOf());
+    body.scrollTop = y;
   }
-  function renderBody() { renderPage(); renderHud(); }
+  function pageContent(sec) {
+    switch (page) {
+      case 'room': return roomPage(selRoom);
+      case 'layer': return layerPage(selLayer);
+      case 'dig': return digPage();
+      case 'list': return listPage();
+      case 'heroes': return heroesPage();
+      case 'journeys': return expedPart();
+      case 'help': return helpPage();
+      default: return sec === 'chronicle' ? chroniclePart() : sec === 'deeds' ? deedsPart() : overviewPart();
+    }
+  }
+  function renderBody() { renderTags(); renderPage(); renderHud(); }
+  function footOf() {
+    if (page === 'layer') return dealBtn(offer('shaft', selLayer, 1), true);
+    if (page === 'dig') {
+      if (meta.dig) return h('small', { class: 'dv-dim' }, 'The diggers are at work.');
+      const cd = D.canDig(meta), o = { pieces: digPieces(cd.c) };
+      return h('button', { class: 'btn dv-deal big' + (cd.ok ? '' : ' wait'), disabled: !cd.ok, 'data-tut': 'dig', onclick: digNow }, h('b', {}, cd.ok ? `Start the dig · ⏱ ${D.fmtDur(D.digTime(meta, meta.depth))}` : 'Not yet'), h('span', { class: 'dv-price' }, ...priceEls(o)), cd.ok ? null : h('small', {}, shortTxt(o)));
+    }
+    const id = selRoom, c = D.canUpgradeRoom(meta, id), B = D.buildOf(meta, id);
+    if (c.locked) return h('button', { class: 'btn dv-deal big wait', disabled: true }, h('b', {}, `🔒 Opens at ${D.layer(D.ROOM[id].unlock).name}`), h('small', {}, `then ${costText(c.gold, c.bc, c.sc)}`));
+    if (c.max) return h('small', { class: 'dv-dim' }, 'Complete: nothing left to build here.');
+    if (B) { const bp = D.buildProgress(B); return h('div', { class: 'dv-working' }, h('b', {}, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} · ${D.fmtDur(bp.left)} left`), h('div', { class: 'dv-bar' }, h('i', { style: { width: `${bp.pct * 100}%` } }))); }
+    return dealBtn(offer('room', id, 1), true);
+  }
+  // a fold that remembers whether it stands open
+  const openMore = new Set();
+  function fold(key, title, ...kids) {
+    kids = kids.flat().filter(Boolean); if (!kids.length) return null;
+    const d = h('details', { class: 'dv-fold', open: openMore.has(key) }, h('summary', {}, title), ...kids);
+    d.addEventListener('toggle', () => { if (d.isConnected) (d.open ? openMore.add(key) : openMore.delete(key)); });
+    return d;
+  }
+  const firstLine = (t) => { const m = /^.*?[.!?](?=\s|$)/.exec(t); return m ? [m[0], t.slice(m[0].length).trim()] : [t, '']; };
+  // a tile with what it is now and what the next level adds
+  function nowTile(t, nx) {
+    const now = tileEl(t), nxt = nx && nx[1] !== t[1] ? tileEl(t, nx).querySelector('i') : null;
+    if (nxt && !/^[+-]?0(\.0+)?%?$/.test(nxt.textContent)) now.append(nxt); else if (nxt) return now; else if (nx && typeof t[1] === 'string' && nx[1] !== t[1]) now.append(h('i', {}, `then ${nx[1]}`));
+    return now;
+  }
+  // ----- a room's page: its picture, what it does, what to do there, and the rest in a fold -----
+  function roomPage(id) {
+    const r = D.rates(meta), room = D.ROOM[id], c = D.canUpgradeRoom(meta, id), L = meta.rooms[id], built = !c.locked && (L > 0 || room.grand); // the gate and the hall stand from the start, just plain
+    const I = roomInfo(id, r), nx = built && !c.max && !c.building ? infoAt(id, L + 1) : null, [lead, rest] = firstLine(I.lead), [warn, warn2] = firstLine(I.warn || '');
+    const out = [roomPic(id), h('p', { class: 'dv-rlead' }, lead)];
+    if (built && warn) out.push(h('div', { class: 'dv-rwarn' }, `⚠ ${warn}`));
+    const tiles = (built ? I : infoAt(id, 1) || I).tiles.map((t, k) => nowTile(t, nx ? nx.tiles[k] : null));
+    out.push(h('div', { class: 'dv-tiles' }, ...tiles));
+    if (nx) { const next = room.grand ? 'the next stage' : `level ${L + 1}`; out.push(h('p', { class: 'dv-tnote' }, tiles.some((e) => e.querySelector('i')) ? [h('i', {}, 'Green'), ` is what ${next} adds`] : `${next.charAt(0).toUpperCase() + next.slice(1)} changes none of these on its own.`)); }
+    else if (!built) out.push(h('p', { class: 'dv-tnote' }, 'What it brings once it is built.'));
+    const own = built || keptFor(id) ? roomOwn(id, r) : { show: [], more: [] };
+    out.push(...own.show);
+    const list = (rows) => h('ul', { class: 'dv-rlist' }, ...rows);
+    const steps = (rows) => list(rows.map(([lv, t], k) => { const now = built && L >= lv && L < (rows[k + 1] ? rows[k + 1][0] : Infinity); return h('li', { class: now ? 'now' : L >= lv ? 'done' : '' }, h('span', { class: 'k' }, `${room.grand ? '' : 'Lv '}${lv}`), h('span', {}, t), h('span', { class: 'v' }, now ? 'now' : L < lv && built ? `in ${lv - L}` : '')); }));
+    const part = (title, rows, how) => (rows && rows.length ? [h('div', { class: 'dv-rsec' }, title), how(rows)] : []);
+    out.push(fold('more', `More about the ${room.name.replace(/^The /, '')}`, note(rest), built ? note(warn2) : null, ...own.more, note(I.note),
+      ...part('It opens up', I.opens, (rows) => list(rows.map((t) => h('li', {}, h('span', { class: 'k' }, '·'), h('span', {}, t))))),
+      ...part('What helps it', I.helps, (rows) => list(rows.map(([ic, t, d, v]) => h('li', {}, h('span', { class: 'k' }, ic), h('span', {}, h('b', {}, t), ` · ${d}`), h('span', { class: 'v' }, v))))),
+      ...part(room.grand ? 'Its stages' : 'As it grows', I.grows, steps),
+      ...part('What its upgrades are made of', I.walls, steps)));
+    return h('div', { class: 'dv-place' }, ...out);
+  }
+  const note = (t) => (t ? h('p', { class: 'dv-rnote' }, t) : null);
+  const hint = (t) => h('p', { class: 'hint' }, t);
+  const headEl = (...kids) => h('div', { class: 'dv-head' }, ...kids.map((t) => h('span', {}, t)));
+  // what can be seen or needs care in a room before it is built: the clan brings much of it from its last hold
+  function keptFor(id) {
+    if (id === 'halls') return true;
+    if (id === 'tomb') return (meta.fallen || []).length > 0;
+    if (id === 'museum') return meta.relics.length + meta.artifacts.length > 0;
+    if (id === 'runehall') return Object.values(meta.runes || {}).some((v) => v > 0);
+    if (id === 'library') return meta.books.some((v) => v > 0);
+    if (id === 'guard') return D.activeBuffs(meta).length + D.horrorsKnown(meta).length > 0;
+    return id === 'infirmary' && meta.dwarves.some(D.isHurt);
+  }
+  // what belongs to a room besides its level. show: what to do there; more: what is only read now and then
+  function roomOwn(id, r) {
+    switch (id) {
+      case 'smelter': return smelterOwn(r);
+      case 'workshop': return craftOwn(r);
+      case 'farm': return farmOwn(r);
+      case 'depot': return tradeOwn();
+      case 'library': return libraryOwn(r);
+      case 'runehall': return runesOwn();
+      case 'museum': return museumOwn();
+      case 'guildhall': return guildOwn();
+      case 'halls': return hallsOwn(r);
+      case 'guard': return guardOwn(r);
+      case 'jail': return jailOwn();
+      case 'infirmary': return infirmaryOwn(r);
+      case 'tomb': return tombOwn();
+      default: return { show: [], more: [] };
+    }
+  }
+  function smelterOwn(r) {
+    if (meta.depth < 2) return { show: [], more: [] };
+    const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
+    return {
+      show: [h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}.`)),
+        h('select', { class: 'dv-select', onchange: (e) => { D.setSmeltFocus(meta, e.target.value === '' ? null : +e.target.value); if (meta.digFocus) meta.digFocus = false; save(); refresh(); } },
+          h('option', { value: '', selected: meta.smeltFocus == null }, 'Even'), ...ms.map((m) => h('option', { value: m, selected: meta.smeltFocus === m }, `More ${D.layer(m).metal.toLowerCase()}`))))],
+      more: [note('Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.')],
+    };
+  }
+  function layerPic(i) {
+    const c0 = document.createElement('canvas'); c0.width = AW; c0.height = LAYER_H; c0.className = 'dv-rpic';
+    const keep = x, L0 = lights; x = c0.getContext('2d'); lights = [];
+    try {
+      x.drawImage(cached(`layer:${i}:true:${AW}`, AW, LAYER_H, () => paintLayer(i, true)), 0, 0); lantern(Math.round(AW * 0.5) + 1, 16);
+      const ids = D.rates(meta).place.heroesAt[i].map((id) => meta.dwarves.find((d) => d.id === id)).filter(Boolean);
+      (ids.length ? ids.slice(0, 5) : [anon(i)]).forEach((d, k) => dwarf(AW - 24 - k * 22, 34, d, { pick: true, flip: k >= 3 }));
+    } finally { x = keep; lights = L0; }
+    return c0;
+  }
+  // ----- a mine layer's page: its shaft, who digs there, and the way to the layers above and below -----
+  function layerPage(i) {
+    const r = D.rates(meta), L = D.layer(i), n = shutFrom(), lv = meta.shafts[i];
+    let oreNext = 0;
+    meta.shafts[i]++; try { oreNext = D.rates(meta).oreH[i]; } finally { meta.shafts[i]--; D.rates(meta); }
+    const step = (j, t, l) => h('button', { class: 'dv-step2', disabled: j < 0 || j >= n, onclick: () => { selLayer = j; body.scrollTop = 0; renderPage(); feel.snd.tick(); } }, `${t} ${l}`);
+    const gain = gainOf('shaft', i), more = gain && gain.abs > 0.05, mh = D.mineHands(meta);
+    return h('div', { class: 'dv-place', style: { '--m': L.color } }, layerPic(i),
+      h('div', { class: 'dv-steps' }, step(i - 1, '▴', i > 0 ? D.layer(i - 1).name : 'Up'), step(i + 1, '▾', i + 1 < n ? D.layer(i + 1).name : 'Down')),
+      h('div', { class: 'dv-tiles' }, nowTile([`${L.metal} ore`, r.oreH[i], '/h'], [0, oreNext, '/h']), nowTile(['Gems', `${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)}/h`]), nowTile(['Miners', `${Math.round(r.crew[i])} of ${D.shaftSpots(lv)}`])),
+      h('p', { class: 'dv-tnote' }, more ? [h('i', {}, gainNum(gain)), ` gold an hour with level ${lv + 1}`] : `Level ${lv + 1} brings no more gold until more miners dig here.`), doubleBar(i),
+      meta.dig ? null : starveCard(),
+      D.aimShaft(meta) != null ? hint(`🎯 While you save for ${aimName(meta.aim)}, the miners fill ${D.layer(D.aimShaft(meta)).name} first. These settings count again afterwards.`) : null,
+      crewRow(i, r), crewSummary(r),
+      fold('more', 'More about the mines',
+        note(`${minersText()}. Heroes and hands you place stay put; the rest fill the shafts by priority (High first, deepest first among equals). Off shafts keep only their own hand.${mh ? ` A hero fills about one place in a shaft; a company hand fills ${(+r.place.handPow.toFixed(2))} of one.` : ''}`),
+        note(`Every level makes miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more, brings up ${f(D.haulOre(i, 1))} more ore an hour for bars and stone, even with no miners here, and makes room for 3 more miners. Output doubles at levels ${D.SHAFT_DOUBLES.join(', ')}. Raiders here: ${L.foes.join(', ')}.`)));
+  }
+  function digPage() {
+    const L = D.layer(meta.depth), c0 = document.createElement('canvas');
+    c0.width = AW; c0.height = LAYER_H; c0.className = 'dv-rpic';
+    c0.getContext('2d').drawImage(cached(`layer:${meta.depth}:false:${AW}`, AW, LAYER_H, () => paintLayer(meta.depth, false)), 0, 0);
+    if (meta.dig) {
+      const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt)), find = D.nextDigFind(meta);
+      return h('div', { class: 'dv-place' }, c0, h('div', { class: 'dv-card dig' }, h('b', {}, `Digging toward ${D.layer(meta.dig.layer).name}`),
+        h('div', { class: 'dv-bar' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } })),
+        h('small', {}, `${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`),
+        find ? h('small', { class: 'dv-gain' }, `💎 The diggers may strike something worth having in about ${D.fmtDur(Math.max(0, (find - D.now()) / 1000))}`) : null));
+    }
+    const cd = D.canDig(meta), short = cd.c.gold - meta.gold;
+    return h('div', { class: 'dv-place' }, c0, h('p', { class: 'dv-rlead' }, `${L.name} lies below, with ${L.metal.toLowerCase()} in its rock.`),
+      short > 0 ? hint(`Gold for it in about ${D.fmtDur(short / Math.max(1e-6, D.rates(meta).gold))} if you spend nothing else.`) : null, digFocusRow(cd));
+  }
+  // everything that can be bought, the affordable first
+  function listPage() {
+    const all = [...D.ROOMS.map((R1) => offer('room', R1.id)).filter((o) => !o.none), ...meta.shafts.map((_, i) => i).filter((i) => i < shutFrom()).map((i) => offer('shaft', i))];
+    const val = (o) => { const g = gainOf(o.k, o.id); return g ? g.abs : 0; };
+    const row = (o) => { const lv = o.k === 'shaft' ? meta.shafts[o.id] : meta.rooms[o.id], g = gainTxt(gainOf(o.k, o.id));
+      return h('div', { class: 'dv-item dv-row2', style: { '--m': o.k === 'shaft' ? D.layer(o.id).color : 'transparent' } }, h('button', { class: 'lbl', onclick: () => (o.k === 'shaft' ? openLayer(o.id) : openRoom(o.id)) }, h('b', {}, o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name), h('span', { class: 'dv-lv' }, o.k === 'room' && D.ROOM[o.id].grand ? `Stage ${lv}` : lv ? `Lv ${lv}` : 'New'), h('small', { class: g ? 'dv-gain' : '' }, g ? g.replace(/ \(.*/, '') : o.k === 'room' ? firstLine(D.ROOM[o.id].desc)[0] : 'More room for miners')), dealBtn(o)); };
+    const by = (a, b) => val(b) - val(a), yes = all.filter((o) => o.ok).sort(by), no = all.filter((o) => !o.ok).sort(by);
+    return h('div', {}, h('div', { class: 'dv-qty-row' }, qtyPick()), h('div', { class: 'dv-head' }, h('span', {}, `You can buy now · ${yes.length}`)), ...yes.map(row), no.length ? h('div', { class: 'dv-head' }, h('span', {}, 'Not yet: tap a price to save for it')) : null, ...no.map(row));
+  }
   // a purchase that makes no sound of its own gets the plain one
   let answered = false;
   const btnBuy = (label, can, on, sub, tut) => h('button', { class: 'btn dv-buy' + (can ? '' : ' off'), disabled: !can, 'data-tut': tut || null, onclick: () => {
@@ -1478,7 +1763,6 @@ export function mount(view, params, ui) {
     return k;
   }
   const costText = (gold, bc, sc) => `${f(gold)} gold${bc ? ` + ${f(bc.bars)} ${D.layer(bc.metal).metal}` : ''}${sc ? ` + ${f(sc.n)} ${D.STONES[sc.type].name.toLowerCase()}` : ''}`;
-  const needText = (need) => need.map(([m, n]) => `${f(n)} ${D.layer(m).metal}`).join(' + ');
 
   function tutorialCard() {
     const st = D.tutorialStep(meta);
@@ -1493,17 +1777,18 @@ export function mount(view, params, ui) {
   function tutPlace(target) {
     if (!target) return null;
     if (target === 'horn') return 'scene';
-    if (target === 'dig') return ['mines', 'dig'];
-    if (/^shaft/.test(target)) return ['mines', 'shafts'];
-    if (target === 'hire') return ['clan', 'heroes'];
-    if (target === 'charter') return ['clan', 'companies'];
-    if (/^room-/.test(target)) { const id = target.slice(5); return ['build', D.ROOM[id] && D.ROOM[id].grand ? 'grand' : 'rooms']; }
+    if (target === 'dig') return ['dig'];
+    if (/^shaft/.test(target)) return ['layer', +target.slice(5)];
+    if (target === 'hire') return ['heroes'];
+    if (target === 'charter') return ['room', 'guildhall'];
+    if (/^room-/.test(target)) return ['room', target.slice(5)];
     return null;
   }
   function showMe(st) {
     const stTarget = typeof st.target === 'function' ? st.target(meta) : st.target;
     const pl = tutPlace(stTarget);
-    if (pl === 'scene') closePage(); else if (pl) openPage(pl[0], pl[1]);
+    if (building) setBuild(false); // the guide and the horn are on the plain hold
+    if (pl === 'scene') closeAll(); else if (pl) openPage(pl[0], pl[1]);
     requestAnimationFrame(() => {
       const el = stTarget && document.querySelector(`[data-tut="${stTarget}"]`);
       if (!el) { toast('Not available just yet: keep mining!'); return; }
@@ -1514,69 +1799,14 @@ export function mount(view, params, ui) {
   }
   const qtyPick = () => h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; store.set('dv:qty', v); renderBody(); } }, l))));
   function overviewPart() {
-    const r = D.rates(meta);
-    const odds = D.raidOdds(r.defense, r.threat);
-    const safe = `${Math.round(odds * 100)}%`;
-    const out = [h('div', { class: 'dv-stats' },
-      stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1 ? 'warn' : ''),
-      stat('Raids held', safe, odds < 0.7 && D.roomUnlocked(meta, 'guard') ? 'warn' : ''), stat('Storerooms', `${+D.capHours(meta).toFixed(1)} h`))];
-    const aging = meta.dwarves.filter((d) => D.ageStatus(d));
-    if (aging.length) out.push(h('div', { class: 'dv-card warn' }, h('b', {}, '⌛ Growing old'), h('small', {}, aging.map((d) => { const a = D.ageStatus(d); return `${d.name} (${a.frail ? 'may pass any year now' : `about ${D.yrs(a.daysLeft)} left`})`; }).join(' · ')),
-      h('small', {}, 'Heroes who reach the end of their years die of old age. Make the most of them while they last, and raise successors.')));
-    const hurt = meta.dwarves.filter(D.isHurt);
-    if (hurt.length) out.push(h('p', { class: 'hint' }, `${hurt.length} hero${hurt.length > 1 ? 'es are' : ' is'} wounded and resting: ${hurt.map((d) => d.name).join(', ')}.`));
-    if (D.prisonerCount(meta)) out.push(h('p', { class: 'hint' }, `${D.prisonerCount(meta)} raiders in the jail: raids are ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker.`));
-    if (!notifySettings().on && !store.get('dv:notifyAsk', false) && (notifySupported() || notifyNeedsUpdate()) && !(meta.tut != null && meta.tut < D.TUTORIAL.length)) {
-      const done = () => { store.set('dv:notifyAsk', true); renderBody(); };
-      out.push(h('div', { class: 'dv-card' }, h('b', {}, '🔔 Want a nudge?'),
-        h('small', {}, notifySupported() ? 'Your phone can tell you when the storerooms fill, a build is done or a party comes home, while the app is closed.' : 'The newest Puzzle Box app can tell you when the storerooms fill, a build is done or a party comes home. Install it over this one: your saves stay.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: done }, 'No thanks'),
-          notifySupported() ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: async () => { const r0 = await enableNotify(); toast(r0 === 'on' ? '🔔 Notifications on. Choose which in Hold › Settings.' : 'Notifications are blocked. Allow them for Puzzle Box in your phone’s settings.', 3400); planNotify(); done(); } }, 'Turn on')
-            : h('a', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, href: APK_URL, target: '_blank', rel: 'noopener', onclick: () => store.set('dv:notifyAsk', true) }, 'Get the new app'))));
-    }
-    const needs = advisorNeeds();
-    if (needs.length) out.splice(1, 0, h('div', { class: 'dv-card' }, h('b', {}, 'What the hold needs'), ...needRows(needs, null)));
-    // new hold
-    if (meta.depth >= D.PRESTIGE_DEPTH) {
-      out.push(h('div', { class: 'dv-card hold' }, h('b', {}, 'Found a new hold'),
-        h('small', {}, `Take the whole clan to a new mountain and start the hold anew. Renown +${D.renownGain(meta)} (now ${meta.renown}): every point gives +10% output and digs a little faster. Runes, relics and your dwarves come with you.`),
-        h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
-    } else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
-    out.push(h('p', { class: 'hint' }, `🏅 ${HN.holdTitle(meta)} · honor ${HN.honorOf(meta)}`));
-    { const g = growStage(), nxt = GROW[g + 1]; out.push(h('p', { class: 'hint' }, `🏔 From the outside: ${GROW_NAME[g]}${nxt ? `. At ${nxt} dwarves it grows into ${GROW_NAME[g + 1].replace(/^an? /, 'a ')}.` : '.'}`)); }
-    out.push(h('p', { class: 'hint' }, `${D.holdName(meta)} (hold #${meta.holdNo}) beneath ${D.MOUNTAIN[meta.mountain].name}, sent out from ${meta.motherHold} · renown ${meta.renown} · deepest ever: ${D.layer(meta.stats.deepest - 1).name} · raids won ${meta.stats.raidsWon}, lost ${meta.stats.raidsLost}`));
-    out.push(h('div', { class: 'row dv-danger' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
-    return h('div', {}, ...out);
-  }
-  function yardPart() {
-    const out = [];
-    // the builders' yard
-    if (!(meta.builds || []).length) out.push(h('p', { class: 'hint' }, `The builders are idle. Upgrades marked ⏱ in Rooms and Grand works are built here: ${D.BUILD_CREWS} at a time, with ${D.BUILD_QUEUE} more waiting their turn.`));
-    else {
-      out.push(h('div', { class: 'dv-card dv-yard' }, h('b', {}, `Builders’ yard · ${Math.min(D.BUILD_CREWS, meta.builds.filter((b) => b.start != null).length)}/${D.BUILD_CREWS} crews at work`),
-        ...meta.builds.map((b) => { const bp = D.buildProgress(b); const what = b.kind === 'new' ? `Building the ${D.ROOM[b.room].name}` : b.kind === 'reface' ? `Re-facing the ${D.ROOM[b.room].name} in ${D.REFACE[b.from].stone}` : `${D.ROOM[b.room].name}: ${D.GRAND_STAGES[b.room][b.from]}`;
-          return h('div', { class: 'dv-build' }, h('small', {}, b.start == null ? `${what} · queued (${D.fmtDur(b.secs)})` : `${what} · ${STAGE_NAME[bp.stage]} · ${D.fmtDur(bp.left)} left`), h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (bp.pct * 100).toFixed(1) + '%' } }))); }),
-        h('small', { class: 'dv-dim' }, `Miners speed the work (now ${Math.round((1 - D.masonSpeed(meta)) * 100)}% faster). The war horn hurries the job nearest done.`)));
-    }
-    return h('div', {}, ...out);
-  }
-  function digPart() {
-    const out = [];
-    // dig
-    if (meta.dig) {
-      const p = Math.min(1, (D.now() - meta.dig.startAt) / (meta.dig.endAt - meta.dig.startAt));
-      out.push(h('div', { class: 'dv-card dig' }, h('b', {}, `Digging toward ${D.layer(meta.dig.layer).name}`),
-        h('div', { class: 'dv-bar' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } })),
-        h('small', {}, `${D.fmtDur((meta.dig.endAt - D.now()) / 1000)} left`),
-        (() => { const nf = D.nextDigFind(meta); return nf ? h('small', { class: 'dv-gain' }, `💎 The diggers may strike something worth having in about ${D.fmtDur(Math.max(0, (nf - D.now()) / 1000))}`) : null; })()));
-    } else {
-      const cd = D.canDig(meta), L = D.layer(meta.depth);
-      out.push(h('div', { class: 'dv-card dig' },
-        h('b', {}, `Dig to ${L.name}`), h('small', {}, `Opens ${L.metal} veins · takes ${D.fmtDur(D.digTime(meta, meta.depth))}`),
-        h('div', { class: 'dv-row' }, h('span', { class: 'dv-cost' }, `${f(cd.c.gold)} gold + ${needText(cd.c.need)} bars`),
-          btnBuy('Dig', cd.ok, () => { if (D.startDig(meta)) { answered = true; feel.snd.crack(); feel.build('The dig begins'); toast(`Digging toward ${L.name}`); save(); refresh(); } }, null, 'dig')),
-        digFocusRow(cd)));
-    }
+    const r = D.rates(meta), odds = D.raidOdds(r.defense, r.threat), g = growStage(), nxt = GROW[g + 1];
+    const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b));
+    const out = [h('div', { class: 'dv-stats' }, stat('Gold', `${f(r.gold * 3600)}/h`), stat('Spirits', `${Math.round(r.morale * 100)}%`, r.morale < 1 ? 'warn' : ''), stat('Raids held', `${Math.round(odds * 100)}%`, odds < 0.7 && D.roomUnlocked(meta, 'guard') ? 'warn' : ''), stat('Works alone', `${+D.capHours(meta).toFixed(1)} h`)),
+      h('div', { class: 'dv-ledger' }, line('Dwarves', `${f(r.pop)}: ${meta.dwarves.length} heroes, ${f(r.hands)} hands`), line('Mountain', D.MOUNTAIN[meta.mountain].name), line('Sent out from', meta.motherHold || '—'), line('Renown', `${meta.renown}`), line('Deepest ever', D.layer(meta.stats.deepest - 1).name), line('Raids won / lost', `${f(meta.stats.raidsWon)} / ${f(meta.stats.raidsLost)}`), line('Honor', `${HN.honorOf(meta)} · ${HN.holdTitle(meta)}`), line('From outside', `${GROW_NAME[g]}${nxt ? `, grows at ${nxt} dwarves` : ''}`),
+        D.prisonerCount(meta) ? line('In the jail', `${D.prisonerCount(meta)}, raids ${Math.round((1 - D.jailMult(meta)) * 100)}% weaker`) : null, (() => { const hu = meta.dwarves.filter(D.isHurt); return hu.length ? line('Wounded', hu.map((d) => d.name).join(', ')) : null; })(), (() => { const ag = meta.dwarves.filter((d) => D.ageStatus(d)); return ag.length ? line('Growing old', ag.map((d) => d.name).join(', ')) : null; })())];
+    if (meta.depth >= D.PRESTIGE_DEPTH) out.push(h('div', { class: 'dv-card hold' }, h('b', {}, 'Found a new hold'), h('small', {}, `Start anew under another mountain with +${D.renownGain(meta)} renown: +10% output for every point. Runes, relics and dwarves come along.`), h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a mountain', true, showPrestige))));
+    else out.push(h('p', { class: 'hint' }, `Reach ${D.layer(D.PRESTIGE_DEPTH - 1).name} to found new holds and earn renown.`));
+    out.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
     return h('div', {}, ...out);
   }
   // what one more level would add to the hold's gold an hour (ore sold plus crafted goods), worked out on the spot
@@ -1595,22 +1825,9 @@ export function mount(view, params, ui) {
     } catch (e) { g = null; } finally { meta.aim = aim; }
     return (gainMemo.v[key] = g);
   }
-  const gainTxt = (g) => (g && g.abs > 0.05 ? `+${g.abs >= 10 ? f(g.abs) : g.abs.toFixed(1)} gold/h (+${(g.pct * 100).toFixed(g.pct < 0.1 ? 1 : 0)}%)` : null);
-  function shaftGainLine(i, long) {
-    const g = nextGain('s' + i, () => { meta.shafts[i]++; }, () => { meta.shafts[i]--; });
-    const t = gainTxt(g);
-    if (long) return h('p', { class: 'hint', style: { textAlign: 'left' } }, t ? `Next level: ${t}, with the miners you have.` : 'Next level: no more gold yet. Put miners here first, or deepen a deeper shaft.');
-    const gm = D.rates(meta).gemMult, L0 = meta.shafts[i]; meta.shafts[i]++; const gNext = D.shaftGemsH(meta, i); meta.shafts[i] = L0;
-    const gd = (gNext - D.shaftGemsH(meta, i)) * gm;
-    return h('small', { class: 'dv-gain' }, `Next: miners +${Math.round(D.ECON.shaftLv * 100)}%${gd >= 0.005 ? ` · +${gd.toFixed(2)} gems/h` : ''}${t ? ` · ${t}` : ''}`);
-  }
+  const gainNum = (g) => `+${g.abs >= 10 ? f(g.abs) : g.abs.toFixed(1)}`;
+  const gainTxt = (g) => (g && g.abs > 0.05 ? `${gainNum(g)} gold/h (+${(g.pct * 100).toFixed(g.pct < 0.1 ? 1 : 0)}%)` : null);
   const GAIN_ROOMS = new Set(['forge', 'tavern', 'workshop', 'depot', 'greathall', 'gatehouse', 'farm', 'brewery']);
-  function roomGainLine(id) {
-    if (!GAIN_ROOMS.has(id) || !meta.rooms[id] && !D.roomUnlocked(meta, id)) return null;
-    if (D.ROOM[id].grand && meta.rooms[id] >= D.grandMax(id)) return null;
-    const t = gainTxt(nextGain('r' + id, () => { meta.rooms[id]++; }, () => { meta.rooms[id]--; }));
-    return t ? h('small', { class: 'dv-gain' }, `Next level: ${t}`) : null;
-  }
   // how far to the shaft's next doubling
   function doubleBar(i) {
     const L = meta.shafts[i], to = D.nextDouble(L);
@@ -1628,11 +1845,6 @@ export function mount(view, params, ui) {
     toast(a.steer ? `The miners turn to what is missing: about ${hrs(a.after)} instead of ${hrs(a.before)}. Then they return to their usual places.${a.dig ? ' Their focus on the dig ends.' : ''}` : `Its bars are set aside. About ${hrs(a.after)} to go.`, 3800);
   }
   function stopAim() { D.clearAim(meta); haptic(8); save(); refresh(); toast('No longer saving. The miners return to their usual places.'); }
-  function aimBtn(k, id, can) {
-    if (D.isAim(meta, k, id)) return h('button', { class: 'chip on dv-aimbtn', onclick: (e) => { e.stopPropagation(); stopAim(); } }, '🎯 Saving for this · Stop');
-    if (can || !D.aimCost(meta, { k, id })) return null;
-    return h('button', { class: 'chip dv-aimbtn', onclick: (e) => { e.stopPropagation(); startAim(k, id); } }, '🎯 Save for this');
-  }
   const aimMemo = { at: 0, sig: '', w: 0 };
   let aimTold = false;
   function renderAim() {
@@ -1646,61 +1858,6 @@ export function mount(view, params, ui) {
     aimPill.replaceChildren(h('i', { style: { width: `${p * 100}%` } }), h('span', {}, `🎯 ${aimName(a)} · ${ready ? 'ready!' : p >= 1 ? 'collect the haul' : `about ${hrs(aimMemo.w)}`}`));
     if (ready && !aimTold) { aimTold = true; feel.snd.double(); toast(`🎯 Everything for ${aimName(a)} is here.`, 3000); }
     if (!ready) aimTold = false;
-  }
-  function shaftsPart() {
-    const r = D.rates(meta);
-    const out = [];
-    // shafts
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Mine shafts'), qtyPick()));
-    if (!meta.dig) { const sc = starveCard(); if (sc) out.push(sc); }
-    out.push(crewSummary(r));
-    if (D.aimShaft(meta) != null) out.push(h('div', { class: 'dv-next timed' }, h('small', {}, `🎯 Saving for ${aimName(meta.aim)}`), h('span', {}, `Miners fill ${D.layer(D.aimShaft(meta)).name} first until what is missing is there. The settings below wait, and count again afterwards. Gold from ore stays the same; crafted goods may bring a little more or less meanwhile.`)));
-    if (meta.rooms.smelter && meta.depth > 1) {
-      const ms = [...new Set(meta.shafts.map((L0, i) => D.metalOf(i)))];
-      out.push(h('div', { class: 'dv-item dv-smelt' }, h('div', { class: 'lbl' }, h('b', {}, 'Smelter fires'), h('small', {}, `${f(r.barsH)} bars/h: ${ms.map((m) => `${f(r.bars[m] * 3600)} ${D.layer(m).metal.toLowerCase()}`).join(' · ')}. Gold always counts your miners at their best; where they dig only decides the ore for bars and stone.`)),
-        h('select', { class: 'dv-select', onchange: (e) => { D.setSmeltFocus(meta, e.target.value === '' ? null : +e.target.value); if (meta.digFocus) meta.digFocus = false; save(); refresh(); } },
-          h('option', { value: '', selected: meta.smeltFocus == null }, 'Even'), ...ms.map((m) => h('option', { value: m, selected: meta.smeltFocus === m }, `More ${D.layer(m).metal.toLowerCase()}`)))));
-    }
-    for (let i = meta.depth - 1; i >= 0; i--) {
-      const L = D.layer(i);
-      const b = D.shaftBulk(meta, i, qty);
-      const n = qty === 'max' ? Math.max(1, b.n) : b.n;
-      const one = D.shaftBars(i, meta.shafts[i]);
-      const cost = qty === 'max' && !b.n ? D.shaftCost(i, meta.shafts[i]) : b.cost;
-      const bars = qty === 'max' && !b.n ? one.bars : b.bars;
-      const can = qty === 'max' && !b.n ? false : b.ok;
-      out.push(h('div', { class: 'dv-item dv-shaft', style: { '--m': L.color } },
-        h('div', { class: 'lbl' }, h('b', {}, L.name), h('span', { class: 'dv-lv' }, `Lv ${meta.shafts[i]}`),
-          h('small', {}, `${f(r.oreH[i])} ${L.metal.toLowerCase()} ore/h · ${Math.round(r.crew[i])} of ${D.shaftSpots(meta.shafts[i])} places filled · miners dig +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}% · ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems/h`), shaftGainLine(i), doubleBar(i), aimBtn('shaft', i, can)),
-        btnBuy(`${f(cost)}`, can, () => buyShaft(i, n), [n > 1 ? `×${n}` : '', bars ? `+${f(bars)} ${D.layer(one.metal).metal}` : ''].filter(Boolean).join(' ') || null, 'shaft' + i), crewRow(i, r)));
-    }
-    return h('div', {}, ...out);
-  }
-  function roomsPart(grand) {
-    const r = D.rates(meta);
-    const out = [];
-    // rooms
-    if (!grand) out.push(h('div', { class: 'dv-qty-row' }, qtyPick()));
-    else out.push(h('p', { class: 'hint' }, 'The Gatehouse and the Great Hall rise stage by stage. Each stage takes real time to build, and the scene shows the work as it goes.'));
-    const groups = grand ? [[null, D.ROOMS.filter((x) => x.grand)]] : ROOM_GROUPS.map(([g, ids]) => [g, ids.map((id) => D.ROOM[id]).filter(Boolean)])
-      .concat([['Other', D.ROOMS.filter((x) => !x.grand && !ROOM_GROUPS.some(([, ids]) => ids.includes(x.id)))]]);
-    for (const [gname, list] of groups) {
-    if (!list.length) continue;
-    if (gname) out.push(h('div', { class: 'dv-head' }, h('span', {}, gname)));
-    for (const room of list) {
-      const c = D.canUpgradeRoom(meta, room.id);
-      const unlocked = D.roomUnlocked(meta, room.id);
-      const lvTxt = room.grand ? `Stage ${meta.rooms[room.id]}/${D.grandMax(room.id)}` : `Lv ${meta.rooms[room.id]}`;
-      out.push(h('div', { class: 'dv-item' + (unlocked ? '' : ' locked') + (room.grand ? ' grand' : '') },
-        h('div', { class: 'lbl dv-tap', onclick: () => showRoom(room.id) }, h('b', {}, room.name, h('span', { class: 'dv-info' }, 'ⓘ')), h('span', { class: 'dv-lv' }, lvTxt), h('small', {}, unlocked ? roomEffect(room.id, r) : `🔒 ${c.why}`), unlocked && !c.max ? roomGainLine(room.id) : null, unlocked ? aimBtn('room', room.id, c.ok) : null,
-          (!unlocked || (c.why && !c.ok && !c.max && !c.building)) && c.gold != null ? h('small', { class: 'dv-dim' }, `${unlocked ? 'Next' : meta.rooms[room.id] ? 'Next level' : room.grand ? 'First stage' : 'To build'}: ${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null,
-          unlocked && !c.max && !c.building ? (() => { const nb = D.nextBuildNote(meta, room.id); return nb ? h('small', { class: 'dv-timed' }, `⏱ ${nb.text}`) : null; })() : null,
-          c.building ? (() => { const B = D.buildOf(meta, room.id), bp = D.buildProgress(B); return h('small', { class: 'dv-timed' }, B.start == null ? '⏱ Waiting for a free crew' : `⏱ ${STAGE_NAME[bp.stage]} ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`); })() : null),
-        unlocked ? (c.max ? h('small', { class: 'dv-need' }, 'Complete') : c.why && !c.ok ? h('small', { class: 'dv-need' }, c.why)
-          : roomBuyBtn(room, c)) : null));
-    }
-    }
-    return h('div', {}, ...out);
   }
   const durH = (hh) => (Number.isFinite(hh) ? `about ${D.fmtDur(hh * 3600)}` : 'never');
   const starveTxt = (cs) => `ready in ${durH(cs.set)} with your shaft settings, ${durH(cs.auto)} with every shaft on Normal and everyone on Auto. Gold is counted the same either way.`;
@@ -1743,13 +1900,13 @@ export function mount(view, params, ui) {
   // who digs where: the shafts' priorities, heroes placed at a shaft, and hands set for a shaft
   const plural = (n, one, many) => `${f(n)} ${n === 1 ? one : many}`;
   const handStep = (mh) => (mh < 20 ? 1 : mh < 100 ? 5 : mh < 400 ? 10 : 25);
+  const minersText = () => {
+    const hm = D.heroMiners(meta), mh = D.mineHands(meta), home = hm.filter((d) => !d.away && !D.isHurt(d)).length;
+    return [`${plural(hm.length, 'hero miner', 'hero miners')}${home < hm.length ? ` (${home} at work)` : ''}`, mh ? plural(mh, 'company hand', 'company hands') : null].filter(Boolean).join(' and ');
+  };
   function crewSummary(r) {
-    const p = r.place, hm = D.heroMiners(meta), mh = D.mineHands(meta);
-    const home = hm.filter((d) => !d.away && !D.isHurt(d)).length;
-    const placed = hm.filter((d) => d.shaft != null).length;
-    const out = [`${plural(hm.length, 'hero miner', 'hero miners')}${home < hm.length ? ` (${home} at work)` : ''}`, mh ? plural(mh, 'company hand', 'company hands') : null].filter(Boolean).join(' and ');
-    return h('div', { class: 'dv-card' }, h('b', {}, '⛏ Who digs where'),
-      h('small', {}, `${out}. Heroes and hands you place stay put; the rest fill the shafts by priority (High first, deepest first among equals). Off shafts keep only their own hand.${mh ? ` A hero fills about one place in a shaft; a company hand fills ${(+p.handPow.toFixed(2))} of one.` : ''}`),
+    const p = r.place, hm = D.heroMiners(meta), placed = hm.filter((d) => d.shaft != null).length;
+    return h('div', { class: 'dv-card' }, h('b', {}, 'All miners'),
       p.idleHeroes + p.idleHands > 0 ? h('small', { class: 'dv-warn' }, `⚠ ${[p.idleHeroes ? plural(p.idleHeroes, 'hero', 'heroes') : '', p.idleHands ? plural(p.idleHands, 'hand', 'hands') : ''].filter(Boolean).join(' and ')} with no room to dig.`) : null,
       h('div', { class: 'dv-row' }, h('small', {}, placed ? `${placed} hero${placed > 1 ? 'es' : ''} placed by hand.` : 'Every hero on Auto.'),
         h('div', { class: 'dv-crew', style: { marginTop: 0 } }, hm.length ? h('button', { class: 'chip', onclick: () => heroPlaceSheet() }, 'Place heroes') : null, D.crewsSet(meta) ? h('button', { class: 'chip', onclick: allAuto }, 'Reset all') : null)));
@@ -1789,200 +1946,135 @@ export function mount(view, params, ui) {
             h('option', { value: '', selected: d.shaft == null }, 'Auto'), ...open.map((i) => h('option', { value: i, selected: d.shaft === i }, D.layer(i).name))));
       })));
   }
-  // a room's buy button, following the ×1 / ×10 / Max picker
-  function roomBuyBtn(room, c) {
-    const b = D.roomBulk(meta, room.id, qty);
-    const one = b.n <= 1;
-    const gold = one ? c.gold : b.gold;
-    const barsTxt = (bars) => bars.map((v, i) => [v, i]).filter(([v]) => v > 0).map(([v, i]) => `+${f(v)} ${D.layer(i).metal}`).join(' ');
-    const metals = b.bars.filter((v) => v > 0).length;
-    const stoneTxt = (st) => st.map((v, k) => [v, k]).filter(([v]) => v > 0).map(([v, k]) => `+${f(v)} ${STONE_SHORT[k].toLowerCase()}`).join(' ');
-    const sub0 = one ? [c.bc ? `+${f(c.bc.bars)} ${D.layer(c.bc.metal).metal}` : '', c.sc ? `+${f(c.sc.n)} ${STONE_SHORT[c.sc.type].toLowerCase()}` : ''].filter(Boolean).join(' ') || null
-      : `×${b.n}${metals === 1 ? ' ' + barsTxt(b.bars) : metals > 1 ? ' + bars' : ''} ${stoneTxt(b.stone || [])}`;
-    const can = one ? c.ok : b.n > 0 && meta.gold >= b.gold && b.bars.every((v, i) => meta.bars[i] >= v) && (b.stone || []).every((v, k) => meta.stone[k] >= v);
-    const timed = one && c.secs;
-    return btnBuy(timed ? `${f(gold)} · ⏱ ${D.fmtDur(c.secs)}` : f(gold), can, () => { const k = buyRoom(room.id, one ? 1 : b.n); if (k) { if (D.buildOf(meta, room.id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs || D.buildOf(meta, room.id).secs)}.`, 2600); else if (k > 1) toast(`${room.name} +${k} levels`); } }, sub0, 'room-' + room.id);
-  }
   const stat = (l, v, cls = '') => h('div', { class: 'dv-stat ' + cls }, h('small', {}, l), h('b', {}, v));
-  function roomEffect(id, r) {
-    const L = meta.rooms[id];
-    switch (id) {
-      case 'smelter': return L ? `${f(r.barsH)} bars an hour, shared between the metals you mine (it doesn’t reduce gold)` : 'Build it to start making bars';
-      case 'brewery': return `Ale ${f(r.aleSupply)} of ${f(r.aleNeed)} needed · spirits ${Math.round(r.morale * 100)}%`;
-      case 'storeroom': return `The hold keeps working ${+D.capHours(meta).toFixed(1)} h while you’re away`;
-      case 'halls': return `Heroes ${meta.dwarves.length} of ${r.heroBeds} chambers · company hands ${f(r.hands)} of ${f(r.bunks)} bunks`;
-      case 'forge': return `Fine goods: ×${r.goldMult.toFixed(2)} gold from ore · each level +${Math.round(D.ECON.forge * 100)}%`;
-      case 'guildhall': return L ? `${Object.keys(meta.companies).length} of ${D.maxCompanies(meta)} companies · up to ${D.companyCap(meta)} hands each` : 'Build it to charter companies of workers, each led by a hero';
-      case 'guard': return `Drives off ${Math.round(D.raidOdds(r.defense, r.threat) * 100)}% of ordinary raids, ${Math.round(D.raidOdds(r.defense, r.threat * D.GREAT_RAID) * 100)}% of great ones`;
-      case 'infirmary': return L ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days (grave ones ${+D.healDays(meta, true).toFixed(1)}) · ${meta.dwarves.filter(D.isHurt).length} resting` : 'Build it so wounded heroes heal faster and die less often';
-      case 'tomb': return L ? `${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts filled${D.unburied(meta) ? ` · ${D.unburied(meta)} unburied!` : ''}` : (D.unburied(meta) ? `${D.unburied(meta)} fallen lie unburied: spirits suffer` : 'Build it to lay the fallen to rest');
-      case 'runehall': return L ? `Rune carving ${10 * L}% faster` : 'Build it to carve runes';
-      case 'farm': return L ? `${D.farmPlots(meta)} plots · food ${Math.round(r.farm.frac.food * 100)}% · grain ${Math.round(r.farm.frac.grain * 100)}%` : 'Build it to grow food, grain, paper, honey and flax';
-      case 'tavern': return L ? `Cheer ${f(r.cheer)}: spirits +${Math.round(r.tavernBonus * 100)}% of up to +${Math.round(D.tavernCap(meta) * 100)}% (more with ale and skalds)` : 'Build it for song and higher spirits';
-      case 'workshop': return L ? `${D.craftSlots(meta)} crafting bench${D.craftSlots(meta) > 1 ? 'es' : ''} · each works up to ${f(D.craftSpeed(meta, r))} bars/h · goods worth ~${f(D.craftGoldH(meta, r))} gold/h` : 'Build it to craft goods for caravans';
-      case 'depot': return L ? `Caravans pay +${Math.round((D.depotTerms(meta) - 1) * 100)}% · each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of the goods it wants` : 'Build it so caravans come to trade';
-      case 'jail': return L ? `${D.prisonerCount(meta)} of ${D.jailCapacity(meta)} cells full · ${Math.round(D.captureChance(meta, D.raidOdds(r.defense, r.threat)) * 100)}% chance to take a captive` : 'Build it to keep captured raiders';
-      case 'library': return L ? `${D.shelves(meta)} shelves · knowledge ${D.knowledge(meta)}` : 'Build it to keep the skalds’ books';
-      case 'museum': return L ? `${D.displayed(meta).length} of ${D.museumSlots(meta)} plinths filled` : 'Build it to display legendary artifacts';
-      case 'gatehouse': return `${L ? D.GRAND_STAGES.gatehouse[L - 1] : 'A rough-cut tunnel'} · defense +${30 * L}%, caravans pay +${6 * L}%${L < D.grandMax('gatehouse') ? ` · next: ${D.GRAND_STAGES.gatehouse[L]}` : ''}`;
-      case 'greathall': return `${L ? D.GRAND_STAGES.greathall[L - 1] : 'A plain hall'} · spirits +${Math.round(D.hallSpirits(meta) * 100)}%, caravans pay +${4 * L}%${L < D.grandMax('greathall') ? ` · next: ${D.GRAND_STAGES.greathall[L]}` : ''}`;
-    }
-    return '';
-  }
   function chooseFounderForOldHold() {
     let close = null;
     const form = founderForm({ confirm: 'Make them founder', onDone: (f0) => { close(); D.adoptFounder(meta, f0); save(); refresh(); toast(`${meta.founder.name} leads the clan. By pick and hammer!`, 2600); } });
     close = sheet('Choose your founder', form);
   }
-  function dwarvesTab() {
-    const r = D.rates(meta);
-    const roleName = (id) => D.roleName(id);
+  function heroesPage() {
     let role = D.roleOf(store.get('dv:hireRole', 'miner')); if (!D.ROLE[role]) role = 'miner';
-    const room = D.heroRoom(meta);
-    const heroRoom = meta.dwarves.length < D.MAX_HEROES;
-    const cost = D.recruitCost(meta);
-    const roleSel = h('select', { class: 'dv-select', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === role }, x.name)));
-    const fd = meta.founder && meta.dwarves.find((d) => d.id === meta.founder.dwarfId);
-    const fcard = fd ? h('div', { class: 'dv-card founder' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(fd, 48),
-      h('div', {}, h('b', {}, fd.name), h('small', {}, 'Founder of ', holdLink(meta.founder.hold), ` · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`))))
-      : h('div', { class: 'dv-card founder' }, h('b', {}, 'Your hold has no recorded founder'), h('small', {}, 'Choose one now: they join the clan and their specialty boosts the whole hold.'),
-        h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a founder', true, chooseFounderForOldHold)));
-    const pct = (v) => `${Math.round(v * 100)}%`;
-    const out = [fcard,
-      // population
-      h('div', { class: 'dv-card' }, h('b', {}, `Population ${f(r.pop)} · ${meta.dwarves.length}/${r.heroBeds} heroes · ${f(r.hands)}/${f(r.bunks)} hands`),
-        h('div', { class: 'dv-stats' },
-          stat('Food', `${f(r.foodSupply)}/${f(r.foodNeed)}`, r.foodFrac < 1 ? 'warn' : ''),
-          stat('Ale', `${f(r.aleSupply)}/${f(r.aleNeed)}`, r.aleFrac < 1 ? 'warn' : ''),
-          stat('Spirits', pct(r.morale), r.morale < 1 ? 'warn' : ''),
-          stat('Migrants', Object.keys(meta.companies).length ? `${r.migrantsPerDay.toFixed(1)}/day` : '—')),
-        h('small', {}, Object.keys(meta.companies).length
-          ? (room ? 'Migrants arrive on their own while there are free beds, food and ale; a famous hold (Great Hall, Gatehouse, a merry tavern, displayed artifacts) draws more.' : 'Every bed is taken: upgrade the Halls to house more dwarves.')
-          : 'Once the Guild Hall charters its first company, migrants start to arrive and join the companies.'),
-        r.foodFrac < 1 || r.aleFrac < 1 ? h('small', { class: 'dv-warn-txt' }, `${r.foodFrac < 1 ? 'Food is short: add farmers or farm plots. ' : ''}${r.aleFrac < 1 ? 'Ale is short: add farmers or upgrade the Brewery. ' : ''}Spirits fall and migrants stay away.`) : null),
-      // heroes
-      h('div', { class: 'dv-head' }, h('span', {}, `Heroes · ${meta.dwarves.length}/${D.MAX_HEROES}`)),
-      h('div', { class: 'dv-card' },
-        h('small', {}, 'Heroes are named dwarves who level up over time. Each can also lead a company as its master.'),
-        D.libraryStartLevel(meta) ? h('small', {}, `Thanks to the library, new heroes arrive at level ${D.libraryStartLevel(meta)}.`) : null,
-        h('div', { class: 'dv-row' }, roleSel, btnBuy(!heroRoom ? 'Hero roll full' : room ? `Hire · ${f(cost)}` : 'No hero chamber', heroRoom && room && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } }, null, 'hire')))];
-    // companies
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Companies')));
-    if (!meta.rooms.guildhall) out.push(h('p', { class: 'hint' }, D.roomUnlocked(meta, 'guildhall') ? 'Build the Guild Hall (Build tab) to charter companies: groups of workers in one trade, led by a hero. That is how the hold grows past a handful of dwarves.' : `Reach ${D.layer(D.ROOM.guildhall.unlock).name} to build the Guild Hall and charter companies of workers.`, ` The first charter costs ${f(D.charterCost(meta))} gold.`));
-    else {
-      const cap = D.companyCap(meta);
-      for (const [rid, c] of Object.entries(meta.companies)) {
-        const rk = D.rankOf(c.workers), R = D.RANKS[rk];
-        const master = D.masterOf(meta, rid);
-        const mSel = h('select', { class: 'dv-select', onchange: (e) => { D.setMaster(meta, rid, e.target.value === '' ? null : +e.target.value); save(); renderBody(); } },
-          h('option', { value: '', selected: !master }, 'No master'), ...meta.dwarves.map((d) => h('option', { value: d.id, selected: master && master.id === d.id }, `${d.name} · Lv ${D.dwarfLevel(d)} ${roleName(d.role).toLowerCase()}`)));
-        const buys = [[1, '+1'], [10, '+10'], [100, '+100'], ['max', 'Max']].map(([n, l]) => {
-          const q = D.recruitQuote(meta, rid, n);
-          const ok = q.n > 0 && meta.gold >= q.gold && (n === 'max' || q.n === n);
-          return btnBuy(l, ok, () => { const k = D.recruitBulk(meta, rid, n); if (k) { haptic(10); save(); refresh(); toast(`${k} ${k > 1 ? 'hands join' : 'hand joins'} the ${roleName(rid).toLowerCase()}s`); } }, q.n ? f(q.gold) : '—');
-        });
-        const perkRows = [];
-        for (let k = 0; k <= rk; k++) {
-          const opts = D.PERKS[rid] && D.PERKS[rid][k];
-          if (!opts) continue;
-          const chosen = c.perks[k];
-          if (chosen != null) perkRows.push(h('small', {}, `${D.RANKS[k].name} perk: ${opts[chosen].name} (${opts[chosen].desc})`));
-          else perkRows.push(h('div', { class: 'dv-perk' }, h('small', {}, `Choose a ${D.RANKS[k].name.toLowerCase()} perk (for good):`),
-            h('div', { class: 'row' }, ...opts.map((o, j) => h('button', { class: 'btn btn-soft', onclick: () => { if (D.choosePerk(meta, rid, k, j)) { haptic(15); save(); refresh(); toast(`${o.name}!`); } } }, o.name, h('small', {}, o.desc))))));
-        }
-        const nextR = D.RANKS[rk + 1];
-        out.push(h('div', { class: 'dv-card company', 'data-company': rid },
-          h('div', { class: 'dv-row' }, h('b', {}, `${roleName(rid)}s’ ${R.name}`), h('span', { class: 'dv-lv' }, `${f(c.workers)}/${f(cap)} hands`)),
-          h('small', {}, `${D.ROLE[rid].desc} · each hand works at ${Math.round(D.WORKER_POWER * D.companyMult(meta, rid) * 100)}% of a fresh hero${master ? '' : ' (a master would lift that)'}${nextR ? ` · becomes a ${nextR.name} at ${nextR.min} hands${meta.rooms.guildhall < nextR.hall ? ` (needs Guild Hall ${nextR.hall})` : ''}` : ''}`),
-          h('div', { class: 'dv-row' }, h('small', {}, 'Master'), mSel),
-          h('div', { class: 'row dv-recruit' }, ...buys), handsLine(rid),
-          ...perkRows));
-      }
-      const free = D.ROLES.filter((x) => !meta.companies[x.id]);
-      if (Object.keys(meta.companies).length < D.maxCompanies(meta) && free.length) {
-        let crole = store.get('dv:charterRole', free[0].id); if (!free.some((x) => x.id === crole)) crole = free[0].id;
-        let cm = '';
-        const cc = D.charterCost(meta);
-        out.push(h('div', { class: 'dv-card' }, h('b', {}, 'Charter a company'),
-          h('small', {}, `Pick a trade and a hero to lead it. A master of the same trade leads best. The charter brings ${D.CHARTER_HANDS} hands with it${D.handRoom(meta) < D.CHARTER_HANDS ? `, but there ${D.handRoom(meta) === 1 ? 'is' : 'are'} only ${D.handRoom(meta)} free bunk${D.handRoom(meta) === 1 ? '' : 's'} (upgrade the Halls for more)` : ''}, and its first perk can be chosen at once.`),
-          h('div', { class: 'dv-row' }, h('select', { class: 'dv-select', onchange: (e) => { crole = e.target.value; store.set('dv:charterRole', crole); } }, ...free.map((x) => h('option', { value: x.id, selected: x.id === crole }, x.name))),
-            h('select', { class: 'dv-select', onchange: (e) => { cm = e.target.value; } }, h('option', { value: '' }, 'No master yet'), ...meta.dwarves.map((d) => h('option', { value: d.id }, `${d.name} · ${roleName(d.role).toLowerCase()}`)))),
-          h('div', { class: 'dv-row' }, h('span', {}), btnBuy(`Charter · ${f(cc)}`, meta.gold >= cc, () => { const got = D.charter(meta, crole, cm === '' ? null : +cm); if (got) { haptic(25); save(); refresh(); toast(`The ${roleName(crole).toLowerCase()}s’ company is chartered${got > 1 || got === 1 ? `: ${got} hand${got > 1 ? 's' : ''} sign on at once` : ''}!`, 2600); } }, null, 'charter'))));
-      } else if (free.length) out.push(h('p', { class: 'hint' }, `Upgrade the Guild Hall to charter more companies (${D.maxCompanies(meta)} now).`));
-      // quotas for migrants
-      if (Object.keys(meta.companies).length) {
-        const q = meta.quotas || (meta.quotas = {});
-        out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Where migrants go')));
-        out.push(h('p', { class: 'hint' }, 'Newcomers join the company furthest below its share. Raise a share to send more there.'));
-        for (const rid of Object.keys(meta.companies)) {
-          const v = q[rid] == null ? 1 : q[rid];
-          const set = (nv) => { q[rid] = Math.max(0, Math.min(99, nv)); save(); renderBody(); };
-          out.push(h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, roleName(rid) + 's'), h('small', {}, `share ${v}`)),
-            h('div', { class: 'row' }, h('button', { class: 'btn btn-soft dv-step', onclick: () => set(v - (v > 10 ? 5 : 1)) }, '−'), h('button', { class: 'btn btn-soft dv-step', onclick: () => set(v + (v >= 10 ? 5 : 1)) }, '+'))));
-        }
-      }
-    }
-    // the heroes themselves
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'The heroes')));
+    const chamber = D.heroRoom(meta), more = meta.dwarves.length < D.MAX_HEROES, cost = D.recruitCost(meta), out = [];
+    if (!meta.founder || !meta.dwarves.some((d) => d.id === meta.founder.dwarfId)) out.push(h('div', { class: 'dv-card founder' }, h('b', {}, 'Your hold has no recorded founder'), h('small', {}, 'Choose one now: they join the clan and their specialty boosts the whole hold.'),
+      h('div', { class: 'dv-row' }, h('span', {}), btnBuy('Choose a founder', true, chooseFounderForOldHold))));
+    out.push(headEl(`Heroes · ${meta.dwarves.length}/${D.MAX_HEROES}`), h('div', { class: 'dv-card' },
+      h('div', { class: 'dv-row' }, h('select', { class: 'dv-select', 'aria-label': 'Trade of the new hero', onchange: (e) => { role = e.target.value; store.set('dv:hireRole', role); } }, ...D.ROLES.map((q) => h('option', { value: q.id, selected: q.id === role }, q.name))),
+        btnBuy(!more ? 'Hero roll full' : chamber ? `Hire · ${f(cost)}` : 'No hero chamber', more && chamber && meta.gold >= cost, () => { const d = D.hire(meta, role); if (d) { toast(`${d.name} joins the clan!`, 2000); haptic(20); save(); refresh(); } }, null, 'hire')),
+      more && !chamber ? h('div', { class: 'dv-row' }, h('small', {}, 'Every hero chamber is taken. Raise the Halls for more.'), h('button', { class: 'btn btn-soft', onclick: () => openRoom('halls') }, 'Halls')) : null));
+    // the list says who they are and what they are doing; gear, traits and marks are on their own sheet
     for (const d of meta.dwarves.slice().sort((a, b) => b.xp - a.xp)) {
-      const L = D.dwarfLevel(d);
-      const p = (d.xp - D.xpFor(L)) / (D.xpFor(L + 1) - D.xpFor(L));
-      const leads = Object.entries(meta.companies).filter(([, c]) => c.master === d.id).map(([rid]) => roleName(rid).toLowerCase() + 's');
-      const sel = h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); } }, ...D.ROLES.map((x) => h('option', { value: x.id, selected: x.id === d.role }, x.name)));
-      const age = D.ageStatus(d);
-      const nm = (d.marks || []).length;
-      const status = (nm ? ` · ${nm} mark${nm > 1 ? 's' : ''}` : '') + (d.away ? ' · 🧭 away on an expedition' : '') + (D.isHurt(d) ? ` · ${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? ' · sheltered' : '') + (age ? (age.frail ? ' · ⌛ very old' : ` · ⌛ growing old (~${age.daysLeft} d)`) : '');
-      out.push(h('div', { class: 'dv-dwarf' + (D.isHurt(d) ? ' hurt' : '') }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}`, onclick: () => showHero(d) }, portrait(d)),
-        h('div', { class: 'lbl', onclick: () => showHero(d) }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, `Founder · hold ${d.founder}`) : null, d.armor ? h('span', { class: 'dv-lv' }, `🛡${d.armor}`) : null, d.trinket ? h('span', { class: 'dv-lv', title: D.trinketName(d.trinket) }, D.TRINKET[d.trinket.id].icon) : null), h('small', {}, `Lv ${L} · ${D.TRAITS[d.trait].name}${d.title ? ` · ${d.title}` : ''}${leads.length ? ` · leads the ${leads.join(', ')}` : ''}${d.heir ? ' · 🌱' : ''}${status}`),
-          h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))), sel));
+      const L = D.dwarfLevel(d), p = (d.xp - D.xpFor(L)) / (D.xpFor(L + 1) - D.xpFor(L)), age = D.ageStatus(d);
+      const leads = Object.entries(meta.companies).filter(([, c]) => c.master === d.id).map(([rid]) => D.roleName(rid).toLowerCase() + 's');
+      const says = [`Lv ${L}`, leads.length ? `leads the ${leads.join(', ')}` : '', d.away ? 'away on an expedition' : '',
+        D.isHurt(d) ? `${d.hurt.grave ? 'gravely ' : ''}wounded, ${D.fmtDur((d.hurt.until - D.now()) / 1000)}` : d.shelter ? 'sheltered' : '',
+        age ? (age.frail ? 'very old' : `growing old (~${age.daysLeft} d)`) : ''].filter(Boolean).join(' · ');
+      out.push(h('div', { class: 'dv-dwarf tap' + (D.isHurt(d) ? ' hurt' : ''), onclick: () => showHero(d) }, h('button', { class: 'dv-face-btn', 'aria-label': `About ${d.name}` }, portrait(d)),
+        h('div', { class: 'lbl' }, h('b', {}, d.name, d.founder ? h('span', { class: 'dv-lv' }, 'Founder') : null), h('small', {}, says), h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } }))),
+        h('span', { class: 'dv-trade' }, D.roleName(d.role)), h('span', { class: 'dv-go2', 'aria-hidden': 'true' }, '›')));
     }
-    out.push(h('p', { class: 'hint' }, 'Tap a hero for their deeds, armor and shelter. Heroes gain experience all the time, even while you’re away; each level makes them 4% better at their work and better masters for their companies.'));
     return h('div', {}, ...out);
   }
-  function watchTab() {
-    const r = D.rates(meta);
-    const pct = (v) => `${Math.round(v * 100)}%`;
-    const o1 = D.raidOdds(r.defense, r.threat), oS = D.raidOdds(r.defense, r.threat * 0.6), oG = D.raidOdds(r.defense, r.threat * D.GREAT_RAID);
-    const out = [h('div', { class: 'dv-card' }, h('b', {}, 'The watch'),
-      h('div', { class: 'dv-stats' }, stat('Small raid', pct(oS)), stat('Ordinary', pct(o1), o1 < 0.7 ? 'warn' : ''), stat('Great host', pct(oG), oG < 0.4 ? 'warn' : '')),
-      h('small', {}, `Chance to drive off each kind of raid. Raids vary in size; about one in twelve is a great host. Every Guardhouse level, guard and ward tips the odds further your way. Won ${f(meta.stats.raidsWon)}, lost ${f(meta.stats.raidsLost)}.`),
-      meta.rooms.jail ? h('small', {}, `After a won fight there is a ${pct(D.captureChance(meta, o1))} chance to take a captive.`) : h('small', {}, 'Build the Jail to take captives after won fights.'))];
-    const bf = D.activeBuffs(meta);
-    if (bf.length) out.push(h('div', { class: 'dv-card' }, h('b', {}, 'In effect'), ...bf.map((b) => h('small', {}, `${b.label}: ${b.k === 'calm' ? `raids ${pct(b.v)} weaker` : b.k === 'ore' ? `+${pct(b.v)} ore` : `spirits +${pct(b.v)}`} · ${D.fmtDur((b.until - D.now()) / 1000)} left`))));
-    // the jail
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, `Jail${meta.rooms.jail ? ` · ${D.prisonerCount(meta)}/${D.jailCapacity(meta)}` : ''}`)));
-    const ps = D.prisoners(meta);
-    if (!meta.rooms.jail) out.push(h('p', { class: 'hint' }, 'No jail yet.'));
-    else if (!ps.length) out.push(h('p', { class: 'hint' }, 'The cells are empty. Captives make every raid a little weaker while they are held, can be questioned for secrets, ransomed back to their kin for gold, or put to death to lift the clan’s spirits.'));
-    else {
-      const br = D.breakoutChance(meta);
-      out.push(h('p', { class: 'hint' }, `Each captive makes raids 4% weaker while held; they are let go after ${D.PRISON_DAYS} days, so ransom them first if you’d rather have the gold. Captives who were questioned fetch less. Chance of a prison break: ${pct(br)} a day${D.rates(meta) && !meta.dwarves.some((d) => d.role === 'guard') && !meta.companies.guard ? ' (guards would keep them in, and get more out of them)' : ''}.`));
-      for (const p0 of ps) {
-        const rows = p0.asked ? [h('small', {}, 'Already questioned.')] : D.INTERRO_TIER.map((T, k) => {
-          const kind = D.INTERRO_K[p0.offers[k]];
-          return h('button', { class: 'btn btn-soft dv-ask', onclick: () => askPrisoner(p0, k) }, h('b', {}, `${T.name} · ${pct(D.interroChance(meta, k))} to talk`), h('small', {}, `${kind.name}: ${kind.text(T.mult)}`), h('small', { class: 'dv-risk' }, `${pct(D.interroBreakChance(meta, k))} risk of stirring a prison break`));
-        });
-        out.push(h('div', { class: 'dv-card prisoner' },
-          h('div', { class: 'dv-row' }, h('b', {}, `A captive ${p0.foe.toLowerCase().replace(/s$/, '')}`), h('small', {}, `from ${D.layer(p0.layer).name} · ${D.fmtDur((p0.until - D.now()) / 1000)} left`)),
-          h('small', {}, p0.asked ? '' : 'Question them: the more you press for, the less likely they talk, the likelier they die trying, and the more the cells stir.'),
-          h('div', { class: 'dv-asks' }, ...rows),
-          (() => { const rv = D.ransomValue(meta, p0); return h('div', { class: 'dv-row' },
-            h('button', { class: 'btn btn-soft', onclick: () => { const v = D.ransom(meta, p0.id); if (v) { haptic(20); save(); refresh(); toast(`Their kin pay up: +${f(v.gold)} gold${v.gems ? ` and ${v.gems} gems` : ''}.`, 2600); } } }, `Ransom · +${f(rv.gold)} gold${rv.gems ? ` + ${rv.gems} gems` : ''}`),
-            h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pct(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute')); })()));
+  // the Halls: how many live here, and what they eat and drink
+  function hallsOwn(r) {
+    const co = Object.keys(meta.companies).length;
+    return {
+      show: [h('div', { class: 'dv-card' }, h('b', {}, `Population ${f(r.pop)} · ${meta.dwarves.length}/${r.heroBeds} heroes · ${f(r.hands)}/${f(r.bunks)} hands`),
+        h('div', { class: 'dv-stats' }, stat('Food', `${f(r.foodSupply)}/${f(r.foodNeed)}`, r.foodFrac < 1 ? 'warn' : ''), stat('Ale', `${f(r.aleSupply)}/${f(r.aleNeed)}`, r.aleFrac < 1 ? 'warn' : ''),
+          stat('Spirits', pctS(r.morale), r.morale < 1 ? 'warn' : ''), stat('Migrants', co ? `${r.migrantsPerDay.toFixed(1)}/day` : '—')),
+        r.foodFrac < 1 || r.aleFrac < 1 ? h('small', { class: 'dv-warn-txt' }, `${r.foodFrac < 1 ? 'Food is short: add farmers or farm plots. ' : ''}${r.aleFrac < 1 ? 'Ale is short: add farmers or upgrade the Brewery. ' : ''}Spirits fall and migrants stay away.`) : null)],
+      more: [note(!co ? 'Once the Guild Hall charters its first company, migrants start to arrive and join the companies.'
+        : D.heroRoom(meta) ? 'Migrants arrive on their own while there are free beds, food and ale; a famous hold (Great Hall, Gatehouse, a merry tavern, displayed artifacts) draws more.' : 'Every bed is taken: upgrade the Halls to house more dwarves.')],
+    };
+  }
+  // the Guild Hall: the companies, a new charter, and where migrants go
+  function guildOwn() {
+    const show = [], cap = D.companyCap(meta), roleName = (id) => D.roleName(id);
+    for (const [rid, c] of Object.entries(meta.companies)) {
+      const rk = D.rankOf(c.workers), nextR = D.RANKS[rk + 1], master = D.masterOf(meta, rid);
+      const mSel = h('select', { class: 'dv-select', onchange: (e) => { D.setMaster(meta, rid, e.target.value === '' ? null : +e.target.value); save(); renderBody(); } },
+        h('option', { value: '', selected: !master }, 'No master'), ...meta.dwarves.map((d) => h('option', { value: d.id, selected: master && master.id === d.id }, `${d.name} · Lv ${D.dwarfLevel(d)} ${roleName(d.role).toLowerCase()}`)));
+      const quotes = [[1, '+1'], [10, '+10'], [100, '+100'], ['max', 'Max']].map(([n, l]) => [n, l, D.recruitQuote(meta, rid, n)]);
+      const buys = quotes.map(([n, l, q]) => btnBuy(l, q.n > 0 && meta.gold >= q.gold && (n === 'max' || q.n === n), () => { const k = D.recruitBulk(meta, rid, n); if (k) { haptic(10); save(); refresh(); toast(`${k} ${k > 1 ? 'hands join' : 'hand joins'} the ${roleName(rid).toLowerCase()}s`); } }, q.n ? f(q.gold) : '—'));
+      const perkRows = [];
+      for (let k = 0; k <= rk; k++) {
+        const opts = D.PERKS[rid] && D.PERKS[rid][k];
+        if (!opts) continue;
+        const chosen = c.perks[k];
+        if (chosen != null) perkRows.push(h('small', {}, `${D.RANKS[k].name} perk: ${opts[chosen].name} (${opts[chosen].desc})`));
+        else perkRows.push(h('div', { class: 'dv-perk' }, h('small', {}, `Choose a ${D.RANKS[k].name.toLowerCase()} perk (for good):`),
+          h('div', { class: 'row' }, ...opts.map((o, j) => h('button', { class: 'btn btn-soft', onclick: () => { if (D.choosePerk(meta, rid, k, j)) { haptic(15); save(); refresh(); toast(`${o.name}!`); } } }, o.name, h('small', {}, o.desc))))));
       }
+      show.push(h('div', { class: 'dv-card company', 'data-company': rid },
+        h('div', { class: 'dv-row' }, h('b', {}, `${roleName(rid)}s’ ${D.RANKS[rk].name}`), h('span', { class: 'dv-lv' }, `${f(c.workers)}/${f(cap)} hands`)),
+        h('small', { title: D.ROLE[rid].desc }, `Each hand works at ${Math.round(D.WORKER_POWER * D.companyMult(meta, rid) * 100)}% of a fresh hero${master ? '' : ' (a master would lift that)'}${nextR ? ` · becomes a ${nextR.name} at ${nextR.min} hands${meta.rooms.guildhall < nextR.hall ? ` (needs Guild Hall ${nextR.hall})` : ''}` : ''}.`),
+        h('div', { class: 'dv-row' }, h('small', {}, 'Master'), mSel),
+        quotes.some(([, , q]) => q.n) ? h('div', { class: 'row dv-recruit' }, ...buys) : hint('Nobody can join: every bunk or place is taken. Raise the Halls or the Guild Hall.'), handsLine(rid),
+        ...perkRows));
     }
-    // the wounded
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Infirmary')));
-    const hurt = meta.dwarves.filter(D.isHurt);
-    out.push(h('p', { class: 'hint' }, meta.rooms.infirmary ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days, grave ones in ${+D.healDays(meta, true).toFixed(1)}. A grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes.` : `No infirmary: wounds heal slowly and a grave wound kills about ${pct(D.deathChance(meta, {}))} of unarmored heroes. Build one in the Hold tab.`));
-    if (!hurt.length) out.push(h('p', { class: 'hint' }, 'Nobody is wounded.'));
-    for (const d of hurt) out.push(h('div', { class: 'dv-dwarf', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`))));
+    const free = D.ROLES.filter((q) => !meta.companies[q.id]);
+    if (Object.keys(meta.companies).length < D.maxCompanies(meta) && free.length) {
+      let crole = store.get('dv:charterRole', free[0].id); if (!free.some((q) => q.id === crole)) crole = free[0].id;
+      let cm = '';
+      const cc = D.charterCost(meta), bunks = D.handRoom(meta);
+      show.push(h('div', { class: 'dv-card' }, h('b', {}, 'Charter a company'),
+        h('small', {}, `Pick a trade and a hero to lead it. A master of the same trade leads best. The charter brings ${D.CHARTER_HANDS} hands with it${bunks < D.CHARTER_HANDS ? `, but there ${bunks === 1 ? 'is' : 'are'} only ${bunks} free bunk${bunks === 1 ? '' : 's'} (upgrade the Halls for more)` : ''}, and its first perk can be chosen at once.`),
+        h('div', { class: 'dv-row' }, h('select', { class: 'dv-select', onchange: (e) => { crole = e.target.value; store.set('dv:charterRole', crole); } }, ...free.map((q) => h('option', { value: q.id, selected: q.id === crole }, q.name))),
+          h('select', { class: 'dv-select', onchange: (e) => { cm = e.target.value; } }, h('option', { value: '' }, 'No master yet'), ...meta.dwarves.map((d) => h('option', { value: d.id }, `${d.name} · ${roleName(d.role).toLowerCase()}`)))),
+        h('div', { class: 'dv-row' }, h('span', {}), btnBuy(`Charter · ${f(cc)}`, meta.gold >= cc, () => { const got = D.charter(meta, crole, cm === '' ? null : +cm); if (got) { haptic(25); save(); refresh(); toast(`The ${roleName(crole).toLowerCase()}s’ company is chartered${got >= 1 ? `: ${got} hand${got > 1 ? 's' : ''} sign on at once` : ''}!`, 2600); } }, null, 'charter'))));
+    } else if (free.length) show.push(hint(`Upgrade the Guild Hall to charter more companies (${D.maxCompanies(meta)} now).`));
+    if (Object.keys(meta.companies).length) {
+      const q = meta.quotas || (meta.quotas = {});
+      show.push(fold('migrants', 'Where migrants go', hint('Newcomers join the company furthest below its share. Raise a share to send more there.'), ...Object.keys(meta.companies).map((rid) => {
+        const v = q[rid] == null ? 1 : q[rid], set = (nv) => { q[rid] = Math.max(0, Math.min(99, nv)); save(); renderBody(); };
+        return h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, roleName(rid) + 's'), h('small', {}, `share ${v}`)),
+          h('div', { class: 'row' }, h('button', { class: 'btn btn-soft dv-step', 'aria-label': `Send fewer ${roleName(rid).toLowerCase()}s`, onclick: () => set(v - (v > 10 ? 5 : 1)) }, '−'), h('button', { class: 'btn btn-soft dv-step', 'aria-label': `Send more ${roleName(rid).toLowerCase()}s`, onclick: () => set(v + (v >= 10 ? 5 : 1)) }, '+')));
+      })));
+    }
+    return { show, more: [] };
+  }
+  // the Guardhouse: what is in effect, and the Nameless Things
+  function guardOwn(r) {
+    const o1 = D.raidOdds(r.defense, r.threat), bf = D.activeBuffs(meta), hz = horrorCards();
+    return {
+      show: [bf.length ? h('div', { class: 'dv-card' }, h('b', {}, 'In effect'), ...bf.map((b) => h('small', {}, `${b.label}: ${b.k === 'calm' ? `raids ${pctS(b.v)} weaker` : b.k === 'ore' ? `+${pctS(b.v)} ore` : `spirits +${pctS(b.v)}`} · ${D.fmtDur((b.until - D.now()) / 1000)} left`))) : null,
+        hz.length ? headEl('The Nameless Things') : null, ...hz],
+      more: [note(`Raids vary in size; about one in twelve is a great host. Small raids are held ${pctS(D.raidOdds(r.defense, r.threat * 0.6))} of the time. Every Guardhouse level, guard and ward tips the odds further your way. Won ${f(meta.stats.raidsWon)}, lost ${f(meta.stats.raidsLost)}.`),
+        note(meta.rooms.jail ? `After a won fight there is a ${pctS(D.captureChance(meta, o1))} chance to take a captive.` : 'Build the Jail to take captives after won fights.'),
+        note(hz.length ? `The clan never speaks their true names. These are what the dwarves call them. Drive one off ${D.HORROR_BANISH} times and it is banished for good, but each time it learns.`
+          : meta.depth >= 7 ? 'Nothing has come up from below. Yet.' : `Far below, past the ${D.layer(6).name}, things stir that the clan has no names for. Pray they stay there.`)],
+    };
+  }
+  function jailOwn() {
+    const ps = D.prisoners(meta);
+    if (!ps.length) return { show: [], more: [note('The cells are empty. Captives make every raid a little weaker while they are held, can be questioned for secrets, ransomed back to their kin for gold, or put to death to lift the clan’s spirits.')] };
+    const show = ps.map((p0) => {
+      const rows = p0.asked ? [h('small', {}, 'Already questioned.')] : D.INTERRO_TIER.map((T, k) => {
+        const kind = D.INTERRO_K[p0.offers[k]];
+        return h('button', { class: 'btn btn-soft dv-ask', onclick: () => askPrisoner(p0, k) }, h('b', {}, `${T.name} · ${pctS(D.interroChance(meta, k))} to talk`), h('small', {}, `${kind.name}: ${kind.text(T.mult)}`), h('small', { class: 'dv-risk' }, `${pctS(D.interroBreakChance(meta, k))} risk of stirring a prison break`));
+      });
+      const rv = D.ransomValue(meta, p0);
+      return h('div', { class: 'dv-card prisoner' },
+        h('div', { class: 'dv-row' }, h('b', {}, `A captive ${p0.foe.toLowerCase().replace(/s$/, '')}`), h('small', {}, `from ${D.layer(p0.layer).name} · ${D.fmtDur((p0.until - D.now()) / 1000)} left`)),
+        p0.asked ? null : h('small', {}, 'Question them: the more you press for, the less likely they talk, the likelier they die trying, and the more the cells stir.'),
+        h('div', { class: 'dv-asks' }, ...rows),
+        h('div', { class: 'dv-row' },
+          h('button', { class: 'btn btn-soft', onclick: () => { const v = D.ransom(meta, p0.id); if (v) { haptic(20); save(); refresh(); toast(`Their kin pay up: +${f(v.gold)} gold${v.gems ? ` and ${v.gems} gems` : ''}.`, 2600); } } }, `Ransom · +${f(rv.gold)} gold${rv.gems ? ` + ${rv.gems} gems` : ''}`),
+          h('button', { class: 'btn btn-soft danger', onclick: () => { if (D.execute(meta, p0.id)) { haptic(30); save(); refresh(); toast(`Justice is done. Spirits rise (+${pctS(D.EXEC_CHEER)} for a day).`, 2600); } } }, 'Execute')));
+    });
+    const unguarded = !meta.dwarves.some((d) => d.role === 'guard') && !meta.companies.guard;
+    return { show, more: [note(`Each captive makes raids 4% weaker while held; they are let go after ${D.PRISON_DAYS} days, so ransom them first if you’d rather have the gold. Captives who were questioned fetch less. Chance of a prison break: ${pctS(D.breakoutChance(meta))} a day${unguarded ? ' (guards would keep them in, and get more out of them)' : ''}.`)] };
+  }
+  function infirmaryOwn(r) {
+    const hurt = meta.dwarves.filter(D.isHurt), kills = `about ${pctS(D.deathChance(meta, {}))} of unarmored heroes`;
     const dz = [['Tavern brawl', D.brawlChance(meta, r)], ['Collapse', D.collapseChance(meta)], ['Fever', D.feverChance(meta)], ['Horror from below', D.horrorChance(meta)]].filter(([, v]) => v > 0);
-    out.push(h('div', { class: 'dv-card' }, h('b', {}, `Dangers of the deep · ×${D.depthDanger(meta).toFixed(1)}`),
-      h('small', {}, 'Work is more dangerous the deeper the hold goes, miners most of all. Daily chances: ' + (dz.length ? dz.map(([n, v]) => `${n} ${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`).join(' · ') : 'none yet') + '.'),
-      h('small', {}, `Collapses bury miners (from the Starsilver Seams down). Fever spreads in a crowded hold: the infirmary contains it, armor can’t. Horrors from below (from the Sunken Ruins down) hunt your most famous hero and pierce armor; a seasoned, armored hero with guards at hand may drive one off (see The Nameless Things in the Lore tab).`),
-      h('small', {}, `Protection: the infirmary takes ${pct(D.infirmaryCare(meta))} of the death out of grave wounds (up to 60%), armor up to 50% more, but never more than 80% together.`)));
-    return h('div', {}, ...out);
+    return {
+      show: hurt.length ? hurt.map((d) => h('div', { class: 'dv-dwarf tap', onclick: () => showHero(d) }, portrait(d), h('div', { class: 'lbl' }, h('b', {}, d.name), h('small', {}, `${d.hurt.grave ? 'Gravely wounded' : 'Wounded'}: ${(d.hurt.wound ? d.hurt.wound.text : `by ${d.hurt.cause}`)} · back in ${D.fmtDur((d.hurt.until - D.now()) / 1000)}`)))) : [hint('Nobody is wounded.')],
+      more: [note(meta.rooms.infirmary ? `Wounds heal in ${+D.healDays(meta, false).toFixed(1)} days, grave ones in ${+D.healDays(meta, true).toFixed(1)}. A grave wound kills ${kills}.` : `Without an infirmary wounds heal slowly, and a grave wound kills ${kills}.`),
+        h('div', { class: 'dv-card' }, h('b', {}, `Dangers of the deep · ×${D.depthDanger(meta).toFixed(1)}`),
+          h('small', {}, `Work is more dangerous the deeper the hold goes, miners most of all. Daily chances: ${dz.length ? dz.map(([n, v]) => `${n} ${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`).join(' · ') : 'none yet'}.`),
+          h('small', {}, 'Collapses bury miners (from the Starsilver Seams down). Fever spreads in a crowded hold: the infirmary contains it, armor can’t. Horrors from below (from the Sunken Ruins down) hunt your most famous hero and pierce armor; a seasoned, armored hero with guards at hand may drive one off (see the Guardhouse).'),
+          h('small', {}, `Protection: the infirmary takes ${pctS(D.infirmaryCare(meta))} of the death out of grave wounds (up to 60%), armor up to 50% more, but never more than 80% together.`))],
+    };
   }
   function holdLink(no, text) {
     return h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showHold(no); } }, text || D.holdName(meta, no));
@@ -2030,7 +2122,7 @@ export function mount(view, params, ui) {
         h('button', { class: 'btn btn-soft', onclick: () => { close(); showHorror(b.id); } }, 'Read the record'))));
   }
   function showHorror(id) {
-    openPage('lore', 'horrors');
+    openRoom('guard');
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-horror="${id}"]`);
       if (!el) return;
@@ -2039,23 +2131,17 @@ export function mount(view, params, ui) {
       setTimeout(() => el.classList.remove('dv-pulse'), 3000);
     });
   }
-  function bestiaryPart() {
-    const H = D.horrorsKnown(meta);
-    if (!H.length) return h('div', {}, h('p', { class: 'hint' }, meta.depth >= 7 ? 'Nothing has come up from below. Yet.' : `Far below, past the ${D.layer(6).name}, things stir that the clan has no names for. Pray they stay there.`));
-    const out = [h('p', { class: 'hint' }, `The clan never speaks their true names. These are what the dwarves call them. Drive one off ${D.HORROR_BANISH} times and it is banished for good, but each time it learns.`)];
-    for (const x of H.slice().reverse()) {
+  const horrorCards = () => D.horrorsKnown(meta).slice().reverse().map((x) => {
       const st = x.banished ? `Banished by ${x.banished.by}` : `Driven off ${x.repelled} of ${D.HORROR_BANISH} times`;
-      out.push(h('div', { class: 'dv-card horror' + (x.banished ? ' banished' : ''), 'data-horror': x.id },
-        h('b', {}, D.horrorTitle(x)),
-        h('small', { class: 'dv-epithet' }, `Survivors speak of ${x.form}.`),
-        h('small', {}, `First came up from ${D.layer(x.layer).name}${x.namedBy ? `, hunting ${x.namedBy}` : ''}. Seen ${x.seen} time${x.seen === 1 ? '' : 's'}. ${st}.`),
-        x.taken.length ? h('small', { class: 'dv-warn-txt' }, `Took ${x.taken.join(', ')}.`) : null,
-        x.scarred.length ? h('small', {}, `Scarred ${[...new Set(x.scarred)].join(', ')}.`) : null));
-    }
-    return h('div', {}, ...out);
-  }
+    return h('div', { class: 'dv-card horror' + (x.banished ? ' banished' : ''), 'data-horror': x.id },
+      h('b', {}, D.horrorTitle(x)),
+      h('small', { class: 'dv-epithet' }, `Survivors speak of ${x.form}.`),
+      h('small', {}, `First came up from ${D.layer(x.layer).name}${x.namedBy ? `, hunting ${x.namedBy}` : ''}. Seen ${x.seen} time${x.seen === 1 ? '' : 's'}. ${st}.`),
+      x.taken.length ? h('small', { class: 'dv-warn-txt' }, `Took ${x.taken.join(', ')}.`) : null,
+      x.scarred.length ? h('small', {}, `Scarred ${[...new Set(x.scarred)].join(', ')}.`) : null);
+  });
   function showCompany(role) {
-    openPage('clan', 'companies');
+    openRoom('guildhall');
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-company="${role}"]`);
       if (!el) return;
@@ -2088,27 +2174,28 @@ export function mount(view, params, ui) {
     if (br) setTimeout(() => toast(`The cells erupt! ${br.breakout} captive${br.breakout > 1 ? 's' : ''} broke out${(res.events || []).some((e) => e.dead) ? ', and blood was spilled' : ''}.`, 3200), 2900);
     toast(res.ok ? `They talked! ${K.name}${res.gold ? `: +${f(res.gold)} gold` : res.gems ? `: +${res.gems} gems` : res.cut ? `: the dig is ${D.fmtDur(res.cut)} shorter` : ''}.` : res.died ? 'The captive died under questioning without a word.' : 'The captive would not talk.', 2800);
   }
-  function tombPart() {
-    const all = (meta.fallen || []).slice().reverse();
-    const out = [h('div', { class: 'dv-card' }, h('b', {}, meta.rooms.tomb ? `The Tombs · ${D.entombed(meta).length} of ${D.tombCapacity(meta)} crypts` : 'No tombs yet'),
-      h('small', {}, meta.rooms.tomb ? `Honored ancestors lift spirits (now ${D.tombMorale(meta) >= 0 ? '+' : ''}${Math.round(D.tombMorale(meta) * 100)}%). The greater their deeds, the more they inspire.` : D.roomUnlocked(meta, 'tomb') ? 'Build the Tombs (Build tab) to lay the fallen to rest.' : `The Tombs can be built once you reach ${D.layer(D.ROOM.tomb.unlock).name}.`),
-      D.unburied(meta) ? h('small', { class: 'dv-warn-txt' }, `${D.unburied(meta)} of the fallen lie unburied, and the clan feels it (spirits ${Math.round(Math.min(0.1, 0.02 * D.unburied(meta)) * 100)}% lower). Expand the Tombs.`) : null)];
-    if (!all.length) out.push(h('p', { class: 'hint' }, 'No dwarf has fallen. May it stay so.'));
-    for (const rec of all) {
+  let fallenAll = false; // the Tombs show the last three until asked for all
+  function tombOwn() {
+    const all = (meta.fallen || []).slice().reverse(), lie = D.unburied(meta);
+    const show = all.slice(0, fallenAll ? undefined : 3).map((rec) => {
       const e = D.epitaph(rec);
-      out.push(h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
+      return h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), rec.title ? h('small', { class: 'dv-htitle' }, `“${rec.title}”`) : null, h('small', { class: 'dv-epithet' }, e.title))),
-        e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
-        e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
-        e.heir ? h('small', {}, `🌱 Succeeded by ${e.heir.name}${e.heir.rel === 'company' ? ', who stepped up from the company' : e.heir.rel === 'apprentice' ? ', their apprentice' : `, their ${e.heir.rel}`}`) : null,
-        e.lineage ? h('small', { class: 'dv-dim' }, lineageText(e.lineage)) : null,
-        rec.trinket && D.TRINKET[rec.trinket.id] ? h('small', { class: 'dv-dim' }, `Carried a ${D.trinketName(rec.trinket).toLowerCase()}`) : null,
-        e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
-        e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} year${e.company.days === 1 ? '' : 's'}`) : null,
-        ...e.lines.map((l) => h('small', {}, '· ' + l)),
-        h('small', { class: 'dv-dim' }, 'Fell at ', holdLink(rec.hold), ` · ${ago(rec.died)}`)));
-    }
-    return h('div', {}, ...out);
+      e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
+      e.lost ? h('small', { class: 'dv-dim' }, '🕯 An empty crypt') : null,
+      e.heir ? h('small', {}, `🌱 Succeeded by ${e.heir.name}${e.heir.rel === 'company' ? ', who stepped up from the company' : e.heir.rel === 'apprentice' ? ', their apprentice' : `, their ${e.heir.rel}`}`) : null,
+      e.lineage ? h('small', { class: 'dv-dim' }, lineageText(e.lineage)) : null,
+      rec.trinket && D.TRINKET[rec.trinket.id] ? h('small', { class: 'dv-dim' }, `Carried a ${D.trinketName(rec.trinket).toLowerCase()}`) : null,
+      e.founderOf ? h('small', {}, '· Founder of ', holdLink(e.founderOf.no, e.founderOf.name)) : null,
+      e.company ? h('small', {}, '· Led the ', (e.company.hold === meta.holdNo && meta.companies[e.company.role]) ? h('a', { href: '#', class: 'dv-link', onclick: (ev) => { ev.preventDefault(); showCompany(e.company.role); } }, e.company.name) : h('span', {}, `${e.company.name} (since disbanded)`), ` for ${e.company.days} year${e.company.days === 1 ? '' : 's'}`) : null,
+      ...e.lines.map((l) => h('small', {}, '· ' + l)),
+      h('small', { class: 'dv-dim' }, 'Fell at ', holdLink(rec.hold), ` · ${ago(rec.died)}`));
+    });
+    if (!all.length) show.push(hint('No dwarf has fallen. May it stay so.'));
+    if (all.length > show.length) show.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => { fallenAll = true; renderBody(); } }, `Show all ${all.length}`)));
+    const m = Math.round(D.tombMorale(meta) * 100);
+    return { show, more: meta.rooms.tomb ? [note(`Honored ancestors lift spirits (now ${m >= 0 ? '+' : ''}${m}%). The greater their deeds, the more they inspire.`),
+      lie ? note(`${lie} of the fallen lie unburied (spirits ${Math.round(Math.min(0.1, 0.02 * lie) * 100)}% lower). Expand the Tombs.`) : null] : [] };
   }
   function showHero(d) {
     markSeen(advisorNeeds().filter((n) => n.who && n.who.includes(d.id)).map((n) => n.key));
@@ -2136,6 +2223,8 @@ export function mount(view, params, ui) {
       d.role === 'miner' && meta.shafts.length > 1 ? h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Digs at', h('small', {}, d.shaft == null ? 'Auto: wherever the shaft priorities send them.' : 'Placed: digs here whenever they are home.')),
         h('select', { class: 'dv-select', onchange: (e) => { D.placeHero(meta, d.id, e.target.value === '' ? null : +e.target.value); save(); refresh(); close(); showHero(d); } },
           h('option', { value: '', selected: d.shaft == null }, 'Auto'), ...meta.shafts.map((L0, i) => i).reverse().map((i) => h('option', { value: i, selected: d.shaft === i }, D.layer(i).name)))) : null,
+      h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Trade', d.founder && meta.founder && meta.founder.dwarfId === d.id ? h('small', {}, `Founder · ${D.FOUNDER_SKILL[meta.founder.skill].name}: ${D.FOUNDER_SKILL[meta.founder.skill].desc}`) : null),
+        h('select', { class: 'dv-select', onchange: (e) => { D.setRole(meta, d.id, e.target.value); save(); refresh(); close(); showHero(d); } }, ...D.ROLES.map((q) => h('option', { value: q.id, selected: q.id === d.role }, q.name)))),
       h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Keep sheltered', d.shelter ? h('small', {}, 'Working at half pace; wounds 65% rarer.') : null), toggleEl(!!d.shelter, (v) => { D.setShelter(meta, d.id, v); save(); refresh(); }))));
   }
   // what a hero's level does for them, in brief
@@ -2200,7 +2289,6 @@ export function mount(view, params, ui) {
   function trinketSection() {
     const out = [h('div', { class: 'dv-head' }, h('span', {}, 'Trinkets'))];
     const jobs = meta.commissions || [];
-    out.push(h('p', { class: 'hint', style: { textAlign: 'left' } }, `Commission a trinket from a hero’s sheet (Clan › Heroes). The smiths work on ${D.commissionSlots(meta)} at a time, each about ${D.fmtDur(D.commissionSecs(meta))}, for ${trinketCostText()}.`));
     for (const j of jobs) { const d = meta.dwarves.find((x) => x.id === j.hero); out.push(h('div', { class: 'dv-item' }, h('div', { class: 'lbl' }, h('b', {}, `${D.TRINKET[j.kind].icon} ${D.TRINKET[j.kind].name}`), h('small', {}, `For ${d ? d.name : 'the chest'} · ready in ${D.fmtDur(Math.max(0, (j.end - D.now()) / 1000))}`)))); }
     const ch = D.chestOf(meta);
     if (ch.length) {
@@ -2232,7 +2320,7 @@ export function mount(view, params, ui) {
   }
   // deeds and titles earned
   function honorNews(r0) {
-    if (r0.first) { if (r0.got && r0.got.deeds) toast(`🏅 Deeds of the Hold: you have already earned ${r0.got.deeds} deed${r0.got.deeds > 1 ? 's' : ''}. See Hold › Deeds.`, 4200); save(); return; }
+    if (r0.first) { if (r0.got && r0.got.deeds) toast(`🏅 Deeds of the Hold: you have already earned ${r0.got.deeds} deed${r0.got.deeds > 1 ? 's' : ''}. See the Book.`, 4200); save(); return; }
     for (const x of r0.deeds) toast(`🏅 Deed of the Hold: ${x.name}${x.medal != null ? ` · ${HN.MEDAL_ICON[x.medal]} ${HN.MEDALS[x.medal]}` : ''}`, 3600);
     for (const x of r0.titles) toast(`🎖 ${x.name} is now called ${x.title}.`, 3600);
     if (r0.deeds.length || r0.titles.length) { haptic(20); save(); }
@@ -2266,50 +2354,6 @@ export function mount(view, params, ui) {
       }));
   }
   function portrait(d) { return bigPortrait(d, 40); }
-  function portraitOld(d) {
-    const c = document.createElement('canvas');
-    c.width = c.height = 80; c.style.width = c.style.height = '40px'; c.className = 'dv-face';
-    const x = c.getContext('2d');
-    x.translate(40, 46); x.scale(3.6, 3.6);
-    x.fillStyle = d.hood; x.beginPath(); x.ellipse(0, 5, 7, 6, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#f2c79b'; x.beginPath(); x.arc(0, -3, 4.2, 0, Math.PI * 2); x.fill();
-    x.fillStyle = d.beard; x.beginPath(); x.moveTo(-4.2, -2.4); x.lineTo(4.2, -2.4); x.lineTo(1.5, 6); x.lineTo(-1.5, 6); x.closePath(); x.fill();
-    x.fillStyle = '#2b201b'; x.fillRect(-2.2, -4.2, 1.2, 1.2); x.fillRect(1, -4.2, 1.2, 1.2);
-    x.fillStyle = '#9aa3ad'; x.beginPath(); x.arc(0, -4.5, 4.6, Math.PI, 0); x.fill(); x.fillRect(-5.4, -5, 10.8, 1.6);
-    return c;
-  }
-  function runesTab() {
-    const lockedR = meta.depth < 3 || !meta.rooms.runehall;
-    const out = [];
-    if (lockedR) out.push(h('p', { class: 'hint' }, `${meta.depth < 3 ? `🔒 Runes are carved in the Rune Hall, which can be built once you reach ${D.layer(2).name}.` : '🔒 Build the Rune Hall (in the Build tab) to start carving runes.'} What each costs, for planning:`));
-    else if (meta.rune) {
-      const R0 = D.RUNE[meta.rune.id];
-      const p = Math.min(1, (D.now() - meta.rune.startAt) / (meta.rune.endAt - meta.rune.startAt));
-      out.push(h('div', { class: 'dv-card rune' }, h('b', {}, `Carving ${R0.name} ${D.runeLv(meta, R0.id) + 1}`),
-        h('div', { class: 'dv-bar' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } })),
-        h('small', {}, `${D.fmtDur((meta.rune.endAt - D.now()) / 1000)} left`)));
-    } else out.push(h('p', { class: 'hint' }, 'Pick a rune to carve. One at a time; runes are kept forever, even in new holds.'));
-    for (const R0 of D.RUNES) {
-      const c = D.runeCost(meta, R0.id);
-      const L = D.runeLv(meta, R0.id);
-      out.push(h('div', { class: 'dv-item' },
-        h('div', { class: 'lbl' }, h('b', {}, R0.name), h('span', { class: 'dv-lv' }, `Lv ${L}${R0.max ? '/' + R0.max : ''}`), h('small', {}, `${R0.desc} per level${c ? ` · takes ${D.fmtDur(D.runeTime(meta, R0.id))}` : ''}`)),
-        !c ? h('small', { class: 'dv-need' }, 'Max') : btnBuy(`${f(c.gems)} gems`, !lockedR && !meta.rune && meta.gems >= c.gems && meta.gold >= c.gold, () => { if (D.startRune(meta, R0.id)) { haptic(15); save(); refresh(); } }, `+${f(c.gold)} gold`)));
-    }
-    return h('div', {}, ...out);
-  }
-  function relicsTab() {
-    const out = [h('p', { class: 'hint' }, `${meta.relics.length} of ${D.RELICS.length} relics found. One waits in each new layer you break into; your miners turn up the rest. Relics are kept forever.`)];
-    for (let li = 0; li < D.NAMED_LAYERS; li++) {
-      const rel = D.RELICS.filter((r) => r.layer === li);
-      out.push(h('div', { class: 'dv-head' }, h('span', { style: { color: D.LAYERS[li].color } }, D.LAYERS[li].name)));
-      out.push(h('div', { class: 'dv-relics' }, ...rel.map((r) => {
-        const found = meta.relics.includes(r.id);
-        return h('div', { class: 'dv-relic' + (found ? ' found' : ''), style: { '--m': D.LAYERS[li].color } }, h('b', {}, found ? r.name : '???'), h('small', {}, found ? D.RELIC_TEXT[r.stat](r.v) : li < meta.depth ? 'Not found yet' : 'Deeper still'));
-      })));
-    }
-    return h('div', {}, ...out);
-  }
   let chronAll = false;
   function chroniclePart() {
     // great moments: the whole history, newest first, by hold
@@ -2326,7 +2370,7 @@ export function mount(view, params, ui) {
     if (!ms.length) out.push(h('p', { class: 'hint' }, 'The great moments of the hold will be written here.'));
     if (ms.length > 25 && !chronAll) out.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => { chronAll = true; renderBody(); } }, `Show all ${ms.length}`)));
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Recent')));
-    const log = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, e.text)));
+    const log = meta.ledger.slice().reverse().map((e) => h('div', { class: 'dv-log' }, h('small', {}, ago(e.t)), h('span', {}, unsaid(e.text))));
     return h('div', {}, ...out, ...(log.length ? log : [h('p', { class: 'hint' }, 'Nothing has happened yet.')]), h('p', { class: 'dv-motto' }, 'The Deep provides.'));
   }
   // ----- deeds of the hold (honor only: they change nothing in the hold) -----
@@ -2370,55 +2414,67 @@ export function mount(view, params, ui) {
       ...(s.on ? rows : []),
       next.length ? h('small', { class: 'dv-dim' }, `Next: ${next.map((n) => `${n.title.replace(/^\S+ /, '')} (${D.fmtDur((n.at - D.now()) / 1000)})`).join(' · ')}`) : null);
   }
-  function settingsPart() {
-    return h('div', {}, h('div', { class: 'dv-card' }, h('div', { class: 'dv-row' }, h('div', { class: 'lbl' }, h('b', {}, 'Sound'), h('small', {}, 'Picks, coins, horns and falling rock.')), toggleEl(soundOn(), (v) => feel.setSound(v)))), notifyCard(),
-      h('div', { class: 'dv-card' }, h('b', {}, 'How to play'), h('small', {}, 'Everything about raids, companies, wounds, horrors and the rest.'),
-        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: showHelp }, 'Read'))),
-      h('div', { class: 'dv-card' }, h('b', {}, 'The guide'), h('small', {}, 'Walk through the first steps again.'),
-        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; tutMin = false; store.set('dv:tutMin', false); save(); closePage(); renderBody(); toast('The guide is back on the hold screen.'); } }, 'Replay the guide'))),
-      h('div', { class: 'dv-card' }, h('b', {}, 'Start over'), h('small', {}, 'Erase this hold and everything in it, and found a new one from nothing.'),
-        h('div', { class: 'dv-row' }, h('span', {}), h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over'))));
+  const helpTopics = () => [
+    ['Building', 'Tap Build at the bottom and every room and layer shows its price. Orange ones can be bought at once with a tap. Dark ones open the place, where you can save up for it. A small gold arrow marks what you can pay for while Build is off.'],
+    ['Your hold works without you', 'Dwarves mine every open shaft and the ore is sold for gold. Come back once or twice a day, collect the haul, spend it and leave.'],
+    ['The lift', 'The lift at the right edge takes you between the peak, the hall, the rooms and the mines. Tap a stop, or hold and drag to ride past every layer. The mines glow when a rich vein or a wall waits there.'],
+    ['Storerooms', 'Storerooms decide how long the hold keeps working while you’re away. Build them up until they cover the time between your visits.'],
+    ['Where miners dig', 'Gold always counts your miners as if placed for the most of it. Every shaft also brings up ore for bars and stone on its own, more with each level. Where the miners dig decides which ore they add to that. Set a shaft’s crew, favour a metal at the smelter, or tap “Focus on this dig”. Tap “Save for this” on a room or a shaft and the crafters leave its bars alone while the miners work on what it still lacks, then go back to their places. A shaft’s output doubles at levels 10, 20 and 30. Upgrading a shaft never moves anyone.'],
+    ['Dig deeper', 'Each new layer has richer ore. Digs cost gold and bars of the metal above, and take real time: minutes at first, days and then weeks further down. Tap the rock below the deepest layer to start one.'],
+    ['Bars and stone', 'Bars come from the Smelter. Building stone comes up with the ore, so deeper shaft levels and more miners bring more of it. Rooms need bars and stone as well as gold: grey stone at first, then sandstone, white and green marble, and gold-veined marble from the deepest layers.'],
+    ['Heroes and companies', `You can have up to ${D.MAX_HEROES} named heroes. To grow beyond that, the Guild Hall charters companies: many workers in one trade, led by a hero master. Companies grow into guilds, choose perks as they rise, and migrants join them on their own while there are beds, food and ale.`],
+    ['Dwarves', 'Dwarves have one of five trades: miners dig the ore (and turn up stone, gems and relics), smiths smelt bars and craft goods, farmers grow food and brew ale, guards fight off raids and keep the cells, and skalds sing in the tavern, charm traders and write books. They level up over time, even while you’re away.'],
+    ['Raids', 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. Raids vary in size, from a handful to a great host. Your defense sets the odds of driving each one off: every Guardhouse level, guard and ward tips them further your way. Won fights bring loot and sometimes a captive; lost ones cost gold and wound your heroes.'],
+    ['Captives', 'Prisoners in the Jail make raids weaker. Tap the Jail to question them, pressing for a little (likely) or everything (unlikely, and they may die), or put them to death to lift spirits. Guards make questioning work and stop prison breaks.'],
+    ['Wounds and the fallen', 'Heroes can be hurt in raids, tavern brawls, prison breaks and dangerous work, and a grave wound can kill. The Infirmary heals them faster and saves lives; armor and sheltering protect your best. The Tombs keep the fallen and their deeds, and honored ancestors lift spirits, while the unburied weigh on them.'],
+    ['War horn', `Sound it every few hours and every hand works a double shift: twice the gold, bars, stone and gems for ${Math.round(D.hornHaulSecs(meta) / 60)} minutes, even if you close the game. Rich veins sometimes appear while you watch: strike one five times for a bonus.`],
+    ['Crafting and trade', 'Smiths in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'],
+    ['Tavern', 'Ale and the skalds’ songs lift spirits, which speeds up everything. Their songs also win favor with traders.'],
+    ['Library', 'Skalds write books. A well-stocked library makes every dwarf learn faster and lets new dwarves arrive already skilled.'],
+    ['Museum', 'Master smiths sometimes forge legendary artifacts. Put them on display for permanent bonuses.'],
+    ['Jail', 'Raiders captured in battle give away their kin’s plans: each prisoner makes raids weaker.'],
+    ['Gatehouse and Great Hall', 'Build them up stage by stage into colossal columns, statues and gates of starsilver. They strengthen defenses, lift spirits and awe visiting traders.'],
+    ['The Nameless Things', 'From the Sunken Ruins down, horrors come up from the deep. The dwarves give each one a name, since none dare speak its true one. A horror hunts your most famous hero; a strong hero may drive it off, and one driven off three times is banished forever.'],
+    ['Runes and relics', 'Runes and relics are permanent bonuses that you keep forever.'],
+    ['New holds', `Once you reach ${D.layer(D.PRESTIGE_DEPTH - 1).name}, you can found a new hold on another mountain for renown, which makes every hold after stronger. You find it in the Book.`],
+  ];
+  function helpPage() {
+    const row = (title, text, el) => h('div', { class: 'dv-card' }, h('div', { class: 'dv-row' }, h('div', { class: 'lbl' }, h('b', {}, title), text ? h('small', {}, text) : null), el));
+    return h('div', {}, row('Sound', null, toggleEl(soundOn(), (v) => feel.setSound(v))), notifyCard(),
+      headEl('How to play'), ...helpTopics().map(([t, text]) => fold('help:' + t, t, note(text))),
+      headEl('This hold'),
+      row('The guide', 'Walk through the first steps again.', h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; tutMin = false; store.set('dv:tutMin', false); if (building) setBuild(false); save(); closeAll(); toast('The guide is back on the hold.'); } }, 'Replay')),
+      row('Start over', 'Erase everything and found a new hold.', h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over')));
   }
-  function craftTab() {
-    if (!meta.rooms.workshop) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'workshop') ? 'Build the Craft Hall (Build tab) and assign smiths to start crafting goods for trade.' : `The Craft Hall can be built once you reach ${D.layer(1).name}.`));
-    const r = D.rates(meta);
-    const odds = D.qualityOdds(meta);
-    const keep = D.keepBars(meta);
-    const out = [h('div', { class: 'dv-card' },
-      h('b', {}, `Craft Hall · ${D.craftSlots(meta)} bench${D.craftSlots(meta) > 1 ? 'es' : ''}`),
-      h('small', {}, `Each bench works up to ${f(D.craftSpeed(meta, r))} bars an hour: every Craft Hall level adds +${Math.round(D.ECON.benchLv * 100)}% of its first level's pace, and a new bench every ${D.ECON.benchEvery} levels. Smiths and high spirits add more. Goods worth about ${f(D.craftGoldH(meta, r))} gold an hour. Quality: ${D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ')}`),
-      h('small', {}, 'Benches on Auto craft the most valuable goods your bars can keep up with. The crafters never touch bars set aside for your next dig and room upgrades.'))];
-    const goods = D.slotGoods(meta, r);
+  // the Craft Hall: benches, the stockpile and trinkets
+  function craftOwn(r) {
+    const odds = D.qualityOdds(meta), keep = D.keepBars(meta), goods = D.slotGoods(meta, r), speed = D.craftSpeed(meta, r), show = [];
     for (let k = 0; k < D.craftSlots(meta); k++) {
-      const cur = meta.slots[k] || 'auto';
-      const making = goods[k];
-      const g = making ? D.GOOD[making] : null;
-      const sharing = goods.filter((x) => x && g && D.GOOD[x].metal === g.metal).length || 1;
-      const perHour = g ? D.benchRate(meta, r, g, D.craftSpeed(meta, r), sharing) * 3600 : 0;
-      const sel = h('select', { class: 'dv-select', onchange: (e) => { meta.slots[k] = e.target.value; save(); renderBody(); } },
-        h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto (best seller)'),
-        ...D.GOODS.filter((x) => !x.farm && D.goodUnlocked(meta, x)).map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
-      const short = g && meta.bars[g.metal] - keep[g.metal] < g.bars;
-      out.push(h('div', { class: 'dv-item', style: { '--m': g ? D.LAYERS[g.metal].color : 'transparent' } },
-        h('div', { class: 'lbl' }, h('b', {}, `Bench ${k + 1}`), h('small', {}, g ? `${g.name}: ${perHour >= 10 ? f(perHour) : perHour.toFixed(1)}/h · ${g.bars} ${D.LAYERS[g.metal].metal} bars${g.gems ? ` + ${g.gems} gems` : ''} each · worth ${f(D.goodValue(g, r.goldMult))}${short ? ' · waiting for bars' : ''}` : 'Nothing to craft yet: smelt more bars')), sel));
+      const cur = meta.slots[k] || 'auto', g = goods[k] ? D.GOOD[goods[k]] : null;
+      const sharing = goods.filter((q) => q && g && D.GOOD[q].metal === g.metal).length || 1;
+      const perHour = g ? D.benchRate(meta, r, g, speed, sharing) * 3600 : 0, short = g && meta.bars[g.metal] - keep[g.metal] < g.bars;
+      show.push(h('div', { class: 'dv-item', style: { '--m': g ? D.LAYERS[g.metal].color : 'transparent' } },
+        h('div', { class: 'lbl' }, h('b', {}, `Bench ${k + 1}`), h('small', {}, g ? `${g.name}: ${perHour >= 10 ? f(perHour) : perHour.toFixed(1)}/h · ${g.bars} ${D.LAYERS[g.metal].metal} bars${g.gems ? ` + ${g.gems} gems` : ''} each · worth ${f(D.goodValue(g, r.goldMult))}${short ? ' · waiting for bars' : ''}` : 'Nothing to craft yet: smelt more bars')),
+        h('select', { class: 'dv-select', onchange: (e) => { meta.slots[k] = e.target.value; save(); renderBody(); } },
+          h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto (best seller)'), ...D.GOODS.filter((q) => !q.farm && D.goodUnlocked(meta, q)).map((q) => h('option', { value: q.id, selected: cur === q.id }, q.name)))));
     }
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Stockpile')));
+    show.push(headEl('Stockpile'));
     const stock = Object.entries(meta.stock).filter(([, s0]) => s0.n > 0);
-    if (!stock.length) out.push(h('p', { class: 'hint' }, 'Nothing in store. Finished goods wait here for the next caravan.'));
+    if (!stock.length) show.push(hint('Nothing in store. Finished goods wait here for the next caravan.'));
     for (const [id, s0] of stock) {
       const g = D.GOOD[id];
-      out.push(h('div', { class: 'dv-item', style: { '--m': D.LAYERS[g.metal].color } }, h('div', { class: 'lbl' }, h('b', {}, g.name), h('small', {}, `${f(s0.n)} in store${s0.mw ? ` (${f(s0.mw)} masterwork)` : ''} · worth ${f(s0.value)} · ${g.kind}`))));
+      show.push(h('div', { class: 'dv-item', style: { '--m': D.LAYERS[g.metal].color } }, h('div', { class: 'lbl' }, h('b', {}, g.name), h('small', {}, `${f(s0.n)} in store${s0.mw ? ` (${f(s0.mw)} masterwork)` : ''} · worth ${f(s0.value)} · ${g.kind}`))));
     }
-    out.push(h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Sell masterworks to caravans', h('small', {}, 'Off keeps them in the stockpile (they still count toward your treasures).')), toggleEl(meta.sellMasterworks, (v) => { meta.sellMasterworks = v; save(); })));
-    out.push(...trinketSection());
-    return h('div', {}, ...out);
+    show.push(h('div', { class: 'set-item dv-toggle' }, h('div', { class: 'lbl' }, 'Sell masterworks to caravans', h('small', {}, 'Off keeps them in the stockpile (they still count toward your treasures).')), toggleEl(meta.sellMasterworks, (v) => { meta.sellMasterworks = v; save(); })));
+    show.push(...trinketSection());
+    return { show, more: [h('div', { class: 'dv-card' }, h('b', {}, `Craft Hall · ${D.craftSlots(meta)} bench${D.craftSlots(meta) > 1 ? 'es' : ''}`),
+      h('small', {}, `Each bench works up to ${f(speed)} bars an hour: every Craft Hall level adds +${Math.round(D.ECON.benchLv * 100)}% of its first level's pace, and a new bench every ${D.ECON.benchEvery} levels. Smiths and high spirits add more. Goods worth about ${f(D.craftGoldH(meta, r))} gold an hour. Quality: ${oddsText(odds)}`),
+      h('small', {}, 'Benches on Auto craft the most valuable goods your bars can keep up with. The crafters never touch bars set aside for your next dig and room upgrades.')),
+    note(`Commission a trinket from a hero’s sheet (Heroes). The smiths work on ${D.commissionSlots(meta)} at a time, each about ${D.fmtDur(D.commissionSecs(meta))}, for ${trinketCostText()}.`)] };
   }
-  function farmsTab() {
-    if (!meta.rooms.farm) return h('div', {}, h('p', { class: 'hint' }, 'Build the Farms (Build tab) to grow food, grain, paper, honey and flax. The hold can only feed four dwarves without them.'));
-    const r = D.rates(meta), F = r.farm;
-    const crops = F.crops;
-    const out = [h('div', { class: 'dv-card' }, h('b', {}, `Farms · ${crops.length} plot${crops.length > 1 ? 's' : ''}`),
-      h('small', {}, `Each plot yields ×${F.yield.toFixed(1)} (farm level and farmers). Plots on Auto grow whatever the hold is shortest of.`))];
+  const oddsText = (odds) => D.QUALITY.map((q, k) => `${q} ${(odds[k] * 100).toFixed(odds[k] < 0.1 ? 1 : 0)}%`).join(' · ');
+  function farmOwn(r) {
+    const F = r.farm;
     const need = (key, label, effect) => {
       const n = F.need[key];
       if (!n) return null;
@@ -2426,71 +2482,85 @@ export function mount(view, params, ui) {
       return h('div', { class: 'dv-need-row' }, h('div', {}, h('b', {}, label), h('small', {}, effect(p))),
         h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (p * 100).toFixed(0) + '%' } })), h('small', {}, `${f(F.made[key])} / ${f(n)} per hour`));
     };
-    out.push(h('div', { class: 'dv-card' }, h('b', {}, 'What the farms provide'),
+    const show = [h('div', { class: 'dv-card' }, h('b', {}, 'What the farms provide'),
       need('food', 'Food', (p) => `Every hero past the first four must be fed, and each company hand eats a quarter as much. ${p < 1 ? 'Hungry dwarves work worse and migrants stay away' : 'The clan is well fed'}`),
       need('grain', 'Barley for the brewery', (p) => `Ale ${Math.round(70 + 30 * p)}% of full strength`),
       need('honey', 'Honey for mead', (p) => `Tavern cheer +${Math.round(30 * p)}%`),
       need('paper', 'Paper for skalds', (p) => `Books written ${Math.round(100 * p)}% faster`),
       need('wax', 'Wax for library candles', (p) => `Books written ${Math.round(30 * p)}% faster`),
       need('vellum', 'Vellum', (p) => `Finer books (like +${Math.round(4 * p)} skald levels)`),
-      F.made.flax ? h('div', { class: 'dv-need-row' }, h('div', {}, h('b', {}, 'Linen garments'), h('small', {}, `${f(F.made.flax)} per hour go to the stockpile for caravans`))) : null));
-    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Plots')));
-    crops.forEach((id, k) => {
-      const cur = meta.plots[k] || 'auto';
-      const c = D.CROP[id];
-      const sel = h('select', { class: 'dv-select', onchange: (e) => { meta.plots[k] = e.target.value; save(); renderBody(); } },
-        h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto'), ...D.CROPS.map((x) => h('option', { value: x.id, selected: cur === x.id }, x.name)));
-      out.push(h('div', { class: 'dv-item', style: { '--m': c.color } }, h('div', { class: 'lbl' }, h('b', {}, `Plot ${k + 1}: ${c.name}`), h('small', {}, c.desc)), sel));
-    });
-    if (!meta.dwarves.some((d) => d.role === 'farmer') && !meta.companies.farmer) out.push(h('p', { class: 'hint' }, 'Assign farmers (or charter a farmers’ company) in the Clan tab for bigger harvests.'));
-    return h('div', {}, ...out);
+      F.made.flax ? h('div', { class: 'dv-need-row' }, h('div', {}, h('b', {}, 'Linen garments'), h('small', {}, `${f(F.made.flax)} per hour go to the stockpile for caravans`))) : null),
+    headEl('Plots'), ...F.crops.map((id, k) => {
+      const cur = meta.plots[k] || 'auto', c = D.CROP[id];
+      return h('div', { class: 'dv-item', style: { '--m': c.color } }, h('div', { class: 'lbl' }, h('b', {}, `Plot ${k + 1}: ${c.name}`), h('small', {}, c.desc)),
+        h('select', { class: 'dv-select', onchange: (e) => { meta.plots[k] = e.target.value; save(); renderBody(); } },
+          h('option', { value: 'auto', selected: cur === 'auto' }, 'Auto'), ...D.CROPS.map((q) => h('option', { value: q.id, selected: cur === q.id }, q.name))));
+    })];
+    if (!meta.dwarves.some((d) => d.role === 'farmer') && !meta.companies.farmer) show.push(hint('Assign farmers (or charter a farmers’ company) for bigger harvests.'));
+    return { show, more: [h('div', { class: 'dv-card' }, h('b', {}, `Farms · ${F.crops.length} plot${F.crops.length > 1 ? 's' : ''}`),
+      h('small', {}, `Each plot yields ×${F.yield.toFixed(1)} (farm level and farmers). Plots on Auto grow whatever the hold is shortest of.`))] };
   }
   function toggleEl(value, onChange) {
     const input = h('input', { type: 'checkbox' }); input.checked = value;
     input.addEventListener('change', () => onChange(input.checked));
     return h('label', { class: 'switch' }, input, h('span'));
   }
-  function tradeTab() {
-    if (!meta.rooms.depot) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'depot') ? 'Build the Trade Depot (Build tab) and caravans will start to visit.' : `The Trade Depot can be built once you reach ${D.layer(1).name}.`));
-    const out = [h('div', { class: 'dv-card' }, h('b', {}, 'Trade Depot'),
-      h('small', {}, `Caravans arrive on their own, buy what they like from your stockpile and pay on the spot. Each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of every good it wants. Your gate, Great Hall and museum impress them: +${Math.round(D.impression(meta) * 100)}% on every price.`))];
-    for (const P of D.PEOPLES) {
-      const on = D.peopleUnlocked(meta, P.id);
-      const fl = D.favorLevel(meta, P.id), pts = meta.favor[P.id] || 0;
-      const nextPts = (fl + 1) ** 2, prevPts = fl ** 2;
-      const want = D.seasonWant(P.id);
+  function tradeOwn() {
+    const show = D.PEOPLES.map((P) => {
+      const card = (...kids) => h('div', { class: 'dv-card people', style: { '--p': P.color } }, ...kids);
+      if (!D.peopleUnlocked(meta, P.id)) return card(h('b', {}, P.name), h('small', {}, `They will come once you reach ${D.layer(P.unlock - 1).name}.`));
+      const fl = D.favorLevel(meta, P.id), pts = meta.favor[P.id] || 0, nextPts = (fl + 1) ** 2, prevPts = fl ** 2;
       const likes = Object.entries(P.likes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v ? '×' + v : '✗'}`).join(' · ');
-      const c = meta.caravans[P.id];
-      const next = D.nextCaravan(meta, P.id);
-      const last = c && c.last;
-      out.push(h('div', { class: 'dv-card people', style: { '--p': P.color } },
-        h('b', {}, P.name, on ? h('span', { class: 'dv-lv' }, `Favor ${fl}`) : null),
-        !on ? h('small', {}, `They will come once you reach ${D.layer(P.unlock - 1).name}.`) : h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (((pts - prevPts) / (nextPts - prevPts)) * 100).toFixed(0) + '%' } })),
-        on ? h('small', {}, `This week they crave ${want} (×1.5). Prices: ${likes}.`) : null,
-        on ? h('small', {}, P.perk) : null,
-        on ? h('small', {}, `${next ? (next <= D.now() ? 'A caravan is arriving now' : `Next caravan in about ${D.fmtDur((next - D.now()) / 1000)}`) : 'The first caravan is on its way'}${last ? ` · last time: ${last.sold ? `bought ${f(last.sold)} goods for ${f(last.gold)}` : 'bought nothing'}` : ''}`) : null));
-    }
-    return h('div', {}, ...out);
+      const next = D.nextCaravan(meta, P.id), last = (meta.caravans[P.id] || {}).last;
+      return card(h('b', {}, P.name, h('span', { class: 'dv-lv' }, `Favor ${fl}`)),
+        h('div', { class: 'dv-bar thin' }, h('i', { style: { width: (((pts - prevPts) / (nextPts - prevPts)) * 100).toFixed(0) + '%' } })),
+        h('small', {}, `This week they crave ${D.seasonWant(P.id)} (×1.5). Prices: ${likes}.`), h('small', {}, P.perk),
+        h('small', {}, `${next ? (next <= D.now() ? 'A caravan is arriving now' : `Next caravan in about ${D.fmtDur((next - D.now()) / 1000)}`) : 'The first caravan is on its way'}${last ? ` · last time: ${last.sold ? `bought ${f(last.sold)} goods for ${f(last.gold)}` : 'bought nothing'}` : ''}`));
+    });
+    return { show, more: [h('div', { class: 'dv-card' }, h('b', {}, 'Trade Depot'),
+      h('small', {}, `Caravans arrive on their own, buy what they like from your stockpile and pay on the spot. Each buys up to ${Math.round(D.depotCapacity(meta) * 100)}% of every good it wants. Your gate, Great Hall and museum impress them: +${Math.round(D.impression(meta) * 100)}% on every price.`))] };
   }
-  function libraryPart() {
-    if (!meta.rooms.library) return h('div', {}, h('p', { class: 'hint' }, D.roomUnlocked(meta, 'library') ? 'Build the Library (Build tab) and assign skalds to write books that train your dwarves.' : `The Library is a luxury of a settled hold: it can be built once you reach ${D.layer(D.ROOM.library.unlock).name}.`));
-    const b = meta.books;
-    const total = b.reduce((a, x) => a + x, 0);
-    return h('div', { class: 'dv-card' }, h('b', {}, `Library · ${f(Math.min(total, D.shelves(meta)))} of ${D.shelves(meta)} shelves`),
-      h('small', {}, `Knowledge ${f(D.knowledge(meta))}: dwarves learn ${Math.round((D.libraryXp(meta) - 1) * 100)}% faster${D.libraryStartLevel(meta) ? `, and new dwarves arrive at level ${D.libraryStartLevel(meta)}` : ''}. The best books are kept on the shelves; masterwork and legendary books count for much more.`),
-      h('small', {}, D.BOOK_Q.map((q, k) => `${q} ${f(b[k] || 0)}`).join(' · ')),
-      h('div', { class: 'dv-bar thin' }, h('i', { style: { width: ((meta.bookProgress || 0) * 100).toFixed(0) + '%' } })),
-      h('small', {}, D.rates(meta).skalds ? 'The skalds are writing the next book.' : 'Assign skalds in the Clan tab to write books.'));
+  function libraryOwn(r) {
+    const b = meta.books, start = D.libraryStartLevel(meta);
+    return {
+      show: [h('div', { class: 'dv-card' }, h('small', {}, D.BOOK_Q.map((q, k) => `${q} ${f(b[k] || 0)}`).join(' · ')),
+        h('div', { class: 'dv-bar thin' }, h('i', { style: { width: ((meta.bookProgress || 0) * 100).toFixed(0) + '%' } })),
+        h('small', {}, !meta.rooms.library ? 'These books came along with the clan. They wait for shelves.' : r.skalds ? 'The skalds are writing the next book.' : 'Make a hero a skald to write books.'))],
+      more: [note(`Knowledge ${f(D.knowledge(meta))}: dwarves learn ${Math.round((D.libraryXp(meta) - 1) * 100)}% faster${start ? `, and new dwarves arrive at level ${start}` : ''}. The best books are kept on the shelves; masterwork and legendary books count for much more.`)],
+    };
   }
-  function museumPart() {
+  // the Museum: artifacts on show and in the vault, and the relics
+  function museumOwn() {
     const shown = D.displayed(meta), vault = meta.artifacts.slice(D.museumSlots(meta));
-    const out = [h('div', { class: 'dv-card' }, h('b', {}, `Museum · ${shown.length} of ${D.museumSlots(meta)} plinths`),
-      h('small', {}, meta.rooms.museum ? 'Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.' : D.roomUnlocked(meta, 'museum') ? 'Build the Museum (Build tab) to display legendary artifacts.' : `The Museum is a luxury of a great hold: it can be built once you reach ${D.layer(D.ROOM.museum.unlock).name}.`),
-      !meta.artifacts.length ? h('small', {}, 'No legendary artifacts yet. A master smith (level 5+) at the Craft Hall may one day forge one.') : null)];
     const art = (a, on) => h('div', { class: 'dv-item' + (on ? '' : ' locked') }, h('div', { class: 'lbl' }, h('b', {}, `${a.name} · ${a.item}`), h('small', {}, `By ${a.maker}. ${D.ART_TEXT[a.stat](a.v)}${on ? '' : ' when displayed'}.`)));
-    shown.forEach((a) => out.push(art(a, true)));
-    if (vault.length) { out.push(h('div', { class: 'dv-head' }, h('span', {}, 'In the vault'))); vault.forEach((a) => out.push(art(a, false))); }
-    return h('div', {}, ...out);
+    const show = [meta.artifacts.length ? null : hint('No legendary artifacts yet. A master smith (level 5+) at the Craft Hall may one day forge one.'),
+      ...shown.map((a) => art(a, true)), vault.length ? headEl('In the vault') : null, ...vault.map((a) => art(a, false)),
+      h('div', { class: 'dv-rsec' }, `Relics · ${meta.relics.length} of ${D.RELICS.length} found`)];
+    for (let li = 0; li < D.NAMED_LAYERS; li++) {
+      const L = D.LAYERS[li];
+      show.push(h('div', { class: 'dv-head' }, h('span', { style: { color: L.color } }, L.name)), h('div', { class: 'dv-relics' }, ...D.RELICS.filter((q) => q.layer === li).map((q) => {
+        const found = meta.relics.includes(q.id);
+        return h('div', { class: 'dv-relic' + (found ? ' found' : ''), style: { '--m': L.color } }, h('b', {}, found ? q.name : '???'), h('small', {}, found ? D.RELIC_TEXT[q.stat](q.v) : li < meta.depth ? 'Not found yet' : 'Deeper still'));
+      })));
+    }
+    return { show, more: [note('Legendary artifacts on display give their bonus to the whole hold and impress visiting caravans. Artifacts travel with the clan to new holds.'),
+      note('One relic waits in each new layer you break into; your miners turn up the rest. Relics are kept forever.')] };
+  }
+  function runesOwn() {
+    const built = meta.rooms.runehall > 0, show = [];
+    if (!built) show.push(hint('Your runes came along with the clan and still work. Build the Rune Hall to carve more.'));
+    else if (meta.rune) {
+      const p = Math.min(1, (D.now() - meta.rune.startAt) / (meta.rune.endAt - meta.rune.startAt));
+      show.push(h('div', { class: 'dv-card rune' }, h('b', {}, `Carving ${D.RUNE[meta.rune.id].name} ${D.runeLv(meta, meta.rune.id) + 1}`),
+        h('div', { class: 'dv-bar' }, h('i', { style: { width: (p * 100).toFixed(1) + '%' } })), h('small', {}, `${D.fmtDur((meta.rune.endAt - D.now()) / 1000)} left`)));
+    } else show.push(hint('Pick a rune to carve. One at a time; runes are kept forever, even in new holds.'));
+    for (const R0 of D.RUNES) {
+      const c = D.runeCost(meta, R0.id);
+      show.push(h('div', { class: 'dv-item' },
+        h('div', { class: 'lbl' }, h('b', {}, R0.name), h('span', { class: 'dv-lv' }, `Lv ${D.runeLv(meta, R0.id)}${R0.max ? '/' + R0.max : ''}`), h('small', {}, `${R0.desc} per level${c ? ` · takes ${D.fmtDur(D.runeTime(meta, R0.id))}` : ''}`)),
+        !c ? h('small', { class: 'dv-need' }, 'Max') : btnBuy(`${f(c.gems)} gems`, built && !meta.rune && meta.gems >= c.gems && meta.gold >= c.gold, () => { if (D.startRune(meta, R0.id)) { haptic(15); save(); refresh(); } }, `+${f(c.gold)} gold`)));
+    }
+    return { show, more: [] };
   }
   function confirmStartOver() {
     const close = sheet('Start over completely?', h('div', {},
@@ -2500,24 +2570,12 @@ export function mount(view, params, ui) {
           close();
           const c2 = sheet('Are you sure?', h('div', {}, h('p', { class: 'hint' }, 'Last chance: everything in Deepdelve will be gone.'),
             h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => c2() }, 'No, keep it'),
-              h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => { c2(); erased = true; destroyed = true; store.set('dv:at', null); store.del(KEY); store.del('dv:tab'); ui.go('#/delve', { replace: true }); } }, 'Erase and start over'))));
+              h('button', { class: 'btn btn-primary', style: { '--c': 'var(--wrong)' }, onclick: () => { c2(); erased = true; destroyed = true; store.set('dv:at', null); store.del(KEY); for (const k of ['dv:build', 'dv:tutMin', 'dv:seen']) store.del(k); ui.go('#/delve', { replace: true }); } }, 'Erase and start over'))));
         } }, 'Start over'))));
   }
   const ago = (t) => { const s = (D.now() - t) / 1000; return s < 60 ? 'just now' : `${D.fmtDur(s)} ago`; };
 
   // ----- sheets -----
-  function showShaft(i) {
-    const L = D.layer(i), r = D.rates(meta);
-    const cost = D.shaftCost(i, meta.shafts[i]), sb = D.shaftBars(i, meta.shafts[i]);
-    const close = sheet(L.name, h('div', {},
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `${L.metal} veins. Raiders here: ${L.foes.join(', ')}.`),
-      h('div', { class: 'dv-now' }, h('div', {}, h('small', {}, 'Shaft'), h('b', {}, `Lv ${meta.shafts[i]}`)), h('div', {}, h('small', {}, 'Ore'), h('b', {}, `${f(r.oreH[i])}/h`)), h('div', {}, h('small', {}, 'Working'), h('b', {}, `${r.place.heroesAt[i].length} heroes · ${f(r.place.handsHere[i])} hands`))),
-      h('p', { class: 'hint', style: { textAlign: 'left' } }, `Every level makes the shaft itself better: miners here dig +${Math.round(D.ECON.shaftLv * 100)}% more (now +${Math.round(D.ECON.shaftLv * meta.shafts[i] * 100)}%), carts and winches bring up ${f(D.haulOre(i, 1))} more ore an hour for bars and stone, even with no miners here, and there is room for 3 more miners (a hero fills about one place, a company hand a fraction of one). Every shaft turns up gems as it deepens, wherever the miners are${i === 2 ? '; the Gem Caverns turn up about four times as many as any other' : ''}: ${(D.shaftGemsH(meta, i) * r.gemMult).toFixed(2)} gems an hour here now.`),
-      shaftGainLine(i, true), doubleBar(i),
-      (() => { const b = aimBtn('shaft', i, meta.gold >= cost && meta.bars[sb.metal] >= sb.bars); if (b) b.addEventListener('click', () => { close(); showShaft(i); }); return b ? h('div', { class: 'dv-aimrow' }, b) : null; })(),
-      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, disabled: meta.gold < cost || meta.bars[sb.metal] < sb.bars, onclick: () => { if (buyShaft(i, 1)) { close(); showShaft(i); } } }, `Upgrade · ${f(cost)} gold${sb.bars ? ` + ${f(sb.bars)} ${D.layer(sb.metal).metal.toLowerCase()}` : ''}`),
-        h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage('mines', 'shafts'); } }, 'Crews →'))));
-  }
   // ----- events -----
   function tagEls(c) {
     return h('div', { class: 'dv-tags' }, c.actor ? h('span', { class: 'dv-tag hero' }, `Hero: ${c.actor}`) : null, c.cost ? h('span', { class: 'dv-tag' }, `−${c.cost}`) : null,
@@ -2679,7 +2737,6 @@ export function mount(view, params, ui) {
   // ----- room cards: what a building does, in plain words and real numbers -----
   // tiles: [label, value (number or text), suffix]; a number tile shows its change at the next level
   const pctS = (v) => `${Math.round(v * 100)}%`;
-  const hrsS = (v) => (v >= 10 ? `${+v.toFixed(1)} h` : `${+v.toFixed(1)} h`);
   const lvOf = (rid) => D.runeLv(meta, rid);
   function roomInfo(id, r) {
     const L = meta.rooms[id], R0 = D.ROOM[id];
@@ -2709,7 +2766,7 @@ export function mount(view, params, ui) {
         I.tiles = [['Bars an hour', r.barsH], ['Ore coming in', sumOre, '/h'], ['Most it can use', lim, '/h']];
         I.helps = [['🔨', 'Smiths', '6 bars an hour each, before bonuses', has(r.smiths, `${f(r.smiths)} at work`)], ['ᚱ', 'Rune of the Furnace', '+10% per level', `level ${lvOf('smelt')}`], ['✦', 'Relics', 'the Anvil Fragment and others', relic('smelt') ? `+${pctS(relic('smelt'))}` : 'none found'], ['⚒', 'Smiths’ company perks', 'Hot Furnaces, Bellows Masters…', perk('smelt') ? `+${pctS(perk('smelt'))}` : 'none yet']];
         if (L && r.barsH >= lim * 0.92) I.warn = 'At or near its limit: a smelter can only use half the ore the miners bring, so more levels will mostly sit idle. More miners and deeper shafts raise that limit. For gold, the Forge, Craft Hall and Trade Depot pay better now.';
-        I.note = 'Bars are shared between the metals you mine, the scarcest first. The Mines tab can point the smelter at what the next dig needs.';
+        I.note = 'Bars are shared between the metals you mine, the scarcest first. The fires above can point the smelter at what the next dig needs.';
         break;
       }
       case 'forge':
@@ -2760,7 +2817,7 @@ export function mount(view, params, ui) {
         I.helps = [['🏗', 'Each level', `every plot yields +${D.FARM.perLevel} more, and every third level adds a plot`, `level ${L}`], ['🌾', 'Farmers', `+6 food per hero (and half that in ale), +${D.FARM.hand} per company hand (more with rank and master)`, has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['⚒', 'Farmers’ company perks', 'Rich Loam, Cavern Orchards…', perk('harvest') ? `+${pctS(perk('harvest'))}` : 'none yet'], hearthRow()];
         I.grows = [[3, 'A second plot'], [6, 'A third plot'], [9, 'A fourth plot'], [21, 'Eight plots, the most it holds']];
         if (r.foodFrac < 1) I.warn = `Food is short (${pctS(r.foodFrac)} of what the clan eats): spirits fall and migrants stay away. Add farmers or plots.`;
-        I.note = 'Choose what each plot grows on the Farms page.';
+        I.note = 'Choose what each plot grows above.';
         break;
       case 'library':
         I.lead = 'Shelves for the skalds’ books. Knowledge kept here trains the clan: new heroes arrive already seasoned, and every dwarf learns faster.';
@@ -2878,124 +2935,83 @@ export function mount(view, params, ui) {
     const L0 = meta.rooms[id];
     try { meta.rooms[id] = lv; return roomInfo(id, D.rates(meta)); } catch (e) { console.warn('room info', e); return null; } finally { meta.rooms[id] = L0; D.rates(meta); }
   }
-  function showRoom(id) {
-    const room = D.ROOM[id], r = D.rates(meta);
-    const c = D.canUpgradeRoom(meta, id);
-    const unlocked = D.roomUnlocked(meta, id);
-    const L = meta.rooms[id];
-    const B = D.buildOf(meta, id), bp = B ? D.buildProgress(B) : null;
-    const link = ROOM_PAGE[id], linkName = link && PAGES[link[0]].secs.find(([sid]) => sid === link[1])[1];
-    const I = roomInfo(id, r) || { lead: room.desc, tiles: [], helps: [], grows: [] };
-    const built = unlocked && (L > 0 || room.grand); // the gate and the hall stand from the start, just plain
-    const nextI = unlocked && !c.max && !B ? infoAt(id, L + 1) : null;
-    const firstI = !built ? infoAt(id, 1) : null;
-    selRoom = id;
-    const sec = (t) => h('div', { class: 'dv-rsec' }, t);
-    const out = [];
-    const pic = roomPic(id); if (pic) out.push(pic);
-    out.push(h('h2', { class: 'dv-rtitle' }, room.name, h('small', {}, !unlocked ? 'Locked' : room.grand ? `Stage ${L} of ${D.grandMax(id)}` : !L ? 'Not built' : `Level ${L}`)));
-    out.push(h('p', { class: 'dv-rlead' }, I.lead));
-    if (!unlocked) out.push(h('div', { class: 'dv-rlock' }, `🔒 Unlocks when you break into ${D.layer(room.unlock).name}${room.unlock === meta.depth ? ', the next layer down' : ''}.${meta.dig && meta.dig.layer === room.unlock ? ' Your current dig gets you there.' : ''}`));
-    if (built && I.tiles.length) { out.push(sec('Right now')); out.push(h('div', { class: 'dv-tiles' }, ...I.tiles.map((t) => tileEl(t)))); }
-    if (!built && firstI && firstI.tiles.length) { out.push(sec('Once it is built')); out.push(h('div', { class: 'dv-tiles' }, ...firstI.tiles.map((t) => tileEl(t)))); }
-    if (B) out.push(h('div', { class: 'dv-next timed' }, h('small', {}, '⏱ Under construction'), h('span', {}, B.start == null ? 'Waiting for a free crew' : `${STAGE_NAME[bp.stage]} · ${Math.round(bp.pct * 100)}% · ${D.fmtDur(bp.left)} left`)));
-    if (built && nextI && nextI.tiles.length) {
-      out.push(sec(room.grand ? `At stage ${L + 1}` : `At level ${L + 1}`));
-      const ch = nextI.tiles.map((t, k) => [I.tiles[k] || t, t]).filter(([a0, b0]) => a0[1] !== b0[1]);
-      out.push(ch.length ? h('div', { class: 'dv-tiles' }, ...ch.map(([a0, b0]) => tileEl(a0, b0))) : h('p', { class: 'dv-rnote' }, 'Nothing here changes with the next level on its own.'));
-      if (c.secs) out.push(h('small', { class: 'dv-timed' }, `⏱ Takes ${D.fmtDur(c.secs)} to build`));
-    }
-    if (!built && c.gold != null && !B) { out.push(sec('To build it')); out.push(h('div', { class: 'dv-tiles' }, tileEl(['Gold', c.gold]), c.bc ? tileEl([`${D.layer(c.bc.metal).metal} bars`, c.bc.bars]) : null, c.sc ? tileEl([D.STONES[c.sc.type].name, c.sc.n]) : null, tileEl(['Build time', c.secs ? D.fmtDur(c.secs) : 'Instant']))); }
-    const warn = (built ? I.warn : null) || (nextI && built && id === 'smelter' ? nextI.warn : null);
-    if (warn) out.push(h('div', { class: 'dv-rwarn' }, `⚠ ${warn}`));
-    if (I.helps.length) { out.push(sec('What helps it')); out.push(h('ul', { class: 'dv-rlist' }, ...I.helps.map(([ic, t, d, v]) => h('li', {}, h('span', { class: 'k' }, ic), h('span', {}, h('b', {}, t), ` · ${d}`), h('span', { class: 'v' }, v))))); }
-    if (I.grows.length) {
-      out.push(sec(room.grand ? 'Its stages' : 'As it grows'));
-      out.push(h('ul', { class: 'dv-rlist' }, ...I.grows.map(([lv, t], k, arr) => {
-        const nextLv = arr[k + 1] ? arr[k + 1][0] : Infinity, now = built && L >= lv && L < nextLv;
-        return h('li', { class: now ? 'now' : L >= lv ? 'done' : '' }, h('span', { class: 'k' }, now ? '▸' : String(lv)), h('span', {}, t), h('span', { class: 'v' }, now ? 'now' : L < lv && built ? `${lv - L} to go` : ''));
-      })));
-    }
-    if (I.walls) {
-      out.push(sec('Walls and materials'));
-      out.push(h('ul', { class: 'dv-rlist' }, ...I.walls.map(([lv, t], k, arr) => {
-        const nextLv = arr[k + 1] ? arr[k + 1][0] : Infinity, now = L >= lv && L < nextLv;
-        return h('li', { class: now ? 'now' : L >= lv ? 'done' : '' }, h('span', { class: 'k' }, now ? '▸' : String(lv)), h('span', {}, t), h('span', { class: 'v' }, now ? 'now' : L < lv && L > 0 ? `${lv - L} to go` : ''));
-      })));
-    }
-    if (!built && I.opens.length) { out.push(sec('It opens up')); out.push(h('ul', { class: 'dv-rlist' }, ...I.opens.map((t) => h('li', {}, h('span', { class: 'k' }, '·'), h('span', {}, t))))); }
-    if (I.note) out.push(h('p', { class: 'dv-rnote' }, I.note));
-    let close = null;
-    const buy = unlocked && !B ? h('button', { class: 'btn btn-primary dv-rbuy', style: { '--c': 'var(--dwarf)' }, disabled: !c.ok, onclick: () => { const done = buyRoom(id, 1); if (done) { close(); if (D.buildOf(meta, id)) toast(`The builders start on the ${room.name}: ${D.fmtDur(c.secs)}.`, 2600); else showRoom(id); } } },
-      c.max ? 'Complete' : `${room.grand ? 'Build the next stage' : L ? 'Upgrade' : 'Build'}`, !c.max ? h('small', {}, c.why && !c.ok ? `${c.why}${c.gold != null && !c.building ? ` · ${costText(c.gold, c.bc, c.sc)}` : ''}` : `${costText(c.gold, c.bc, c.sc)}${c.secs ? ` · ⏱ ${D.fmtDur(c.secs)}` : ''}`) : null)
-      : !unlocked ? h('button', { class: 'btn dv-rbuy', disabled: true }, `🔒 Reach ${D.layer(room.unlock).name}`) : null;
-    const aimB = unlocked && !c.ok ? aimBtn('room', id, false) : null;
-    if (aimB) { aimB.addEventListener('click', () => { close(); showRoom(id); }); out.push(h('div', { class: 'dv-aimrow' }, aimB)); }
-    out.push(h('div', { class: 'row dv-rbtns' }, buy, link && unlocked && built ? h('button', { class: 'btn btn-soft', onclick: () => { close(); openPage(link[0], link[1]); } }, `${linkName} →`) : null));
-    close = sheet(null, h('div', { class: 'dv-rcard' }, ...out), { onClose: () => { if (selRoom === id) selRoom = null; } });
+  // ----- coming back: one number, what came in, a few lines of news -----
+  const unsaid = (s0) => String(s0).replace(/\s*(By pick and hammer!|The Deep provides\.|The Deep demands its due\.)/g, '');
+  // One saying heads the return and sums it up: was it mostly good or bad? Never both, never twice.
+  // Bad: somebody fell (old age is not a defeat), more raids got through than were held, or a quarter of the haul was stolen.
+  function wentBadly(p) {
+    const fell = (p.peril || []).some((e) => e.dead && e.cause !== 'old age') || p.raids.some((q) => (q.dead || []).length);
+    const lost = p.raids.filter((q) => !q.win), stolen = lost.reduce((a, q) => a + (q.lost || 0), 0);
+    return fell || lost.length > p.raids.length - lost.length || stolen > 0 && stolen >= p.gold / 4;
   }
   function showAway() {
     const p = meta.pending;
     if (!p) return;
-    // the total counts up, with a rising tick
     const total = h('b', {}, `${f(p.gold)} gold`);
     if (!calmMotion() && p.gold >= 1) {
       const t0 = performance.now(), full = p.gold; let k = 0;
       const step = () => { const q = Math.min(1, (performance.now() - t0) / 1000); total.textContent = `${f(full * (1 - (1 - q) ** 3))} gold`; if (++k % 5 === 0 && q < 1) feel.snd.count(q); if (q < 1 && total.isConnected) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     }
-    const kids = [h('p', { class: 'hint' }, `You were away ${D.fmtDur(p.away)}.${p.away > p.secs + 60 ? ` The storerooms filled after ${D.fmtDur(p.secs)}: build them up so the clan can keep working longer.` : ''}${p.horn ? ` The war horn doubled the work for ${D.fmtDur(p.horn)} of it.` : ''}`),
-      h('p', { class: 'dv-motto' }, 'The Deep provides.'),
-      h('div', { class: 'big-result' }, 'Mined and sold', total)];
-    const bars = p.bars.map((b, i) => [b, i]).filter(([b]) => b >= 1);
-    const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b));
-    const list = [];
-    for (const [b, i] of bars) list.push(line(`${D.LAYERS[i].metal} bars`, f(b)));
-    (p.stone || []).forEach((v, k) => { if (v >= 1) list.push(line(D.STONES[k].name, f(v))); });
-    if (p.migrants > 0) list.push(line('Migrants arrived and joined the companies', f(p.migrants)));
-    if (p.gems >= 1) list.push(line('Gems', f(p.gems)));
-    const won = p.raids.filter((x) => x.win), lost = p.raids.filter((x) => !x.win);
-    if (p.raids.some((x) => x.deep)) kids.splice(1, 0, h('p', { class: 'dv-motto dark' }, D.SAYING_STIR));
-    if (lost.length) kids.push(h('p', { class: 'dv-motto loss' }, D.SAYING_LOSS));
-    if (won.length) list.push(line(`Raids driven off (${[...new Set(won.map((x) => x.foe))].join(', ')})${won.some((x) => x.great) ? ' · including a great host!' : ''}`, `${won.length}`));
-    const caps = won.reduce((a, x) => a + (x.captured || 0), 0);
-    if (caps) list.push(line('Captives taken', `${caps} (see the Watch tab)`));
-    if (lost.length) list.push(line(`Raids that got through (${[...new Set(lost.map((x) => x.foe))].join(', ')})`, `−${f(lost.reduce((a, x) => a + x.lost, 0))} gold`));
-    for (const e of (p.built || [])) list.push(line(buildText(e), '🏗'));
-    for (const e of (p.peril || [])) list.push(line(perilText(e), e.dead ? '✝' : e.name && !e.old ? 'resting' : ''));
-    for (const r0 of p.raids) for (const n of (r0.dead || [])) list.push(line(`${n} fell in battle`, '✝'));
-    for (const r0 of p.raids) for (const n of (r0.hurt || [])) list.push(line(`${n} wounded in battle`, 'resting'));
-    if ((p.peril || []).some((e) => e.dead) || p.raids.some((x) => (x.dead || []).length)) kids.push(h('p', { class: 'dv-motto loss' }, 'The Deep demands its due.'));
-    for (const id of p.relics) { const rel = D.RELICS.find((x) => x.id === id); list.push(line(`Relic found: ${rel.name}`, D.RELIC_TEXT[rel.stat](rel.v))); }
-    const crafted = Object.entries(p.crafted || {}).filter(([, n]) => n > 0);
-    if (crafted.length) list.push(line(`Crafted: ${crafted.map(([id, n]) => `${f(n)} ${D.GOOD[id].name.toLowerCase()}`).join(', ')}`, p.masterworks ? `${f(p.masterworks)} masterwork${p.masterworks > 1 ? 's' : ''}` : ''));
-    for (const a of (p.artifacts || [])) { const art = meta.artifacts.find((x) => x.id === a); if (art) list.push(line(`LEGENDARY: ${art.name}, a ${art.item.toLowerCase()} by ${art.maker}`, D.ART_TEXT[art.stat](art.v))); }
-    for (const c of (p.caravans || [])) list.push(line(`${D.PEOPLE[c.pid].short} caravan${c.sold ? ` bought ${f(c.sold)} goods` : ' bought nothing'}${c.joined ? ` · ${c.joined} joined the clan` : ''}`, c.sold ? `+${f(c.gold)}${c.gems ? ` · ${c.gems} gems` : ''}` : '—'));
-    const books = (p.books || []).reduce((a, b) => a + b, 0);
-    if (books > 0) list.push(line('Books written by the skalds', f(books)));
-    if (p.tales) {
-      for (const a of p.tales.auto || []) list.push(line(`${a.title}: decided without you`, '📜'));
-      for (const rp of p.tales.returned || []) list.push(line(rp.result === 'lost' ? `${rp.names.join(', ')}: lost on the road` : `${rp.names.join(', ')} back from ${rp.name.charAt(0).toLowerCase() + rp.name.slice(1)}`, RESULT_WORD[rp.result] || 'a hard road'));
-      for (const rv of p.tales.ravens || []) list.push(line(rv.ok ? `🐦 ${rv.name}: your raven found them, they are coming home` : `🐦 ${rv.name}: your raven did not come back`, ''));
-    }
-    for (const e of p.trinkets || []) list.push(line(`💍 ${D.trinketName(e.trinket)}${e.name ? ` for ${e.name}` : ''}`, 'finished'));
-    for (const s0 of meta.stepped || []) list.push(line(`🌱 ${s0.name} stepped up for ${s0.of}`, `level ${s0.level}`));
-    for (const e of (p.peril || []).filter((x) => x.heir)) list.push(line(`🌱 ${e.kin}, ${e.name}’s ${e.rel}, came of age`, ''));
-    { const n = D.pendingEvents(meta).length; if (n) list.push(line(`Matters waiting for you under ⚑`, `📜 ${n}`)); }
-    for (const lv of p.levels.slice(0, 6)) list.push(line(lv.name, `reached level ${lv.level}`));
-    if (p.levels.length > 6) list.push(line(`and ${p.levels.length - 6} more dwarves`, 'levelled up'));
-    for (const n of digNews) list.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : n.layer != null ? line(`The diggers stand before ${D.layer(n.layer).name}`, '⛏') : line('The diggers struck something', '💎'));
-    kids.push(h('div', { class: 'dv-ledger' }, ...list));
+    const chip = (c, n, name) => h('span', { class: 'dv-got' }, swatch(c), h('b', {}, f(n)), h('small', {}, name));
+    const got = [...p.bars.map((b, i) => (b >= 1 ? chip(D.LAYERS[i].color, b, D.LAYERS[i].metal) : null)), ...(p.stone || []).map((v, k) => (v >= 1 ? chip(D.STONES[k].color, v, D.STONES[k].name.replace('Gold-veined marble', 'Gold-vein')) : null)), p.gems >= 1 ? h('span', { class: 'dv-got' }, '💎 ', h('b', {}, f(p.gems)), h('small', {}, 'Gems')) : null].filter(Boolean);
+    // the news that matters most comes first; four lines at most, the rest is in the full list
+    const news = [], say = (ic, t, w, bad) => news.push({ ic, t, w, bad }), names = (a) => (a.length > 2 ? `${a[0]} and ${a.length - 1} others` : a.join(' and '));
+    const won = p.raids.filter((q) => q.win), lost = p.raids.filter((q) => !q.win), per = p.peril || [];
+    const dead = [...per.filter((e) => e.dead).map((e) => e.name), ...p.raids.flatMap((q) => q.dead || [])], hurt = [...per.filter((e) => e.name && !e.dead && !e.old && !e.heir && !e.mark && !e.repelled && !e.banished && e.event !== 'horror').map((e) => e.name), ...p.raids.flatMap((q) => q.hurt || [])];
+    if (dead.length) say('✝', `${names(dead)} died`, 0, true);
+    if (lost.length) say('🛡', `${lost.length} raid${lost.length > 1 ? 's' : ''} got through: ${f(lost.reduce((a, q) => a + q.lost, 0))} gold stolen`, 1, true);
+    { const ways = digNews.filter((n) => n.layer != null); if (ways.length) say('⛏', `The way to ${D.layer(ways[0].layer).name}${ways.length > 1 ? ` and ${ways.length - 1} more layer${ways.length > 2 ? 's' : ''}` : ''} is ready to break open`, 1); }
+    for (const n of digNews) if (n.rune) say('ᚱ', `${D.RUNE[n.rune].name} is finished`, 3);
+    for (const a of (p.artifacts || [])) { const art = meta.artifacts.find((q) => q.id === a); if (art) say('✨', `A legendary ${art.item.toLowerCase()}: ${art.name}`, 1); }
+    for (const id of p.relics) say('✦', `Relic found: ${D.RELICS.find((q) => q.id === id).name}`, 2);
+    for (const e of per) if (e.banished || e.repelled || e.event) say('⚠', unsaid(perilText(e)), 2, !e.banished && !e.repelled);
+    for (const e of (p.built || [])) say('🏗', unsaid(buildText(e)), 2);
+    if (p.tales) { const n = (p.tales.returned || []).length; if (n) say('🧭', n > 1 ? `${n} parties came home` : `${names(p.tales.returned[0].names)} came home`, 3); }
+    if (hurt.length) say('🩹', `${names([...new Set(hurt)])} wounded, resting`, 3, true);
+    if (p.away > p.secs + 60) say('📦', `The storerooms were full after ${D.fmtDur(p.secs)}`, 3, true);
+    if (won.length) say('🛡', `${won.length} raid${won.length > 1 ? 's' : ''} driven off`, 4);
+    { const cg = (p.caravans || []).filter((c) => c.sold); if (cg.length) say('🐴', `Caravans paid ${f(cg.reduce((a, c) => a + c.gold, 0))} gold`, 4); }
+    if (p.migrants >= 1) say('🚶', `${f(p.migrants)} migrant${p.migrants >= 2 ? 's' : ''} joined`, 5);
+    if (p.levels.length) say('⭐', `${p.levels.length} hero${p.levels.length > 1 ? 'es' : ''} levelled up`, 6);
+    news.sort((a, b) => a.w - b.w);
+    const full = fullReturn(p), wait = D.pendingEvents(meta).length;
     let done = false;
     const take = () => {
       if (done) return; done = true;
-      const got = D.collect(meta);
-      digNews = digNews.filter((n) => n.layer != null); // a new layer waits to be broken into
+      const g0 = D.collect(meta); digNews = digNews.filter((n) => n.layer != null); meta.stepped = []; // told in the list
       save(); refresh();
-      if (got) { floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.4, text: `+${f(got.gold)}`, col: '#ffd34d', t: 0 }); shake = 6; haptic(30); feel.coins(feel.tapAt(), resBar.firstChild, 16); }
+      if (g0) { floats.push({ x: W / 2, y: scroller.scrollTop + VH * 0.4, text: `+${f(g0.gold)}`, col: '#ffd34d', t: 0 }); shake = 6; haptic(30); feel.coins(feel.tapAt(), resBar.firstChild, 16); }
     };
-    kids.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { take(); close(); showNews(); } }, 'Collect')));
-    const close = sheet('While you were away', h('div', {}, ...kids), { onClose: () => { collectBtn.hidden = !meta.pending; } });
+    const bad = wentBadly(p);
+    const close = sheet(null, h('div', { class: 'dv-back' },
+      h('p', { class: 'dv-motto' + (bad ? ' loss' : '') }, bad ? D.SAYING_LOSS : 'By pick and hammer!'),
+      h('p', { class: 'hint' }, `Mined and sold in ${D.fmtDur(p.away)}${p.horn ? ', with the war horn' : ''}`), h('div', { class: 'big-result' }, total),
+      news.length ? h('ul', { class: 'dv-news' }, ...news.slice(0, 4).map((n) => h('li', { class: n.bad ? 'bad' : '' }, h('span', {}, n.ic), n.t))) : null,
+      got.length ? h('div', { class: 'dv-gots' }, ...got) : null,
+      h('details', { class: 'dv-fold' }, h('summary', {}, `Everything that happened${news.length > 4 ? ` (${news.length - 4} more)` : ''}`), h('div', { class: 'dv-ledger' }, ...full)),
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary dv-take', style: { '--c': 'var(--dwarf)' }, onclick: () => { take(); close(); showNews(); } }, 'Collect')),
+      wait ? h('p', { class: 'hint' }, `${wait} matter${wait > 1 ? 's wait' : ' waits'} for your word, under the flag.`) : null), { onClose: () => { collectBtn.hidden = !meta.pending; } });
+  }
+  // the whole list, as it was
+  function fullReturn(p) {
+    const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b)), out = [];
+    for (const q of p.raids) { out.push(line(`${q.great ? 'A great host: ' : ''}${q.foe}`, q.win ? 'driven off' : `−${f(q.lost)} gold`)); for (const n of (q.dead || [])) out.push(line(`${n} fell in battle`, '✝')); for (const n of (q.hurt || [])) out.push(line(`${n} wounded in battle`, 'resting')); if (q.captured) out.push(line('Captives taken', `${q.captured}`)); }
+    for (const e of (p.peril || [])) out.push(line(unsaid(perilText(e)), e.dead ? '✝' : ''));
+    for (const e of (p.built || [])) out.push(line(unsaid(buildText(e)), '🏗'));
+    for (const id of p.relics) { const q = D.RELICS.find((z) => z.id === id); out.push(line(`Relic: ${q.name}`, D.RELIC_TEXT[q.stat](q.v))); }
+    for (const a of (p.artifacts || [])) { const q = meta.artifacts.find((z) => z.id === a); if (q) out.push(line(`${q.name}, a ${q.item.toLowerCase()} by ${q.maker}`, D.ART_TEXT[q.stat](q.v))); }
+    if (p.migrants > 0) out.push(line('Migrants joined the companies', f(p.migrants)));
+    for (const [id, n] of Object.entries(p.crafted || {})) if (n > 0) out.push(line(`Crafted: ${D.GOOD[id].name.toLowerCase()}`, f(n)));
+    if (p.masterworks) out.push(line('Of them masterworks', f(p.masterworks)));
+    for (const c of (p.caravans || [])) out.push(line(`Caravan: ${D.PEOPLE[c.pid].short}${c.joined ? ` · ${c.joined} joined the clan` : ''}`, c.sold ? `${f(c.sold)} goods, +${f(c.gold)}${c.gems ? ` · ${c.gems} gems` : ''}` : 'bought nothing'));
+    { const b = (p.books || []).reduce((a, q) => a + q, 0); if (b > 0) out.push(line('Books written', f(b))); }
+    if (p.tales) { for (const a of p.tales.auto || []) out.push(line(a.title, 'decided without you')); for (const q of p.tales.returned || []) out.push(line(`${q.names.join(', ')}: ${q.name}`, RESULT_WORD[q.result] || 'a hard road')); for (const q of p.tales.ravens || []) out.push(line(`Your raven to ${q.name}`, q.ok ? 'found them' : 'did not come back')); }
+    for (const e of p.trinkets || []) out.push(line(`💍 ${D.trinketName(e.trinket)}${e.name ? ` for ${e.name}` : ''}`, 'finished'));
+    for (const q of meta.stepped || []) out.push(line(`🌱 ${q.name} stepped up for ${q.of}`, `level ${q.level}`));
+    for (const q of p.levels) out.push(line(q.name, `level ${q.level}`));
+    for (const n of digNews) out.push(n.rune ? line('Rune finished', D.RUNE[n.rune].name) : n.layer != null ? line(`The wall before ${D.layer(n.layer).name}`, '⛏') : line('The diggers struck something', '💎'));
+    return out.length ? out : [h('p', { class: 'hint' }, 'A quiet time. Nothing else happened.')];
   }
   function showNews() {
     digNews = digNews.filter((q) => q.layer == null || q.layer < meta.depth);
@@ -3020,7 +3036,7 @@ export function mount(view, params, ui) {
   function newLayerSheet(n) {
     meta.walls = (meta.walls || []).filter((w) => w.layer !== n.layer); save();
     sheet(`Broke through into ${D.layer(n.layer).name}!`, h('div', {},
-      h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
+      n.layer >= D.DEEP_FOES ? null : h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${D.layer(n.layer).metal} veins glitter in the dark. A new shaft is open.`),
       n.layer >= D.DEEP_FOES ? h('p', { class: 'dv-motto dark' }, D.SAYING_STIR) : null,
       n.layer >= D.DEEP_FOES ? h('p', { class: 'hint' }, `${D.layer(n.layer).foes.join(', ')} prowl these depths. Look to your Guardhouse.`) : null,
@@ -3038,34 +3054,10 @@ export function mount(view, params, ui) {
             h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => {
               c2();
               const c3 = sheet(`A new hold beneath ${m.name}`, founderForm({ askHold: true, holdNot: Object.values(meta.holdNames || {}), intro: 'Name the new hold and choose its founder. Their specialty shapes this hold; your old founders stay on as veterans of the clan.', confirm: 'Set out', onDone: (f0) => {
-                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); save(); fit(); refresh(); scroller.scrollTop = Math.round(UP * U); toast(`By pick and hammer! ${meta.founder.name} founds ${D.holdName(meta)} beneath ${m.name}.`, 3000);
+                c3(); D.foundHold(meta, m.id, f0); veinCache.clear(); digNews = []; if (building) setBuild(false); closeAll(); save(); fit(); refresh(); scroller.scrollTop = Math.round(UP * U); toast(`By pick and hammer! ${meta.founder.name} founds ${D.holdName(meta)} beneath ${m.name}.`, 3000);
               } }));
             } }, 'Choose a founder'))));
       } }, h('b', {}, m.name), h('small', {}, m.desc)))));
-  }
-  function showHelp() {
-    sheet('How to play', h('div', { class: 'sb-help' },
-      h('p', {}, h('b', {}, 'Your hold works without you. '), 'Dwarves mine every open shaft and the ore is sold for gold. Come back once or twice a day, collect the haul, spend it and leave.'),
-      h('p', {}, h('b', {}, 'The lift '), 'at the right edge takes you between the peak, the hall, the rooms and the mines. Tap a stop, or hold and drag to ride past every layer. The mines glow when a rich vein or a wall waits there.'),
-      h('p', {}, h('b', {}, 'Storerooms '), 'decide how long the hold keeps working while you’re away. Build them up until they cover the time between your visits.'),
-      h('p', {}, h('b', {}, 'Where miners dig. '), 'Gold always counts your miners as if placed for the most of it. Every shaft also brings up ore for bars and stone on its own, more with each level. Where the miners dig decides which ore they add to that. Set a shaft’s crew, favour a metal at the smelter, or tap “Focus on this dig”. Tap “Save for this” on a room or a shaft and the crafters leave its bars alone while the miners work on what it still lacks, then go back to their places. A shaft’s output doubles at levels 10, 20 and 30. Upgrading a shaft never moves anyone: tap “Move miners here” to fill its new places.'),
-      h('p', {}, h('b', {}, 'Dig deeper. '), 'Each new layer has richer ore. Digs cost gold and bars of the metal above, and take real time: minutes at first, days and then weeks further down.'),
-      h('p', {}, h('b', {}, 'Bars and stone. '), 'Bars come from the Smelter. Building stone comes up with the ore, so deeper shaft levels and more miners bring more of it. Rooms need bars and stone as well as gold: grey stone at first, then sandstone, white and green marble, and gold-veined marble from the deepest layers.'),
-      h('p', {}, h('b', {}, 'Heroes and companies. '), `You can have up to ${D.MAX_HEROES} named heroes. To grow beyond that, the Guild Hall charters companies: many workers in one trade, led by a hero master. Companies grow into guilds, choose perks as they rise, and migrants join them on their own while there are beds, food and ale.`),
-      h('p', {}, h('b', {}, 'Dwarves '), 'have one of five trades: miners dig the ore (and turn up stone, gems and relics), smiths smelt bars and craft goods, farmers grow food and brew ale, guards fight off raids and keep the cells, and skalds sing in the tavern, charm traders and write books. They level up over time, even while you’re away.'),
-      h('p', {}, h('b', {}, 'Raids. '), 'Goblins, kobolds and cave spiders raid the upper halls; worse things come from below. Raids vary in size, from a handful to a great host. Your defense sets the odds of driving each one off: every Guardhouse level, guard and ward tips them further your way. Won fights bring loot and sometimes a captive; lost ones cost gold and wound your heroes.'),
-      h('p', {}, h('b', {}, 'Captives. '), 'Prisoners in the Jail make raids weaker. In the Watch tab you can question them, pressing for a little (likely) or everything (unlikely, and they may die), or put them to death to lift spirits. Guards make questioning work and stop prison breaks.'),
-      h('p', {}, h('b', {}, 'Wounds and the fallen. '), 'Heroes can be hurt in raids, tavern brawls, prison breaks and dangerous work, and a grave wound can kill. The Infirmary heals them faster and saves lives; armor and sheltering protect your best. The Tombs keep the fallen and their deeds, and honored ancestors lift spirits, while the unburied weigh on them.'),
-      h('p', {}, h('b', {}, 'War horn. '), `Sound it every few hours and every hand works a double shift: twice the gold, bars, stone and gems for ${Math.round(D.hornHaulSecs(meta) / 60)} minutes, even if you close the game. Rich veins sometimes appear while you watch: strike one five times for a bonus.`),
-      h('p', {}, h('b', {}, 'Crafting and trade. '), 'Smiths in the Craft Hall turn bars into goods. Caravans from human kingdoms, dwarven kingdoms and elven realms visit on their own, buy what they like and pay on the spot. Trading earns their favor, with better prices and special perks.'),
-      h('p', {}, h('b', {}, 'Tavern. '), 'Ale and the skalds’ songs lift spirits, which speeds up everything. Their songs also win favor with traders.'),
-      h('p', {}, h('b', {}, 'Library. '), 'Skalds write books. A well-stocked library makes every dwarf learn faster and lets new dwarves arrive already skilled.'),
-      h('p', {}, h('b', {}, 'Museum. '), 'Master smiths sometimes forge legendary artifacts. Put them on display for permanent bonuses.'),
-      h('p', {}, h('b', {}, 'Jail. '), 'Raiders captured in battle give away their kin’s plans: each prisoner makes raids weaker.'),
-      h('p', {}, h('b', {}, 'Gatehouse and Great Hall. '), 'Build them up stage by stage into colossal columns, statues and gates of starsilver. They strengthen defenses, lift spirits and awe visiting traders.'),
-      h('p', {}, h('b', {}, 'The Nameless Things. '), 'From the Sunken Ruins down, horrors come up from the deep. The dwarves give each one a name, since none dare speak its true one. A horror hunts your most famous hero; a strong hero may drive it off, and one driven off three times is banished forever.'),
-      h('p', {}, h('b', {}, 'Runes and relics '), 'are permanent bonuses that you keep forever.'),
-      h('p', {}, h('b', {}, 'New holds. '), `Once you reach ${D.layer(D.PRESTIGE_DEPTH - 1).name}, you can found a new hold on another mountain for renown, which makes every hold after stronger.`)));
   }
 
   // ----- horn -----
@@ -3125,8 +3117,7 @@ export function mount(view, params, ui) {
     renderRes(); renderHorn(); renderVein();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }
     if ((saveT += dt) >= 5) { saveT = 0; save(); }
-    flushStepped();
-    honorNews(HN.honorTick(meta));
+    if (!meta.pending) { flushStepped(); honorNews(HN.honorTick(meta)); } // while the haul waits, the return tells it
   }, 500);
   const onVis = () => {
     if (document.hidden) { save(); keepPlace(); return; }
@@ -3145,7 +3136,7 @@ export function mount(view, params, ui) {
     sheet('Welcome to Deepdelve', h('div', {},
       h('p', { class: 'dv-motto' }, 'By pick and hammer!'),
       h('p', { class: 'hint' }, `${meta.founder.name} has struck the first copper vein beneath Greyhorn. The guide at the bottom of the screen will show you what to build first. The hold keeps working while you’re away.`),
-      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'By pick and hammer!'))));
+      h('div', { class: 'row' }, h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => document.querySelector('.scrim')?.click() }, 'Begin'))));
   } else {
     if (!meta.welcomed) { meta.welcomed = true; save(); }
     if (meta.pending) showAway();

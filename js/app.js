@@ -318,7 +318,7 @@ function notifyGroup() {
       n.on ? item('Quiet hours', `Nothing between ${hr(n.from)} and ${hr(n.to)}: it waits until morning`, toggle(n.quiet, (v) => { setNotify({ quiet: v }); draw(); })) : null,
       n.on && n.quiet ? item('Quiet from', null, miniStep(n.from, 0, 23, hr, (v) => { setNotify({ from: v }); draw(); })) : null,
       n.on && n.quiet ? item('Quiet until', null, miniStep(n.to, 0, 23, hr, (v) => { setNotify({ to: v }); draw(); })) : null,
-      n.on ? item('Coming up', next.length ? next.map((x) => `${when(x.at)} · ${x.title}`).join('\n') : 'Nothing planned right now. Choose what each game tells you in its own settings (Deepdelve: Hold › Settings).', h('span')) : null,
+      n.on ? item('Coming up', next.length ? next.map((x) => `${when(x.at)} · ${x.title}`).join('\n') : 'Nothing planned right now. Choose what each game tells you in its own settings (Deepdelve: tap ? at the top).', h('span')) : null,
     );
   };
   draw();
@@ -341,7 +341,7 @@ function confirmReset() {
 
 // Bump with every release: the first launch after an update backs up the save on
 // the phone and asks the player to export a copy somewhere safe.
-const APP_VERSION = '2026.12.29-2';
+const APP_VERSION = '2026.12.29-3';
 function checkUpdate() {
   const prev = store.get('appVersion', null);
   if (prev === APP_VERSION) return;
