@@ -34,7 +34,7 @@ export const VALUE_GROWTH = 1.1;
 // gently richer for the first six layers, then much richer in the deep (year-scale goals)
 export const layerValue = (i) => Math.pow(VALUE_GROWTH, Math.min(i, 5)) * Math.pow(1.6, Math.max(0, i - 5));
 // time to dig open layer i (seconds)
-const DIG_TIMES = [0, 600, 1800, 86400, 5 * 86400, 12 * 86400, 21 * 86400, 40 * 86400, 70 * 86400];
+const DIG_TIMES = [0, 180, 900, 86400, 5 * 86400, 12 * 86400, 21 * 86400, 40 * 86400, 70 * 86400];
 export function digTimeBase(i) {
   if (i < DIG_TIMES.length) return DIG_TIMES[i];
   return 90 * 86400 * Math.pow(1.3, i - DIG_TIMES.length);
@@ -54,6 +54,7 @@ export const ORE_PER_MINER = 5;   // ore per hour for one miner at a level-0 sha
 export const ECON = {
   cart: 0.5,        // each shaft level: carts and winches bring up this much ore an hour on their own…
   cartDepth: 1.6,   // …more in each deeper shaft
+  haul: 6,          // …and at least this much an hour per level for the furnaces and the masons (it adds no gold)
   gemLv: 0.5,       // each Gem Caverns level: +50% of its first level's gems
   goldScale: 0.42,  // gold per ore, before layer value and bonuses…
   goldEarly: 0.75,  // …but more in a young hold, easing down to goldScale between these depths
@@ -62,9 +63,9 @@ export const ECON = {
   shaftC0: 2, shaftGrow: 1.36, // shaft prices in gold: base, and growth per level…
   shaftBar: 5, shaftBarGrow: 1.7, // …plus bars of the shaft's own metal for its props, rails and winches
   // rooms whose every level is a real step: fewer levels, each worth having, paid largely in bars and stone
-  grow: { forge: 1.5, tavern: 1.5, workshop: 1.5, depot: 1.5 }, // gold price growth per level (others 1.065)
+  grow: { forge: 1.75, tavern: 1.75, workshop: 1.75, depot: 1.75 }, // gold price growth per level (others 1.065)
   c0: { forge: 20, tavern: 12, workshop: 100, depot: 40 },     // gold base prices
-  matBars: 30, matStone: 250, matGrow: 1.75, // their bars and stone: base, and growth per level
+  matBars: 30, matStone: 250, matGrow: 1.3, // their bars and stone: base, and growth per level
   matMetal: 2,      // a deeper metal every this many levels (the finest rooms want your newest bars)
   forge: 0.08,      // each Forge level: +8% gold
   smith: 0.015, smithCap: 40, // each smith (hero or hands' worth): +1.5% gold, up to 40 smiths
@@ -81,6 +82,8 @@ export const goldScaleAt = (depth) => ECON.goldEarly + (ECON.goldScale - ECON.go
 export const shaftMult = (L) => 1 + ECON.shaftLv * L; // each level: every miner in the shaft digs this much more
 // ore a shaft brings up an hour without any miners: its carts, winches and cut galleries, more with every level
 export const cartOre = (i, L) => ECON.cart * L * Math.pow(ECON.cartDepth, i);
+// …and what they bring to the furnaces and the masons, so no metal or stone waits for miners to be moved
+export const haulOre = (i, L) => Math.max(cartOre(i, L), ECON.haul * L);
 // every shaft's carts turn up gems with every level, wherever the miners are; the Gem Caverns most of all
 export const GEM_W = { caverns: 0.5, other: 0.12 };
 export const shaftGemsH = (meta, i) => { const L = meta.shafts[i] || 0; return L ? (i === 2 ? GEM_W.caverns : GEM_W.other) * 0.05 * (1 + ECON.gemLv * (L - 1)) * shaftMult(L) : 0; };
@@ -105,7 +108,7 @@ export const STONES = [
 ];
 // stone brought up per ore, by layer: [grey, sand, white, green, gold-veined]
 // stone per ore by layer: [grey, sandstone, white marble, green marble, gold-veined marble]
-const STONE_YIELD = [[3, 0, 0, 0, 0], [1.5, 1, 0, 0, 0], [1.5, 0.6, 0, 0, 0], [1, 0.6, 0.15, 0, 0], [1, 0.5, 0.1, 0.02, 0], [1, 0.5, 0.15, 0.04, 0.01], [1, 0.5, 0.2, 0.08, 0.02], [1, 0.5, 0.25, 0.12, 0.04], [1, 0.5, 0.3, 0.15, 0.06]];
+const STONE_YIELD = [[3, 0, 0, 0, 0], [1.5, 1, 0, 0, 0], [1.5, 0.6, 0, 0, 0], [1, 0.6, 0.5, 0, 0], [1, 0.5, 0.4, 0.2, 0], [1, 0.5, 0.5, 0.4, 0.15], [1, 0.5, 0.6, 0.7, 0.3], [1, 0.5, 0.8, 1, 0.5], [1, 0.5, 1, 1.2, 0.7]];
 export const stoneYield = (i) => STONE_YIELD[Math.min(i, STONE_YIELD.length - 1)];
 
 // ---------- Rooms ----------
@@ -386,7 +389,7 @@ export function adoptFounder(meta, f) {
 
 // ---------- New game ----------
 export const VERSION = 2;
-export const START_GOLD = 60, START_COPPER = 60, START_STONE = 150;
+export const START_GOLD = 80, START_COPPER = 60, START_STONE = 150;
 export function newMeta(rand = Math.random, founder = null, carry = null) {
   const t = now();
   const m = {
@@ -543,7 +546,7 @@ export function rates(meta) {
   const goldOreH = meta.shafts.map((L, i) => (gCrew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * shaftDouble(L) * mineMult * global);
   // the ore for the furnaces and the masons follows where the miners actually work
   const place = placeMiners(meta, morale, base), { crew, idle: idleMiners } = place;
-  const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + cartOre(i, L)) * shaftDouble(L) * mineMult * global);
+  const oreH = meta.shafts.map((L, i) => (crew[i] * ORE_PER_MINER * shaftMult(L) + haulOre(i, L)) * shaftDouble(L) * mineMult * global);
   const ore = oreH.map((o) => o / 3600);
   const totalOreH = oreH.reduce((a, b) => a + b, 0);
   // the smelter: bars from ore (it uses slag and offcuts, so gold isn't reduced)
@@ -976,10 +979,19 @@ export function soundHorn(meta) {
 // a glittering vein (only while watching): a couple of minutes of output and maybe gems
 // a rich vein: twenty minutes of what the mines bring in (gold, bars and stone), and often gems
 export const VEIN_SECS = 1200;
+// a young hold's veins are far richer and come more often, fading as the hold earns its first gold
+export const VEIN_YOUNG = { boost: 12, fade: 3500, until: 10000 };
+const holdGold = (meta) => meta.stats.goldHold ?? meta.stats.goldEarned ?? 0;
+export const veinBoost = (meta) => 1 + VEIN_YOUNG.boost / (1 + (holdGold(meta) / VEIN_YOUNG.fade) ** 2);
+// seconds until the next vein shows (first: the first one after opening the hold)
+export function veinGap(meta, first = false, rand = Math.random) {
+  const [a, b] = holdGold(meta) < VEIN_YOUNG.until ? (first ? [30, 30] : [90, 90]) : (first ? [60, 120] : [240, 180]);
+  return a + rand() * b;
+}
 // (while the war horn sounds, the mines work double, and so does the vein)
 export function tapVein(meta, rand = Math.random) {
   const r = rates(meta);
-  const horn = hornLeft(meta) > 0, x = horn ? 2 : 1, secs = VEIN_SECS * x;
+  const horn = hornLeft(meta) > 0, x = horn ? 2 : 1, secs = VEIN_SECS * x * veinBoost(meta);
   const gold = r.gold * secs;
   const gems = (rand() < 0.5 ? 1 + Math.floor(rand() * (1 + meta.depth / 3)) : 0) * x;
   let bars = 0, stone = 0;
