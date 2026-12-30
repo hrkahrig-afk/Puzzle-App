@@ -1043,6 +1043,7 @@ body.dv-fs:has(.scrim) #toasts { top: calc(14px + env(safe-area-inset-top)); bot
 .dv-deal.wait:disabled { border-color: var(--border); }
 .dv-deal.wait .short { color: var(--wrong); }
 .dv-deal.aimed { background: color-mix(in srgb, var(--dwarf) 20%, var(--bg)); }
+.dv-state { flex: 0 0 46%; align-self: stretch; display: flex; align-items: center; justify-content: center; } /* as wide as the price it stands in for */
 .dv-unaim { flex: none; margin-right: 8px; font-size: 13.5px; }
 .dv-card .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .dv-card > .dv-row > b + small { flex: none; max-width: 50%; }

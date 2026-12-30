@@ -1580,10 +1580,11 @@ export function mount(view, params, ui) {
       secsEl.hidden = !sec;
       secsEl.replaceChildren(...(sec ? BOOK : []).map(([id, l]) => h('button', { class: 'dv-sec' + (id === sec ? ' on' : ''), onclick: () => { store.set('dv:sec:book', id); body.scrollTop = 0; renderPage(); } }, l)));
     }
-    const y = body.scrollTop;
+    const y = body.scrollTop, held = () => (page === 'list' && listOrder && listOrder.last ? body.querySelector(`[data-key="${listOrder.last}"]`) : null), was = held(), top0 = was && was.offsetTop;
     body.replaceChildren(...[own ? null : tutorialCard(), pageContent(sec)].filter(Boolean));
     if (own) { const k = page === 'layer' ? 'shaft' : page, id = argOf(), ready = page !== 'dig' && D.isAim(meta, k, id) && offer(k, id, 1).ok; fill(footEl, ready ? h('button', { class: 'btn btn-soft dv-unaim', onclick: stopAim }, '🎯 Stop saving') : null, footOf()); }
-    body.scrollTop = y;
+    const now = was && held();
+    body.scrollTop = y + (now ? now.offsetTop - top0 : 0); // the row tapped last stays under the finger, even when others grew
   }
   function pageContent(sec) {
     switch (page) {
@@ -1738,13 +1739,14 @@ export function mount(view, params, ui) {
   function listPage() {
     const all = [...D.ROOMS.map((R1) => offer('room', R1.id)), ...meta.shafts.map((_, i) => i).filter((i) => i < shutFrom()).map((i) => offer('shaft', i))], key = (o) => o.k + o.id;
     const val = (o) => { const g = gainOf(o.k, o.id); return g ? g.abs : 0; };
+    const tall = new Map(listOrder ? [...body.querySelectorAll('.dv-row2')].map((e) => [e.dataset.key, e.offsetHeight]) : []); // a row never shrinks while the list is open
     const row = (o) => { const lv = o.k === 'shaft' ? meta.shafts[o.id] : meta.rooms[o.id], g = gainTxt(gainOf(o.k, o.id));
-      return h('div', { class: 'dv-item dv-row2', style: { '--m': o.k === 'shaft' ? D.layer(o.id).color : 'transparent' } }, h('button', { class: 'lbl', onclick: () => (o.k === 'shaft' ? openLayer(o.id) : openRoom(o.id)) }, h('b', {}, o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name), h('span', { class: 'dv-lv' }, o.k === 'room' && D.ROOM[o.id].grand ? `Stage ${lv}` : lv ? `Lv ${lv}` : 'New'), h('small', { class: g ? 'dv-gain' : '' }, g ? g.replace(/ \(.*/, '') : o.k === 'room' ? firstLine(D.ROOM[o.id].desc)[0] : 'More room for miners')), o.none ? h('small', { class: 'dv-dim' }, o.c.building ? 'Being built' : o.c.max ? 'Complete' : 'Locked') : dealBtn(o)); };
+      return h('div', { class: 'dv-item dv-row2', 'data-key': key(o), onpointerdown: () => { listOrder.last = key(o); }, style: { minHeight: tall.has(key(o)) ? `${tall.get(key(o))}px` : '', '--m': o.k === 'shaft' ? D.layer(o.id).color : 'transparent' } }, h('button', { class: 'lbl', onclick: () => (o.k === 'shaft' ? openLayer(o.id) : openRoom(o.id)) }, h('b', {}, o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name), h('span', { class: 'dv-lv' }, o.k === 'room' && D.ROOM[o.id].grand ? `Stage ${lv}` : lv ? `Lv ${lv}` : 'New'), h('small', { class: g ? 'dv-gain' : '' }, g ? g.replace(/ \(.*/, '') : o.k === 'room' ? firstLine(D.ROOM[o.id].desc)[0] : 'More room for miners')), o.none ? h('small', { class: 'dv-dim dv-state' }, o.c.building ? 'Being built' : o.c.max ? 'Complete' : 'Locked') : dealBtn(o)); };
     // the order stays as it was when the list was opened: nothing moves under a finger that taps again
     if (!listOrder) { const by = (a, b) => val(b) - val(a), can = all.filter((o) => !o.none); listOrder = { yes: can.filter((o) => o.ok).sort(by).map(key), no: can.filter((o) => !o.ok).sort(by).map(key) }; }
     const known = new Set([...listOrder.yes, ...listOrder.no]); for (const o of all) if (!o.none && !known.has(key(o))) listOrder.no.push(key(o));
     const at = new Map(all.map((o) => [key(o), o])), rows = (keys) => keys.map((k) => at.get(k)).filter(Boolean), yes = rows(listOrder.yes), no = rows(listOrder.no);
-    return h('div', {}, h('div', { class: 'dv-qty-row' }, qtyPick()), h('div', { class: 'dv-head' }, h('span', {}, `You can buy now · ${all.filter((o) => o.ok).length}`)), ...yes.map(row), no.length ? h('div', { class: 'dv-head' }, h('span', {}, no.some((o) => !o.none && o.n <= 1) ? 'Not yet: tap a price to save for it' : 'Not yet')) : null, ...no.map(row));
+    return h('div', {}, h('div', { class: 'dv-qty-row' }, qtyPick()), h('div', { class: 'dv-head' }, h('span', {}, `You can buy now · ${all.filter((o) => o.ok).length}`)), ...yes.map(row), no.length ? h('div', { class: 'dv-head' }, h('span', {}, no.some((o) => o.ok) ? 'Orange can be bought by now' : no.some((o) => !o.none && o.n <= 1) ? 'Not yet: tap a price to save for it' : 'Not yet')) : null, ...no.map(row));
   }
   // a purchase that makes no sound of its own gets the plain one
   let answered = false;
@@ -2994,7 +2996,7 @@ export function mount(view, params, ui) {
     const bad = wentBadly(p);
     const close = sheet(null, h('div', { class: 'dv-back' },
       h('p', { class: 'dv-motto' + (bad ? ' loss' : '') }, bad ? D.SAYING_LOSS : 'By pick and hammer!'),
-      h('p', { class: 'hint' }, p.away > p.secs + 60 ? `Mined and sold in ${D.fmtDur(p.secs)} of ${D.fmtDur(p.away)}: then the storerooms were full` : `Mined and sold in ${D.fmtDur(p.away)}${p.horn ? ', with the war horn' : ''}`), h('div', { class: 'big-result' }, total),
+      h('p', { class: 'hint' }, p.away > p.secs + 60 ? `Mined and sold in ${D.fmtDur(p.secs)} of ${D.fmtDur(p.away)}${p.horn ? ', with the war horn' : ''}: then the storerooms were full` : `Mined and sold in ${D.fmtDur(p.away)}${p.horn ? ', with the war horn' : ''}`), h('div', { class: 'big-result' }, total),
       news.length ? h('ul', { class: 'dv-news' }, ...news.slice(0, 4).map((n) => h('li', { class: n.bad ? 'bad' : '' }, h('span', {}, n.ic), n.t))) : null,
       got.length ? h('div', { class: 'dv-gots' }, ...got) : null,
       h('details', { class: 'dv-fold' }, h('summary', {}, `Everything that happened${news.length > 4 ? ` (${news.length - 4} more)` : ''}`), h('div', { class: 'dv-ledger' }, ...full)),
