@@ -1493,7 +1493,7 @@ export function mount(view, params, ui) {
     if (k === 'shaft') {
       const b = D.shaftBulk(meta, id, q), none = q === 'max' && !b.n, sb = D.shaftBars(id, meta.shafts[id]);
       const n = none ? 1 : b.n, gold = none ? D.shaftCost(id, meta.shafts[id]) : b.cost, bars = none ? sb.bars : b.bars;
-      return { k, id, n, ok: !none && b.ok, pieces: piecesOf(gold, arr(D.NAMED_LAYERS, sb.metal, bars), []), buy: () => { oneMax(q); return buyShaft(id, n); } };
+      return { k, id, n, ok: !none && b.ok, pieces: piecesOf(gold, arr(D.NAMED_LAYERS, sb.metal, bars), []), gold, buy: () => { oneMax(q); return buyShaft(id, n); } };
     }
     const c = D.canUpgradeRoom(meta, id);
     if (c.locked || c.max || c.building) return { k, id, none: true, c };
@@ -1501,13 +1501,13 @@ export function mount(view, params, ui) {
     const bars = one ? arr(D.NAMED_LAYERS, c.bc && c.bc.metal, c.bc && c.bc.bars) : b.bars, stone = one ? arr(5, c.sc && c.sc.type, c.sc && c.sc.n) : (b.stone || []);
     const pieces = piecesOf(one ? c.gold : b.gold, bars, stone);
     const ok = one ? c.ok : pieces.every((p) => p.have >= p.n);
-    return { k, id, n, ok, pieces, secs: one ? c.secs : 0, why: c.why, c, buy: () => { oneMax(q); const got = buyRoom(id, n); if (got && D.buildOf(meta, id)) toast(`The builders start on the ${D.ROOM[id].name}: ${D.fmtDur(D.buildOf(meta, id).secs)}.`, 2600); return got; } };
+    return { k, id, n, ok, gold: one ? c.gold : b.gold, pieces, secs: one ? c.secs : 0, why: c.why, c, buy: () => { oneMax(q); const got = buyRoom(id, n); if (got && D.buildOf(meta, id)) toast(`The builders start on the ${D.ROOM[id].name}: ${D.fmtDur(D.buildOf(meta, id).secs)}.`, 2600); return got; } };
   }
   const trim0 = (n) => f(n).replace(/(\.\d*?)0+(?=\D|$)/, '$1').replace(/\.(?=\D|$)/, ''); // 5.50K -> 5.5K
   const costEls = (o) => o.pieces.map((p) => h('span', { class: 'dv-pc' + (p.have < p.n ? ' short' : '') }, swatch(p.c), trim0(p.n), p.name === 'gold' ? '' : h('small', {}, p.short || p.name)));
   const priceEls = (o) => o.pieces.map((p) => h('span', { class: 'dv-pc' + (p.have < p.n ? ' short' : '') }, swatch(p.c), trim0(p.n), p.name !== 'gold' ? ` ${p.name}` : ''));
   const shortTxt = (o) => { const s0 = o.pieces.filter((p) => p.have < p.n); return s0.length ? `${s0.map((p) => `${f(p.n - p.have)} ${p.name}`).join(', ')} short` : (o.why || ''); };
-  const gainOf = (k, id) => (k === 'shaft' ? nextGain('s' + id, () => { meta.shafts[id]++; }, () => { meta.shafts[id]--; }) : GAIN_ROOMS.has(id) ? nextGain('r' + id, () => { meta.rooms[id]++; }, () => { meta.rooms[id]--; }) : null);
+  const gainOf = (k, id, n = 1) => (k === 'shaft' ? nextGain(`s${id}:${n}`, () => { meta.shafts[id] += n; }, () => { meta.shafts[id] -= n; }) : GAIN_ROOMS.has(id) ? nextGain(`r${id}:${n}`, () => { meta.rooms[id] += n; }, () => { meta.rooms[id] -= n; }) : null);
   const gainShort = (g) => (g && g.abs > 0.05 ? `${gainNum(g)}/h` : '');
   // the one upgrade button: buys when it can, and saves up when it cannot
   function dealBtn(o, big) {
@@ -1739,12 +1739,15 @@ export function mount(view, params, ui) {
   let listOrder = null; // sorted afresh each time the list is opened or another amount is picked
   function listPage() {
     const all = [...D.ROOMS.map((R1) => offer('room', R1.id)), ...meta.shafts.map((_, i) => i).filter((i) => i < shutFrom()).map((i) => offer('shaft', i))], key = (o) => o.k + o.id;
-    const val = (o) => { const g = gainOf(o.k, o.id); return g ? g.abs : 0; };
+    // most effective first: what holds the hold back, then the best mix of gain and price, then the rest.
+    // Simulated: a mix of gain and price does a little better than the biggest gain, and clearly better than the fastest payback.
+    const r = D.rates(meta), need = (o) => (o.k === 'room' && !o.none ? D.roomNeed(meta, o.id, r) : null);
+    const worth = (o) => { const g = o.none ? null : gainOf(o.k, o.id, o.n); return g && g.abs > 0.05 ? g.abs / Math.sqrt(Math.max(1, o.gold)) : 0; };
     const tall = new Map(listOrder ? [...body.querySelectorAll('.dv-row2')].map((e) => [e.dataset.key, e.offsetHeight]) : []); // a row never shrinks while the list is open
-    const row = (o) => { const lv = o.k === 'shaft' ? meta.shafts[o.id] : meta.rooms[o.id], g = gainTxt(gainOf(o.k, o.id));
-      return h('div', { class: 'dv-item dv-row2', 'data-key': key(o), onpointerdown: () => { listOrder.last = key(o); }, style: { minHeight: tall.has(key(o)) ? `${tall.get(key(o))}px` : '', '--m': o.k === 'shaft' ? D.layer(o.id).color : 'transparent' } }, h('button', { class: 'lbl', onclick: () => (o.k === 'shaft' ? openLayer(o.id) : openRoom(o.id)) }, h('b', {}, o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name), h('span', { class: 'dv-lv' }, o.k === 'room' && D.ROOM[o.id].grand ? `Stage ${lv}` : lv ? `Lv ${lv}` : 'New'), h('small', { class: g ? 'dv-gain' : '' }, g ? g.replace(/ \(.*/, '') : o.k === 'room' ? firstLine(D.ROOM[o.id].desc)[0] : 'More room for miners')), o.none ? h('small', { class: 'dv-dim dv-state' }, o.c.building ? 'Being built' : o.c.max ? 'Complete' : 'Locked') : dealBtn(o)); };
+    const row = (o) => { const lv = o.k === 'shaft' ? meta.shafts[o.id] : meta.rooms[o.id], why = need(o), g = gainTxt(gainOf(o.k, o.id, o.none ? 1 : o.n));
+      return h('div', { class: 'dv-item dv-row2', 'data-key': key(o), onpointerdown: () => { listOrder.last = key(o); }, style: { minHeight: tall.has(key(o)) ? `${tall.get(key(o))}px` : '', '--m': o.k === 'shaft' ? D.layer(o.id).color : 'transparent' } }, h('button', { class: 'lbl', onclick: () => (o.k === 'shaft' ? openLayer(o.id) : openRoom(o.id)) }, h('b', {}, o.k === 'shaft' ? D.layer(o.id).name : D.ROOM[o.id].name), h('span', { class: 'dv-lv' }, o.k === 'room' && D.ROOM[o.id].grand ? `Stage ${lv}` : lv ? `Lv ${lv}` : 'New'), h('small', { class: g && !why ? 'dv-gain' : '' }, why || (g ? g.replace(/ \(.*/, '') : '') || (o.k === 'room' ? firstLine(D.ROOM[o.id].desc)[0] : 'More room for miners'))), o.none ? h('small', { class: 'dv-dim dv-state' }, o.c.building ? 'Being built' : o.c.max ? 'Complete' : 'Locked') : dealBtn(o)); };
     // the order stays as it was when the list was opened: nothing moves under a finger that taps again
-    if (!listOrder) { const by = (a, b) => val(b) - val(a), can = all.filter((o) => !o.none); listOrder = { yes: can.filter((o) => o.ok).sort(by).map(key), no: can.filter((o) => !o.ok).sort(by).map(key) }; }
+    if (!listOrder) { const rank = new Map(all.map((o) => [key(o), need(o) ? 1e99 : worth(o)])), by = (a, b) => rank.get(key(b)) - rank.get(key(a)), can = all.filter((o) => !o.none); listOrder = { yes: can.filter((o) => o.ok).sort(by).map(key), no: can.filter((o) => !o.ok).sort(by).map(key) }; }
     const known = new Set([...listOrder.yes, ...listOrder.no]); for (const o of all) if (!o.none && !known.has(key(o))) listOrder.no.push(key(o));
     const at = new Map(all.map((o) => [key(o), o])), rows = (keys) => keys.map((k) => at.get(k)).filter(Boolean), yes = rows(listOrder.yes), no = rows(listOrder.no);
     return h('div', {}, h('div', { class: 'dv-qty-row' }, qtyPick()), h('div', { class: 'dv-head' }, h('span', {}, `You can buy now · ${all.filter((o) => o.ok).length}`)), ...yes.map(row), no.length ? h('div', { class: 'dv-head' }, h('span', {}, no.some((o) => o.ok) ? 'Orange can be bought by now' : no.some((o) => !o.none && o.n <= 1) ? 'Not yet: tap a price to save for it' : 'Not yet')) : null, ...no.map(row));
@@ -1757,7 +1760,7 @@ export function mount(view, params, ui) {
   } }, label, sub ? h('small', {}, sub) : null);
   // one more level of a shaft: a knock, sparks in the colour of its metal, and what it adds
   function buyShaft(i, n) {
-    const g = n === 1 ? gainTxt(nextGain('s' + i, () => { meta.shafts[i]++; }, () => { meta.shafts[i]--; })) : null;
+    const g = n === 1 ? gainTxt(gainOf('shaft', i)) : null;
     const x0 = D.shaftDouble(meta.shafts[i]), k = D.upgradeShaft(meta, i, n);
     if (!k) return 0;
     answered = true;

@@ -1998,6 +1998,20 @@ export function epitaph(rec) {
 export const tombCapacity = (meta) => (meta.rooms.tomb ? 4 + 4 * meta.rooms.tomb : 0);
 export const fallenHere = (meta) => (meta.fallen || []).filter((f) => f.hold === meta.holdNo);
 export function entombed(meta) { return fallenHere(meta).slice(0, tombCapacity(meta)); }
+// ---------- What is worth buying first ----------
+// What a room would put right today, in a few words, or null when it holds nothing back.
+export function roomNeed(meta, id, r = rates(meta)) {
+  switch (id) {
+    case 'farm': return r.foodFrac < 1 ? 'Food is short' : null;
+    case 'brewery': return r.aleFrac < 1 ? 'Ale is short' : null;
+    case 'guard': return raidOdds(r.defense, r.threat) < 0.7 ? 'Raids get through too often' : null;
+    case 'tomb': return unburied(meta) > 0 ? 'The fallen lie unburied' : null;
+    case 'halls': return Object.keys(meta.companies || {}).length && r.hands >= r.bunks ? 'Every bunk is taken' : null;
+    case 'storeroom': { const h = capHours(meta); return h < 12 ? `The hold stops after ${+h.toFixed(1)} h away` : null; }
+    case 'smelter': return r.barsH < r.totalOre * 1800 * 0.92 ? 'More ore comes in than it can smelt' : null;
+    default: return null;
+  }
+}
 export function unburied(meta) { return Math.max(0, fallenHere(meta).length - tombCapacity(meta)); }
 // honored ancestors lift spirits; the unburied dead weigh on them
 export function tombMorale(meta) {
