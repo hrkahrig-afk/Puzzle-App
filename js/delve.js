@@ -1264,7 +1264,7 @@ export function mount(view, params, ui) {
 
   // ----- pages: the hold itself is the menu -----
   // Tapping a room or a layer opens its place. Pages of their own are only for what is not a place.
-  let qty = store.get('dv:qty', 1);
+  let qty = 1; // how many levels a tap buys: never kept, so an old Max cannot surprise anyone
   const PAGES = {
     list: 'All upgrades', heroes: 'Heroes', journeys: 'Journeys', help: 'Help and settings', dig: 'Dig deeper',
     book: '', room: '', layer: '', // named after the hold, the room or the layer
@@ -1288,7 +1288,7 @@ export function mount(view, params, ui) {
     if (MENU.includes(p)) trail = [];
     else if (was && !(was === p && (p === 'layer' || argOf() === arg))) trail.push([was, argOf(), body.scrollTop]);
     if (p === 'book' && arg) store.set('dv:sec:book', arg);
-    if (p === 'list') listOrder = null;
+    if (p === 'list') { listOrder = null; if (!building) qty = 1; }
     setPage(p, arg);
     const here = p === 'room' ? `room:${arg}` : p;
     markSeen(advisorNeeds().filter((n) => n.at === here && !n.unread).map((n) => n.key));
@@ -1465,11 +1465,11 @@ export function mount(view, params, ui) {
     ticker.hidden = !way.length || !aimPill.hidden || building || tut || !!meta.pending;
     if (way.length) ticker.textContent = `${way[0].ic} ${way[0].t} · ${way[0].left <= 0 ? 'any time' : D.fmtDur(way[0].left)}${way.length > 1 ? `   +${way.length - 1}` : ''}`;
     collectBtn.hidden = !meta.pending;
-    const st = D.tutorialStep(meta), sig = st ? `${meta.tut}|${tutMin}|${!!(st.needs && !st.needs(meta))}` : '';
+    const st = D.tutorialStep(meta), sig = st ? `${meta.tut}|${st.title}|${tutMin}|${!!(st.needs && !st.needs(meta))}` : '';
     if (sig !== tutSig) {
       tutSig = sig;
       if (!st) tutBox.replaceChildren();
-      else if (tutMin) tutBox.replaceChildren(h('button', { class: 'dv-tutpill', onclick: () => { tutMin = false; store.set('dv:tutMin', false); tutSig = ''; renderHud(); } }, `📜 Guide · ${st.title}`));
+      else if (tutMin) tutBox.replaceChildren(h('button', { class: 'dv-tutpill', onclick: () => { tutMin = false; store.set('dv:tutMin', false); tutSig = ''; renderHud(); } }, `📜 ${st.name || 'Guide'} · ${st.title}`));
       else {
         const c = tutorialCard(), hd = c && c.querySelector('.dv-tut-head');
         if (hd) hd.insertBefore(h('button', { class: 'dv-tut-skip dv-tut-hide', onclick: () => { tutMin = true; store.set('dv:tutMin', true); tutSig = ''; renderHud(); } }, 'Hide'), hd.children[1] || null);
@@ -1487,12 +1487,13 @@ export function mount(view, params, ui) {
     return out;
   }
   // one offer for a room or a shaft, following the x1 / x10 / Max picker (or one level only)
+  const oneMax = (q) => { if (q === 'max') { qty = 1; drawBuildBar(); } }; // Max counts for one purchase, then it is one level at a time again
   function offer(k, id, q = qty) {
     const arr = (n, i, v) => { const a = Array(n).fill(0); if (v) a[i] = v; return a; };
     if (k === 'shaft') {
       const b = D.shaftBulk(meta, id, q), none = q === 'max' && !b.n, sb = D.shaftBars(id, meta.shafts[id]);
       const n = none ? 1 : b.n, gold = none ? D.shaftCost(id, meta.shafts[id]) : b.cost, bars = none ? sb.bars : b.bars;
-      return { k, id, n, ok: !none && b.ok, pieces: piecesOf(gold, arr(D.NAMED_LAYERS, sb.metal, bars), []), buy: () => buyShaft(id, n) };
+      return { k, id, n, ok: !none && b.ok, pieces: piecesOf(gold, arr(D.NAMED_LAYERS, sb.metal, bars), []), buy: () => { oneMax(q); return buyShaft(id, n); } };
     }
     const c = D.canUpgradeRoom(meta, id);
     if (c.locked || c.max || c.building) return { k, id, none: true, c };
@@ -1500,7 +1501,7 @@ export function mount(view, params, ui) {
     const bars = one ? arr(D.NAMED_LAYERS, c.bc && c.bc.metal, c.bc && c.bc.bars) : b.bars, stone = one ? arr(5, c.sc && c.sc.type, c.sc && c.sc.n) : (b.stone || []);
     const pieces = piecesOf(one ? c.gold : b.gold, bars, stone);
     const ok = one ? c.ok : pieces.every((p) => p.have >= p.n);
-    return { k, id, n, ok, pieces, secs: one ? c.secs : 0, why: c.why, c, buy: () => { const got = buyRoom(id, n); if (got && D.buildOf(meta, id)) toast(`The builders start on the ${D.ROOM[id].name}: ${D.fmtDur(D.buildOf(meta, id).secs)}.`, 2600); return got; } };
+    return { k, id, n, ok, pieces, secs: one ? c.secs : 0, why: c.why, c, buy: () => { oneMax(q); const got = buyRoom(id, n); if (got && D.buildOf(meta, id)) toast(`The builders start on the ${D.ROOM[id].name}: ${D.fmtDur(D.buildOf(meta, id).secs)}.`, 2600); return got; } };
   }
   const trim0 = (n) => f(n).replace(/(\.\d*?)0+(?=\D|$)/, '$1').replace(/\.(?=\D|$)/, ''); // 5.50K -> 5.5K
   const costEls = (o) => o.pieces.map((p) => h('span', { class: 'dv-pc' + (p.have < p.n ? ' short' : '') }, swatch(p.c), trim0(p.n), p.name === 'gold' ? '' : h('small', {}, p.short || p.name)));
@@ -1558,11 +1559,11 @@ export function mount(view, params, ui) {
   const digPieces = (c) => { const need = Array(D.NAMED_LAYERS).fill(0); for (const [m, n] of c.need) need[m] = n; return piecesOf(c.gold, need, []); };
   function digNow() { const L = D.layer(meta.depth); if (D.startDig(meta)) { answered = true; feel.snd.crack(); feel.build('The dig begins'); toast(`Digging toward ${L.name}`); save(); refresh(); } }
   function drawBuildBar() {
-    buildBar.replaceChildren(h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), 'aria-label': `Buy ${l}`, onclick: () => { qty = v; store.set('dv:qty', v); feel.snd.tick(); drawBuildBar(); renderTags(); } }, l))),
+    buildBar.replaceChildren(h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), 'aria-label': `Buy ${l}`, onclick: () => { qty = v; feel.snd.tick(); drawBuildBar(); renderTags(); } }, l))),
       h('button', { class: 'dv-listbtn', onclick: () => openPage('list') }, 'As a list'));
   }
   drawBuildBar();
-  function setBuild(v) { building = v; store.set('dv:build', v); feel.snd.tick(); haptic(8); tabSig = ''; renderHud(); renderTags(); }
+  function setBuild(v) { building = v; qty = 1; drawBuildBar(); store.set('dv:build', v); feel.snd.tick(); haptic(8); tabSig = ''; renderHud(); renderTags(); }
   // ----- full-screen pages -----
   function renderPage() {
     pageEl.hidden = !page; hud.hidden = !!page;
@@ -1780,7 +1781,7 @@ export function mount(view, params, ui) {
     if (!st) return null;
     const waiting = st.needs && !st.needs(meta);
     return h('div', { class: 'dv-tut' },
-      h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
+      h('div', { class: 'dv-tut-head' }, h('small', {}, st.final ? 'Guide' : st.name || `Guide · step ${meta.tut + 1} of ${D.TUTORIAL.length - 1}`), h('button', { class: 'dv-tut-skip', onclick: () => { D.skipGuide(meta); save(); renderBody(); } }, st.final ? '' : 'Skip guide')),
       h('b', {}, st.title), st.reward ? h('div', { class: 'dv-reward' }, `📦 ${meta.motherHold} sends +${D.rewardText(st.reward)}`) : null, h('p', {}, waiting ? `${st.text} (${st.wait || `Unlocks when you reach the ${D.layer(1).name}.`})` : st.text),
       h('div', { class: 'row' }, st.final ? h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => { meta.tut = D.TUTORIAL.length; save(); renderBody(); toast('The Deep provides.', 2200); } }, 'Got it')
         : waiting ? null : h('button', { class: 'btn btn-primary', style: { '--c': 'var(--dwarf)' }, onclick: () => showMe(st) }, 'Show me')));
@@ -1808,7 +1809,7 @@ export function mount(view, params, ui) {
       setTimeout(() => el.classList.remove('dv-pulse'), 4000);
     });
   }
-  const qtyPick = () => h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; listOrder = null; store.set('dv:qty', v); renderBody(); } }, l))));
+  const qtyPick = () => h('div', { class: 'dv-qty-wrap' }, h('small', {}, 'Buy'), h('div', { class: 'seg dv-qty' }, ...[[1, '×1'], [10, '×10'], ['max', 'Max']].map(([v, l]) => h('button', { 'aria-pressed': String(qty === v), onclick: () => { qty = v; listOrder = null; drawBuildBar(); renderBody(); } }, l))));
   function overviewPart() {
     const r = D.rates(meta), odds = D.raidOdds(r.defense, r.threat), g = growStage(), nxt = GROW[g + 1];
     const line = (a, b) => h('div', { class: 'dv-ledger-line' }, h('span', {}, a), h('b', {}, b));
@@ -2454,7 +2455,7 @@ export function mount(view, params, ui) {
     return h('div', {}, row('Sound', null, toggleEl(soundOn(), (v) => feel.setSound(v))), notifyCard(),
       headEl('How to play'), ...helpTopics().map(([t, text]) => fold('help:' + t, t, note(text))),
       headEl('This hold'),
-      row('The guide', 'Walk through the first steps again.', h('button', { class: 'btn btn-soft', onclick: () => { meta.tut = 0; tutMin = false; store.set('dv:tutMin', false); if (building) setBuild(false); save(); closeAll(); toast('The guide is back on the hold.'); } }, 'Replay')),
+      row('The guide', 'Walk through the first steps again.', h('button', { class: 'btn btn-soft', onclick: () => { D.replayGuide(meta); tutMin = false; store.set('dv:tutMin', false); if (building) setBuild(false); save(); closeAll(); toast('The guide is back on the hold.'); } }, 'Replay')),
       row('Start over', 'Erase everything and found a new hold.', h('button', { class: 'btn btn-soft danger', onclick: confirmStartOver }, 'Start over')));
   }
   // the Craft Hall: benches, the stockpile and trinkets
@@ -3123,7 +3124,8 @@ export function mount(view, params, ui) {
       toast(cv.sold ? `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} bought ${f(cv.sold)} goods for ${f(cv.gold)} gold${cv.gems ? ` and ${cv.gems} gems` : ''}!` : `A caravan of ${D.PEOPLE[cv.pid].short.toLowerCase()} found nothing it wanted.`, 3200);
     }
     if (!vein && performance.now() > nextVeinAt) { vein = { layer: Math.floor(Math.random() * shutFrom()), x: 0.2 + Math.random() * 0.6, t: 0, n: 0 }; if (!page) feel.snd.vein(); nextVeinAt = performance.now() + D.veinGap(meta) * 1000; }
-    const doneSteps = D.advanceTutorial(meta);
+    const guild0 = meta.guildTut, doneSteps = D.advanceTutorial(meta);
+    if (!guild0 && meta.guildTut === 'on') { tutMin = false; store.set('dv:tutMin', false); } // the new guide opens, even if the first one was tucked away
     if (doneSteps.length) { haptic(20); const last = doneSteps[doneSteps.length - 1]; toast(`✓ ${last.title}${last.reward ? ` · ${meta.motherHold} sends ${D.rewardText(last.reward)}` : ''}`, 2600); save(); renderBody(); renderRes(); }
     renderRes(); renderHorn(); renderVein();
     if ((bodyT += dt) >= 2) { bodyT = 0; if (!document.querySelector('.dv-body select:focus')) renderBody(); }

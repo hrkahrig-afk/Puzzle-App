@@ -1622,12 +1622,25 @@ export const TUTORIAL = [
   { reward: { gold: 20 }, title: 'Expand the Storerooms', text: 'While you’re away the hold keeps working until the storerooms are full. Build them up so they last until your next visit.', target: 'room-storeroom', done: (m) => m.rooms.storeroom >= 3 },
   { reward: { gold: 15 }, title: 'Raise a Guardhouse', text: 'Goblins, kobolds and cave spiders raid the upper halls. A Guardhouse drives them off, and wins loot.', target: 'room-guard', done: (m) => m.rooms.guard >= 1, needs: (m) => m.depth >= 2 },
   { reward: { gold: 40 }, title: 'Craft and trade', text: 'Build the Craft Hall and the Trade Depot. Smiths turn bars into goods, and caravans of men, dwarves and elves buy them all on their own.', target: (m) => (m.rooms.workshop ? 'room-depot' : 'room-workshop'), done: (m) => m.rooms.workshop >= 1 && m.rooms.depot >= 1, needs: (m) => m.depth >= 2 },
-  { reward: { gold: 200 }, title: 'Charter a company', text: 'Build the Guild Hall and charter your first company: a band of workers in one trade, led by a hero. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', target: (m) => (m.rooms.guildhall ? 'charter' : 'room-guildhall'), done: (m) => Object.keys(m.companies || {}).length >= 1, needs: (m) => m.depth >= 4, wait: 'Unlocks when you reach the Silver Deep.' },
-  { title: 'The daily rhythm', text: 'That’s the loop: come back once or twice a day, collect the haul, spend it, and leave. Dig ever deeper. The Deep provides.', target: null, done: () => false, final: true },
+  { title: 'The daily rhythm', text: 'That’s the loop: come back once or twice a day, collect the haul, spend it, and leave. Dig ever deeper. When you reach the Silver Deep, a short guide to the Guild Hall follows. The Deep provides.', target: null, done: () => false, final: true },
 ];
+// The Guild Hall has a short guide of its own, which waits for the Silver Deep, days after the first sitting.
+// meta.guildTut: not there until it starts, then 'on', then 'done'
+export const GUILD_GUIDE = [
+  { name: 'Guild Hall guide', title: 'Build the Guild Hall', text: 'The Silver Deep is open, and with it the Guild Hall. It charters companies: bands of workers in one trade, led by a hero. The builders need a while for it, so start it and come back.', target: 'room-guildhall', done: (m) => m.rooms.guildhall >= 1 },
+  { name: 'Guild Hall guide', reward: { gold: 200 }, title: 'Charter a company', text: 'Pick a trade and a hero to lead it. Companies are how the hold grows to hundreds of dwarves, and migrants start to arrive once you have one.', target: 'charter', done: (m) => Object.keys(m.companies || {}).length >= 1 },
+];
+const guideOver = (meta) => meta.tut != null && meta.tut >= TUTORIAL.length;
 export function tutorialStep(meta) {
-  if (meta.tut == null || meta.tut >= TUTORIAL.length) return null;
-  return TUTORIAL[meta.tut];
+  if (meta.tut == null) return null;
+  if (!guideOver(meta)) return TUTORIAL[meta.tut];
+  if (meta.guildTut !== 'on' || buildOf(meta, 'guildhall')) return null; // nothing to do while it is being built
+  return GUILD_GUIDE.find((st) => !st.done(meta)) || null;
+}
+export function skipGuide(meta) { if (guideOver(meta)) meta.guildTut = 'done'; else meta.tut = TUTORIAL.length; }
+export function replayGuide(meta) { meta.tut = 0; delete meta.guildTut; }
+function supplies(meta, rw) {
+  if (rw) { meta.gold += rw.gold || 0; meta.bars[0] += rw.copper || 0; meta.stone[0] += rw.stone || 0; addLedger(meta, `Word of your progress reaches ${meta.motherHold || 'the mother hold'}. A cart of supplies arrives: ${rewardText(rw)}.`); }
 }
 // move past finished steps; returns the steps just completed
 export function advanceTutorial(meta) {
@@ -1636,9 +1649,15 @@ export function advanceTutorial(meta) {
     const st = TUTORIAL[meta.tut];
     if (st.final || !st.done(meta)) break;
     // supplies from the mother hold, sent as word of each step of the new hold's progress reaches them
-    const rw = st.reward;
-    if (rw) { meta.gold += rw.gold || 0; meta.bars[0] += rw.copper || 0; meta.stone[0] += rw.stone || 0; addLedger(meta, `Word of your progress reaches ${meta.motherHold || 'the mother hold'}. A cart of supplies arrives: ${rewardText(rw)}.`); }
+    supplies(meta, st.reward);
     doneNow.push(st); meta.tut++;
+  }
+  if (guideOver(meta) && meta.guildTut !== 'done') {
+    const last = GUILD_GUIDE[GUILD_GUIDE.length - 1];
+    if (last.done(meta)) {
+      if (meta.guildTut === 'on') { supplies(meta, last.reward); doneNow.push(last); }
+      meta.guildTut = 'done'; // a hold that already had a company never sees it
+    } else if (meta.depth >= 4 && !meta.guildTut) meta.guildTut = 'on';
   }
   return doneNow;
 }
