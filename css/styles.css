@@ -649,6 +649,7 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-scene { position: relative; flex: 0 0 44%; min-height: 200px; background: #1a1210; }
 .dv-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dv-canvas { position: sticky; top: 0; display: block; }
+.dv-stage { position: sticky; top: 0; overflow: hidden; overflow: clip; }
 .dv-collect { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); flex: none; box-shadow: 0 4px 18px rgba(0,0,0,.45); animation: dvpulse 1.4s ease-in-out infinite; }
 @keyframes dvpulse { 50% { transform: translateX(-50%) scale(1.05); } }
 .dv-horn.ready { background: var(--dwarf); color: #fff; border-color: var(--dwarf); animation: dvglow 1.6s ease-in-out infinite; }

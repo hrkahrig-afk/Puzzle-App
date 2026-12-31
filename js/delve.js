@@ -117,7 +117,9 @@ export function mount(view, params, ui) {
   const canvas = h('canvas', { class: 'dv-canvas' });
   const spacer = h('div', {});
   const tagLayer = h('div', { class: 'dv-tags-on', hidden: true }); // prices on the hold
-  const scroller = h('div', { class: 'dv-scroll' }, canvas, spacer, tagLayer);
+  // the picture and its prices stay put on the screen; draw() moves both in the same frame, so they never drift apart
+  const stage = h('div', { class: 'dv-stage' }, canvas, tagLayer);
+  const scroller = h('div', { class: 'dv-scroll' }, stage, spacer);
   const veinBtn = h('button', { class: 'dv-evpill dv-veinpill', hidden: true, onclick: () => { if (vein) lookAt(vein.layer); } });
   const breakBtn = h('button', { class: 'btn btn-primary dv-break', style: { '--c': 'var(--dwarf)' }, hidden: true, onclick: () => breakThrough() }, 'Break through!');
   const aimPill = h('button', { class: 'dv-aimpill', hidden: true, onclick: () => { if (meta.aim) (meta.aim.k === 'shaft' ? openLayer : openRoom)(meta.aim.id); } });
@@ -180,7 +182,7 @@ export function mount(view, params, ui) {
     U = DEV / dpr;
     AW = Math.ceil((W * dpr) / DEV); AH = Math.ceil((VH * dpr) / DEV) + 2;
     canvas.width = Math.floor(W * dpr); canvas.height = Math.floor(VH * dpr);
-    canvas.style.width = W + 'px'; canvas.style.height = VH + 'px';
+    canvas.style.width = W + 'px'; canvas.style.height = VH + 'px'; stage.style.height = VH + 'px';
     pix.width = AW; pix.height = AH;
     x = pix.getContext('2d');
     bgCache.clear();
@@ -877,7 +879,7 @@ export function mount(view, params, ui) {
   let vein = null, arriving = null;
   let nextVeinAt = performance.now() + D.veinGap(meta, true) * 1000;
   let clock = 0, last = performance.now(), raf = 0, shake = 0;
-  let labels = [];
+  let labels = [], tagsAt = '';
   let R0 = D.rates(meta);
   const darkC = document.createElement('canvas');
   const label = (text, ax, ay, size, color, align = 'left') => labels.push({ text, ax, ay, size, color, align });
@@ -1106,12 +1108,14 @@ export function mount(view, params, ui) {
     octx.drawImage(pix, 0, 0, AW, AH, 0, 0, AW * DEV, AH * DEV);
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     octx.translate(sx * U, -top * U);
+    const move = `translate(${sx * U}px, ${-(top + UP) * U}px)`;
+    if (move !== tagsAt) tagLayer.style.transform = tagsAt = move;
     for (const l of labels) {
       octx.font = `800 ${l.size}px system-ui, sans-serif`; octx.textAlign = l.align; octx.textBaseline = 'alphabetic';
       octx.lineWidth = 3; octx.strokeStyle = 'rgba(20,10,15,.85)'; octx.strokeText(l.text, l.ax * U, l.ay * U); octx.fillStyle = l.color; octx.fillText(l.text, l.ax * U, l.ay * U);
     }
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    octx.translate(0, -scroller.scrollTop);
+    octx.translate(0, -(top + UP) * U);
     octx.textAlign = 'center';
     for (let k = floats.length - 1; k >= 0; k--) {
       const fl = floats[k]; fl.t += dt;
