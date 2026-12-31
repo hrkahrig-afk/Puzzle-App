@@ -74,6 +74,7 @@ export const ECON = {
   benchLv: 0.3,     // each Craft Hall level: +30% of that, for every bench
   benchEvery: 2,    // a new bench every this many Craft Hall levels (up to six)
   depot: 0.15,      // each Trade Depot level: +15% on every caravan price
+  ale: { barrel: 10, price: 2, room: 6 }, // spare ale: a barrel holds 10, sells for 2 gold an ale before bonuses, and each Trade Depot level has room for 6 barrels
   tavern: [0.3, 0.045], // the most spirits the tavern can give: base, and +4.5% more per level
   hall: 0.05,       // each Great Hall stage: +5% spirits
   handUpkeep: 0.25, // a company hand eats and drinks this much of a hero's share (they do far less work)
@@ -1087,6 +1088,7 @@ export const GOODS = [
   { id: 'lenses',   name: 'Voidglass lenses',   metal: 7, bars: 5,  time: 7200,  kind: 'jewelry', gems: 3 },
   { id: 'crowns',   name: 'Deepheart crowns',   metal: 8, bars: 8,  time: 14400, kind: 'fine', gems: 5 },
   { id: 'linen',    name: 'Linen garments',     metal: 0, bars: 0,  time: 0,     kind: 'fine', farm: true },
+  { id: 'ale',      name: 'Barrels of ale',     metal: 0, bars: 0,  time: 0,     kind: 'ale', farm: true },
 ];
 export const GOOD = Object.fromEntries(GOODS.map((g) => [g.id, g]));
 // a crafted good is worth several times the ore that went into it, with all of the hold's gold bonuses
@@ -1271,9 +1273,9 @@ export function artSum(meta, stat) { return displayed(meta).reduce((a, x) => a +
 // Caravans and trade (automatic)
 // =====================================================================
 export const PEOPLES = [
-  { id: 'human', name: 'Human kingdoms', short: 'Humans', every: 14, color: '#3f7fd6', likes: { tools: 1.4, armor: 1.3, weapons: 1.1, fine: 1.1, jewelry: 0.9, stone: 0.8 }, unlock: 1, perk: 'Hire out mercenaries to guard your halls: +10% defense per favor (up to double).' },
-  { id: 'dwarf', name: 'Dwarven kingdoms', short: 'Dwarves', every: 20, color: '#d9a13b', likes: { weapons: 1.45, armor: 1.4, stone: 1.25, tools: 1.0, fine: 1.0, jewelry: 0.8 }, unlock: 2, perk: 'Pay partly in rare bars; with favor 2+, kin sometimes stay to join your clan.' },
-  { id: 'elf',   name: 'Elven realms',   short: 'Elves',   every: 30, color: '#3fbf8f', likes: { jewelry: 1.6, fine: 1.4, stone: 1.0, weapons: 0.5, armor: 0.4, tools: 0 }, unlock: 3, perk: 'Pay partly in gems; their herbs lift spirits (+2% per favor, up to 10%) and their lore speeds runes (−3% per favor).' },
+  { id: 'human', name: 'Human kingdoms', short: 'Humans', every: 14, color: '#3f7fd6', likes: { tools: 1.4, armor: 1.3, weapons: 1.1, fine: 1.1, jewelry: 0.9, stone: 0.8, ale: 0.6 }, unlock: 1, perk: 'Hire out mercenaries to guard your halls: +10% defense per favor (up to double).' },
+  { id: 'dwarf', name: 'Dwarven kingdoms', short: 'Dwarves', every: 20, color: '#d9a13b', likes: { weapons: 1.45, armor: 1.4, stone: 1.25, tools: 1.0, fine: 1.0, jewelry: 0.8, ale: 1.3 }, unlock: 2, perk: 'Pay partly in rare bars; with favor 2+, kin sometimes stay to join your clan.' },
+  { id: 'elf',   name: 'Elven realms',   short: 'Elves',   every: 30, color: '#3fbf8f', likes: { jewelry: 1.6, fine: 1.4, stone: 1.0, weapons: 0.5, armor: 0.4, tools: 0, ale: 0 }, unlock: 3, perk: 'Pay partly in gems; their herbs lift spirits (+2% per favor, up to 10%) and their lore speeds runes (−3% per favor).' },
 ];
 export const PEOPLE = Object.fromEntries(PEOPLES.map((p) => [p.id, p]));
 export const KINDS = ['tools', 'weapons', 'armor', 'jewelry', 'fine', 'stone'];
@@ -1340,7 +1342,7 @@ export function caravanVisit(meta, pid, rand = Math.random, pending = null, t = 
     if (res.bars) into.bars[metalOf(res.metal)] += res.bars;
     if (!pending) { meta.stats.goldEarned += res.gold; meta.stats.goldHold += res.gold; }
     const poets = meta.dwarves.filter((d) => d.role === 'skald').reduce((a, d) => a + 1 + 0.08 * dwarfLevel(d), 0);
-    meta.favor[pid] = (meta.favor[pid] || 0) + (bought.length >= 2 ? 2 : 1) * (1 + 0.1 * poets) * (fsk(meta, 'merchant') ? 1.25 : 1);
+    meta.favor[pid] = (meta.favor[pid] || 0) + (bought.filter(([id]) => id !== 'ale').length >= 2 ? 2 : 1) * (1 + 0.1 * poets) * (fsk(meta, 'merchant') ? 1.25 : 1);
     meta.stats.trades = (meta.stats.trades || 0) + 1;
     // dwarven kin may stay on
     if (pid === 'dwarf' && favorLevel(meta, 'dwarf') >= 2 && meta.dwarves.length < maxDwarves(meta) && rand() < 0.05) {
@@ -1598,8 +1600,29 @@ export function farmOutput(meta, farmers = 0) {
   if (!need.grain) frac.grain = 1; // the brewery has all the barley it wants
   return { need, made, frac, crops, yield: y };
 }
+// ale the clan does not drink goes into barrels for the caravans, as many as the Trade Depot has room for
+export const aleRoom = (meta) => ECON.ale.room * (meta.rooms.depot || 0);
+export function aleFlow(meta, r = rates(meta)) {
+  const room = aleRoom(meta), out = { barrels: 0, room, gold: 0 };
+  if (!room || !meta.rooms.brewery) return out;
+  out.barrels = Math.max(0, r.aleSupply - r.aleNeed) / ECON.ale.barrel;
+  // about what it earns an hour: what the caravans that want it can carry off, at their usual prices
+  let visits = 0, pay = 0;
+  for (const P of PEOPLES) if (P.likes.ale && peopleUnlocked(meta, P.id)) { visits += 1 / P.every; pay += P.likes.ale / P.every; }
+  if (visits) out.gold = Math.min(out.barrels, room * depotCapacity(meta) * visits) * ECON.ale.barrel * ECON.ale.price * r.goldMult * (pay / visits) * (1 + impression(meta)) * depotTerms(meta);
+  return out;
+}
+function aleTick(meta, r, dt) {
+  const a = aleFlow(meta, r);
+  if (!a.barrels) return;
+  const st = meta.stock.ale || (meta.stock.ale = { n: 0, value: 0, mw: 0 });
+  const n = Math.min(a.barrels * dt / 3600, Math.max(0, a.room - st.n));
+  st.n += n;
+  st.value += n * ECON.ale.barrel * ECON.ale.price * r.goldMult;
+}
 // flax becomes linen garments for the caravans
 export function farmTick(meta, r, dt) {
+  aleTick(meta, r, dt);
   const flax = r.farm ? r.farm.made.flax : 0;
   if (!flax || !meta.rooms.farm) return;
   const n = flax * dt / 3600;

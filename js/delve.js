@@ -1222,14 +1222,14 @@ export function mount(view, params, ui) {
   }
   // every store of the hold, with what comes in and goes out each hour, and the goods waiting for caravans
   function showStores() {
-    const r = D.rates(meta), cf = D.craftFlow(meta, r);
+    const r = D.rates(meta), cf = D.craftFlow(meta, r), ale = D.aleFlow(meta, r);
     const rate = (v) => { const a = Math.abs(v); return `${v < 0 ? '−' : '+'}${a >= 10 ? f(a) : a.toFixed(1)}/h`; };
     const line = (color, name, have, made, note) => h('div', { class: 'dv-item dv-store', style: { '--m': color } },
       h('div', { class: 'lbl' }, h('b', {}, name), note ? h('small', {}, note) : null),
       h('div', { class: 'dv-store-n' }, h('b', {}, f(have)), h('small', { class: made > 0.05 ? 'dv-gain' : made < -0.05 ? 'dv-warn-txt' : 'dv-dim' }, Math.abs(made) > 0.05 ? rate(made) : '—')));
     const out = [];
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Treasury')));
-    out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}. Raids and events add more now and then${D.hornLeft(meta) > 0 ? `. The war horn doubles gold, bars, stone and gems for ${D.fmtDur(D.hornLeft(meta))} more` : ', and the war horn doubles it all for half an hour'}.`));
+    out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}${ale.gold > 0.5 ? `, and about ${f(ale.gold)}/h from spare ale` : ''}. Raids and events add more now and then${D.hornLeft(meta) > 0 ? `. The war horn doubles gold, bars, stone and gems for ${D.fmtDur(D.hornLeft(meta))} more` : ', and the war horn doubles it all for half an hour'}.`));
     out.push(line('#ff5fa8', 'Gems', meta.gems, r.gems * 3600 - cf.gems, cf.gems > 0.05 ? `${rate(r.gems * 3600)} found · ${rate(-cf.gems)} cut by the crafters, who stop at the ${f(D.gemReserve(meta))} kept for runes` : 'Found by the miners and in the Gem Caverns. Runes and fine goods use them.'));
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Bars')));
     for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
@@ -1244,11 +1244,13 @@ export function mount(view, params, ui) {
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Goods for the caravans')));
     const made = Object.entries(cf.goods).filter(([, v]) => v > 0.01);
     const stock = Object.entries(meta.stock || {}).filter(([, s0]) => s0.n > 0.5);
-    const ids = [...new Set([...made.map(([id]) => id), ...stock.map(([id]) => id)])];
+    const ids = [...new Set([...made.map(([id]) => id), ...stock.map(([id]) => id), ...(ale.barrels > 0.05 ? ['ale'] : [])])];
     if (!ids.length) out.push(h('p', { class: 'hint' }, meta.rooms.workshop ? 'Nothing crafted or waiting yet.' : 'Build the Craft Hall to make goods that caravans buy.'));
     for (const id of ids) {
       const g = D.GOOD[id], s0 = (meta.stock || {})[id] || { n: 0, value: 0, mw: 0 };
-      out.push(line(g.farm ? '#7fbf5a' : D.LAYERS[g.metal].color, g.name, s0.n, cf.goods[id] || 0, `${s0.n >= 1 ? `worth about ${f(s0.value * (1 + D.impression(meta)) * D.depotTerms(meta))} to caravans` : 'none in store'}${s0.mw ? ` · ${f(s0.mw)} masterwork${meta.sellMasterworks ? '' : ', kept'}` : ''} · ${g.kind}`));
+      const worth = `worth about ${f(s0.value * (1 + D.impression(meta)) * D.depotTerms(meta))} to caravans`;
+      if (id === 'ale') { const full = s0.n >= ale.room - 0.01; out.push(line('#c97a3a', g.name, s0.n, full ? 0 : ale.barrels, `${s0.n >= 1 ? worth : 'none in store'} · ${full ? `full: the Trade Depot has room for ${f(ale.room)}` : `room for ${f(ale.room)}`} · only what the clan does not drink`)); continue; }
+      out.push(line(g.farm ? '#7fbf5a' : D.LAYERS[g.metal].color, g.name, s0.n, cf.goods[id] || 0, `${s0.n >= 1 ? worth : 'none in store'}${s0.mw ? ` · ${f(s0.mw)} masterwork${meta.sellMasterworks ? '' : ', kept'}` : ''} · ${g.kind}`));
     }
     const nexts = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).map((P0) => [P0, D.nextCaravan(meta, P0.id)]).filter(([, t]) => t);
     if (stock.length) out.push(h('p', { class: 'hint' }, `Everything in store: about ${f(D.stockWorth(meta))} gold. ${nexts.length ? `Next caravans: ${nexts.map(([P0, t]) => `${P0.short} in ${D.fmtDur(Math.max(0, (t - D.now()) / 1000))}`).join(' · ')}.` : 'Build the Trade Depot so caravans come to buy.'}`));
@@ -1824,9 +1826,9 @@ export function mount(view, params, ui) {
     out.push(h('div', { class: 'row' }, h('button', { class: 'btn btn-soft', onclick: () => showHold(meta.holdNo) }, 'The hold’s record')));
     return h('div', {}, ...out);
   }
-  // what one more level would add to the hold's gold an hour (ore sold plus crafted goods), worked out on the spot
+  // what one more level would add to the hold's gold an hour (ore sold plus crafted goods and spare ale), worked out on the spot
   let gainMemo = { key: '', v: {} };
-  const goldAll = (r, keep) => r.gold * 3600 + D.craftGoldH(meta, r, keep);
+  const goldAll = (r, keep) => r.gold * 3600 + D.craftGoldH(meta, r, keep) + D.aleFlow(meta, r).gold;
   function nextGain(key, apply, undo) {
     const sig = `${meta.shafts.join(',')}|${Object.values(meta.rooms).join(',')}|${meta.dwarves.length}|${Math.floor(D.now() / 20000)}`;
     if (gainMemo.key !== sig) gainMemo = { key: sig, v: {} };
@@ -2770,9 +2772,9 @@ export function mount(view, params, ui) {
         I.opens = ['Spirits for the whole hold', 'Migrants who hear of a merry hold'];
         break;
       case 'brewery':
-        I.lead = 'Brews the ale every dwarf drinks. When the ale runs short, spirits sink and the tavern’s cheer with them.';
+        I.lead = 'Brews the ale every dwarf drinks. When the ale runs short, spirits sink and the tavern’s cheer with them. Ale left over goes into barrels, and dwarven and human caravans buy them.';
         I.tiles = [['Ale brewed', r.aleSupply], ['Ale the clan needs', r.aleNeed], ['Spirits', r.morale, '%']];
-        I.helps = [['🏗', 'Each level', `+3 ale, and +5% from each farming hero and +${Math.round(D.BREW.perLevel * 100)}% from each company hand`, `level ${L}`], ['🍺', 'Farmers', `+${D.BREW.hero} ale per hero, +${D.BREW.hand} per company hand (more with rank and master), as well as their food`, has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['🌾', 'Barley from the farms', 'more grain, more ale', pctS(r.farm.frac.grain)], ['✦', 'Relics', 'the Chipped Tankard, +15% ale', relic('ale') ? 'found' : 'not found'], ['⚒', 'Farmers’ company perks', 'Strong Ale', perk('ale') ? `+${pctS(perk('ale'))}` : 'none yet'], hearthRow()];
+        I.helps = [['🏗', 'Each level', `+3 ale, and +5% from each farming hero and +${Math.round(D.BREW.perLevel * 100)}% from each company hand`, `level ${L}`], ['🍺', 'Farmers', `+${D.BREW.hero} ale per hero, +${D.BREW.hand} per company hand (more with rank and master), as well as their food`, has(roleN('farmer'), `${f(roleN('farmer'))}`)], ['🌾', 'Barley from the farms', 'more grain, more ale', pctS(r.farm.frac.grain)], ['🐴', 'Spare ale', `sold to caravans, ${D.ECON.ale.barrel} ale to a barrel`, !meta.rooms.depot ? 'needs a Trade Depot' : `about ${f(D.aleFlow(meta, r).gold)} gold/h`], ['✦', 'Relics', 'the Chipped Tankard, +15% ale', relic('ale') ? 'found' : 'not found'], ['⚒', 'Farmers’ company perks', 'Strong Ale', perk('ale') ? `+${pctS(perk('ale'))}` : 'none yet'], hearthRow()];
         if (r.aleSupply < r.aleNeed) I.warn = `The clan drinks ${f(r.aleNeed)} but only ${f(r.aleSupply)} is brewed: spirits suffer. Upgrade the Brewery or add farmers.`;
         break;
       case 'smelter': {
@@ -2806,7 +2808,7 @@ export function mount(view, params, ui) {
         const open = D.PEOPLES.filter((P0) => D.peopleUnlocked(meta, P0.id)).length;
         I.lead = 'Caravans of other peoples come here to buy your goods, paying in gold and sometimes gems or bars. The more room the depot has, the more each caravan takes.';
         I.tiles = [['Better terms', D.depotTerms(meta) - 1, '%'], ['Each caravan buys up to', D.depotCapacity(meta), '%'], ['Peoples trading', open]];
-        I.helps = [['🏗', 'Each level', `caravans pay +${Math.round(D.ECON.depot * 100)}% for everything, and take a little more`, `+${pctS(D.depotTerms(meta) - 1)}`], ['💬', 'Impressed visitors', 'pay extra on top', `+${pctS(D.impression(meta))}`], ['🏰', 'The Gatehouse and Great Hall', 'impressed visitors pay more', `+${pctS(D.impression(meta))}`], ['📜', 'Skalds', 'their songs win favor with traders', has(roleN('skald'), `${f(roleN('skald'))}`)], ['🎨', 'The Craft Hall', 'goods to sell', meta.rooms.workshop ? `level ${meta.rooms.workshop}` : 'not built']];
+        I.helps = [['🏗', 'Each level', `caravans pay +${Math.round(D.ECON.depot * 100)}% for everything, and take a little more`, `+${pctS(D.depotTerms(meta) - 1)}`], ['💬', 'Impressed visitors', 'pay extra on top', `+${pctS(D.impression(meta))}`], ['🏰', 'The Gatehouse and Great Hall', 'impressed visitors pay more', `+${pctS(D.impression(meta))}`], ['🍺', 'Spare ale', `each level has room for ${D.ECON.ale.room} more barrels; dwarves pay best`, `${f((meta.stock.ale || { n: 0 }).n)} of ${f(D.aleRoom(meta))}`], ['📜', 'Skalds', 'their songs win favor with traders', has(roleN('skald'), `${f(roleN('skald'))}`)], ['🎨', 'The Craft Hall', 'goods to sell', meta.rooms.workshop ? `level ${meta.rooms.workshop}` : 'not built']];
         I.grows = [[15, 'Caravans buy up to 90% of what they want, the most they will']];
         break;
       }
