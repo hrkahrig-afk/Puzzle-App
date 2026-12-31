@@ -1213,6 +1213,11 @@ export function mount(view, params, ui) {
       h('div', { class: 'dv-chip gold' }, h('i', {}), h('b', {}, f(meta.gold)), h('small', {}, `${f(r.gold * 3600 * (D.hornLeft(meta) > 0 ? 2 : 1))}/h`)),
       h('div', { class: 'dv-chip gem' }, h('i', {}), h('b', {}, f(meta.gems))),
     ];
+    // food and ale, right after the gold: what is made, then what the clan uses, each hour
+    if (meta.rooms.farm || meta.rooms.brewery || r.foodFrac < 1 || r.aleFrac < 1) {
+      const one = (ic, name, made, used) => h('span', { class: made < used ? 'short' : '', 'aria-label': `${name}: ${f(made)} made, ${f(used)} used each hour` }, ic, h('b', {}, f(Math.floor(made))), h('small', {}, `/${f(Math.ceil(used))}`));
+      kids.splice(1, 0, h('div', { class: 'dv-chip feed' }, one('🌾', 'Food', r.foodSupply, r.foodNeed), one('🍺', 'Ale', r.aleSupply, r.aleNeed)));
+    }
     for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
       kids.push(h('div', { class: 'dv-chip bar', style: { '--m': D.LAYERS[i].color } }, h('i', {}), h('b', {}, f(meta.bars[i])), h('small', {}, D.LAYERS[i].metal)));
     }
@@ -1231,6 +1236,13 @@ export function mount(view, params, ui) {
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Treasury')));
     out.push(line('#e8b53a', 'Gold', meta.gold, r.gold * 3600, `From ore sold as it comes up${cf.gold > 0.5 ? `, plus about ${f(cf.gold)}/h more from crafted goods when caravans buy them` : ''}${ale.gold > 0.5 ? `, and about ${f(ale.gold)}/h from spare ale` : ''}. Raids and events add more now and then${D.hornLeft(meta) > 0 ? `. The war horn doubles gold, bars, stone and gems for ${D.fmtDur(D.hornLeft(meta))} more` : ', and the war horn doubles it all for half an hour'}.`));
     out.push(line('#ff5fa8', 'Gems', meta.gems, r.gems * 3600 - cf.gems, cf.gems > 0.05 ? `${rate(r.gems * 3600)} found · ${rate(-cf.gems)} cut by the crafters, who stop at the ${f(D.gemReserve(meta))} kept for runes` : 'Found by the miners and in the Gem Caverns. Runes and fine goods use them.'));
+    out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Food and ale, each hour')));
+    const n0 = (v) => (v >= 10 ? f(v) : (+v.toFixed(1)).toString()), hands = D.handsOf(meta), who = `${f(meta.dwarves.length)} hero${meta.dwarves.length === 1 ? '' : 'es'}${hands ? ` and ${f(hands)} company hand${hands === 1 ? '' : 's'}` : ''}`;
+    const feed = (color, name, made0, used0, does, uses, extra) => { const made = made0 >= 10 ? Math.floor(made0) : made0, used = Math.ceil(used0); return h('div', { class: 'dv-item dv-store dv-feed', style: { '--m': color } },
+      h('div', { class: 'lbl' }, h('b', {}, name), h('small', {}, `${n0(made)} ${does} · ${n0(used)} ${uses} by ${who}${extra || ''}`)),
+      h('div', { class: 'dv-store-n' }, h('b', {}, `${n0(made)} / ${n0(used)}`), h('small', { class: made < used ? 'dv-warn-txt' : 'dv-gain' }, made < used ? `${n0(used - made)} short` : `${n0(made - used)} spare`))); };
+    out.push(feed('#7fbf5a', 'Food', r.foodSupply, r.foodNeed, 'grown', 'eaten'));
+    out.push(feed('#c97a3a', 'Ale', r.aleSupply, r.aleNeed, 'brewed', 'drunk', ale.barrels > 0.05 ? '. The spare goes into barrels' : ''));
     out.push(h('div', { class: 'dv-head' }, h('span', {}, 'Bars')));
     for (let i = 0; i < Math.min(meta.depth, D.NAMED_LAYERS); i++) {
       const made = r.bars[i] * 3600, used = cf.bars[i];

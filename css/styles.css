@@ -640,6 +640,11 @@ main#view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dv-chip.gem i { background: linear-gradient(135deg, #ffb3e0, #ff3fa4 60%, #a01a68); border-radius: 3px; transform: rotate(45deg) scale(.8); }
 .dv-chip.bar i { background: linear-gradient(#fff, var(--m) 40%, color-mix(in srgb, var(--m) 60%, #000)); border-radius: 3px; width: 16px; height: 10px; }
 .dv-chip b { font-size: 14px; }
+.dv-chip.feed { gap: 7px; font-size: 11px; }
+.dv-chip.feed span { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.dv-fs .dv-chip.feed .short { background: #a83a28; border-radius: 99px; padding: 0 5px; margin: 0 -3px; }
+.dv-fs .dv-chip.feed .short small { color: #ffe3d6; }
+.dv-feed .dv-store-n { white-space: nowrap; }
 .dv-chip small { color: var(--muted); font-size: 11.5px; }
 .dv-scene { position: relative; flex: 0 0 44%; min-height: 200px; background: #1a1210; }
 .dv-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; }
