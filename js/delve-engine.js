@@ -977,8 +977,7 @@ export function soundHorn(meta) {
   addLedger(meta, `The war horn sounds! Every hand works a double shift: twice the gold, bars, stone and gems for ${fmtDur(secs)}.`);
   return res;
 }
-// a glittering vein (only while watching): a couple of minutes of output and maybe gems
-// a rich vein: twenty minutes of what the mines bring in (gold, bars and stone), and often gems
+// a rich vein (only while watching): at least twenty minutes of what the mines bring in (gold, bars and stone), and often gems
 export const VEIN_SECS = 1200;
 // a young hold's veins are far richer and come more often, fading as the hold earns its first gold
 export const VEIN_YOUNG = { boost: 12, fade: 3500, until: 10000 };
@@ -992,14 +991,19 @@ export function veinGap(meta, first = false, rand = Math.random) {
 // (while the war horn sounds, the mines work double, and so does the vein)
 export function tapVein(meta, rand = Math.random) {
   const r = rates(meta);
-  const horn = hornLeft(meta) > 0, x = horn ? 2 : 1, secs = VEIN_SECS * x * veinBoost(meta);
+  const horn = hornLeft(meta) > 0, x = horn ? 2 : 1, work = VEIN_SECS * veinBoost(meta), secs = work * x;
   const gold = r.gold * secs;
   const gems = (rand() < 0.5 ? 1 + Math.floor(rand() * (1 + meta.depth / 3)) : 0) * x;
   let bars = 0, stone = 0;
   for (let i = 0; i < NAMED_LAYERS; i++) { const b = (r.bars[i] || 0) * secs; meta.bars[i] += b; bars += b; }
   for (let k = 0; k < r.stone.length; k++) { const sn = (r.stone[k] || 0) * secs; meta.stone[k] += sn; stone += sn; }
   meta.gold += gold; meta.gems += gems; meta.stats.goldEarned += gold; meta.stats.goldHold += gold; meta.stats.veins++;
-  return { gold, gems, bars, stone, horn };
+  return { gold, gems, bars, stone, horn, work };
+}
+// what the vein gave, in words: `work` is its length before the horn doubles it, and gems are luck on top
+export function veinText(v) {
+  const got = [`${fmtShort(v.gold)} gold`, v.bars >= 1 && `${fmtShort(v.bars)} bars`, v.stone >= 1 && `${fmtShort(v.stone)} stone`].filter(Boolean).join(', ');
+  return `A rich vein! ${got}: about ${sayDur(v.work)} of the mines’ work${v.horn ? ', doubled by the war horn' : ''}.${v.gems ? ` And ${v.gems} gem${v.gems > 1 ? 's' : ''}!` : ''}`;
 }
 
 // ---------- New hold (prestige) ----------
@@ -1064,6 +1068,11 @@ export function fmtDur(sec) {
   if (h) return `${h}h ${m}m`;
   if (m) return `${m}m${s && m < 10 ? ` ${s}s` : ''}`;
   return `${s}s`;
+}
+// a length in friendly words, to the nearest five minutes: "4 hours 20 minutes"
+export function sayDur(sec) {
+  const t = Math.max(5, Math.round(sec / 300) * 5), h = Math.floor(t / 60), m = t % 60;
+  return [h && `${h} hour${h > 1 ? 's' : ''}`, m && `${m} minutes`].filter(Boolean).join(' ');
 }
 
 // =====================================================================

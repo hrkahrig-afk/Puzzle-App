@@ -1185,7 +1185,7 @@ export function mount(view, params, ui) {
         floats.push({ x: cx, y: cy, text: `+${f(r.gold)}`, col: '#ffd34d', t: 0 });
         if (r.bars >= 1) floats.push({ x: cx, y: cy + 18, text: `+${f(r.bars)} bars`, col: '#e8c9a0', t: 0 });
         if (r.gems) floats.push({ x: cx, y: cy + (r.bars >= 1 ? 36 : 18), text: `+${r.gems} gem${r.gems > 1 ? 's' : ''}`, col: '#ff8fd0', t: 0 });
-        toast(`💎 A rich vein! ${f(r.gold)} gold${r.bars >= 1 ? `, ${f(r.bars)} bars` : ''}${r.stone >= 1 ? `, ${f(r.stone)} stone` : ''}${r.gems ? ` and ${r.gems} gem${r.gems > 1 ? 's' : ''}` : ''}: twenty minutes of the mines’ work${r.horn ? ', doubled by the war horn' : ''}.`, 3000);
+        toast(`💎 ${D.veinText(r)}`, 3000);
         haptic(20); vein = null; renderVein(); save(); refresh(); return;
       }
     }

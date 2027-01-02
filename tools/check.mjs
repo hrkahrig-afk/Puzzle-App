@@ -46,5 +46,24 @@ for (const first of [7, 23]) {
   }
   ok(earned > 0, `game ${first}: no gold in a month`);
 }
+// a rich vein: the message names the work it was worth, and the reward is that much of the mines' output
+for (const [hold, earned, horn, says] of [['new', 0, 0, '4 hours 20 minutes'], ['young', 3500, 0, '2 hours 20 minutes'], ['old', 1e9, 0, '20 minutes'], ['new', 0, 1, '4 hours 20 minutes'], ['old', 1e9, 1, '20 minutes']]) {
+  const name = `vein in ${hold} hold${horn ? ' with the horn' : ''}`, t = 8 * 3600e3; D.setClock(() => t);
+  const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' });
+  m.stats.goldHold = earned; m.rooms.smelter = 1; if (horn) m.horn.until = t + 60e3;
+  const r = D.rates(m), was = JSON.parse(JSON.stringify(m)), secs = 1200 * (1 + 12 / (1 + (earned / 3500) ** 2)) * (horn ? 2 : 1);
+  const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+  let rolls = 0; const v = D.tapVein(m, () => { rolls++; return 0.4; }), text = D.veinText(v);
+  ok(near(m.gold - was.gold, r.gold * secs) && r.bars.every((b, i) => near(m.bars[i] - was.bars[i], b * secs)) && r.stone.every((b, i) => near(m.stone[i] - was.stone[i], b * secs)), `${name}: the reward changed`);
+  ok(rolls === 2 && m.gems - was.gems === (1 + Math.floor(0.4 * (1 + m.depth / 3))) * (horn ? 2 : 1), `${name}: the gems or the random numbers changed`);
+  ok(text.includes(`: about ${says} of the mines’ work${horn ? ', doubled by the war horn' : ''}. And `), `${name}: the message says "${text}"`);
+}
+ok(/toast\([^\n]*D\.veinText\(r\)/.test(read('js/delve.js')), 'the vein message in js/delve.js does not use veinText');
+// a vein that gives only gold, and the two rolls in their order: first whether there are gems, then how many
+ok(D.veinText({ gold: 12, bars: 0, stone: 0.4, gems: 0, horn: false, work: 1200 }) === 'A rich vein! 12 gold: about 20 minutes of the mines’ work.', 'the message of a vein with only gold is wrong');
+for (const [rolls, gems] of [[[0.9], 0], [[0.1, 0.99], 1 + Math.floor(0.99 * (1 + 6 / 3))]]) {
+  const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' }), left = [...rolls]; m.depth = 6;
+  ok(D.tapVein(m, () => left.shift() ?? NaN).gems === gems && !left.length, `a vein with the rolls ${rolls} does not give ${gems} gems`);
+}
 console.log(bad.length ? `${bad.length} of ${n} checks failed:\n- ${bad.slice(0, 20).join('\n- ')}` : `all ${n} checks pass`);
 process.exit(bad.length ? 1 : 0);
