@@ -17,7 +17,7 @@ Everything runs on the phone – no server, no account – and works offline aft
 2. Tap **⋮ → Add to Home screen → Install**.
 3. Launch *Puzzle Box* from your home screen; it opens full screen like a normal app.
 
-## Run locally
+## Try it on a computer
 
 ```
 python3 -m http.server 8000
