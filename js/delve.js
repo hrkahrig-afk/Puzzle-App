@@ -2211,7 +2211,7 @@ export function mount(view, params, ui) {
   function tombOwn() {
     const all = (meta.fallen || []).slice().reverse(), lie = D.unburied(meta);
     const show = all.slice(0, fallenAll ? undefined : 3).map((rec) => {
-      const e = D.epitaph(rec);
+      const e = D.epitaph(rec, meta);
       return h('div', { class: 'dv-card tomb' }, h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(rec, 36),
         h('div', {}, h('b', {}, rec.name), rec.title ? h('small', { class: 'dv-htitle' }, `“${rec.title}”`) : null, h('small', { class: 'dv-epithet' }, e.title))),
       e.horror ? h('small', {}, `${e.base} Taken by `, horrorLink(e.horror.id, e.horror.name), `: ${e.horror.form}.`) : h('small', {}, e.summary),
@@ -2236,7 +2236,7 @@ export function mount(view, params, ui) {
     const c = D.armorCost(meta, d);
     const rec = { ...d, level: L, died: D.now(), cause: '' };
     const score = D.renownScore(rec);
-    const lines = D.epitaph(rec).lines;
+    const lines = D.epitaph(rec, meta).lines;
     const canArmor = c && meta.depth >= c.needDepth && meta.gold >= c.gold && meta.bars[c.metal] >= c.bars;
     const close = sheet(d.name, h('div', {},
       h('div', { class: 'dv-row', style: { justifyContent: 'flex-start' } }, bigPortrait(d, 56), h('div', {}, h('b', {}, `Level ${L} ${D.roleName(d.role).toLowerCase()}`), d.title ? h('small', { class: 'dv-htitle' }, `“${d.title}”`) : null, h('small', { class: 'dv-epithet' }, D.renownTitle(score)), h('small', {}, `${D.TRAITS[d.trait].name}: ${D.TRAITS[d.trait].desc}`))),
