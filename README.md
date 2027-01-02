@@ -1,11 +1,13 @@
 # Puzzle Box
 
-A personal puzzle app for Android (installable web app / PWA) with three games:
+A personal puzzle app for Android (installable web app / PWA) with six games:
 
-- **Word Guess** – guess the hidden 5-letter word in 6 tries. Daily word + unlimited mode, hard mode, stats and sharing.
-- **Sudoku** – freshly generated puzzles with a guaranteed unique solution. Easy / Medium / Hard / Expert, notes, undo, hints, mistake flagging, daily puzzle.
-- **Keystone** – an original idle tower-defense game drawn with simple shapes, balanced for long-term play: tiers with new enemy types, a multiplicative workshop, a research lab on real-time timers (1–3 slots), collectible relics from Warden bosses, six abilities with autocast and offline earnings. No ads. `tools/keystone-year-sim.mjs` simulates a year of play for balance tuning.
-- **Crossword** – generated American-style grids of any size from 4×4 to 15×15 with clues. Daily puzzle (size set in Settings, default 5×5), check / reveal, timer.
+- **Word Guess** – guess the hidden 5-letter word in 6 tries, as a daily word or unlimited, with hard mode, stats and sharing.
+- **Sudoku** – freshly generated puzzles with a guaranteed unique solution in four difficulties, with notes, undo, hints, mistake flagging and a daily puzzle.
+- **Crossword** – generated American-style grids from 4×4 to 15×15 with clues, check / reveal, a timer and a daily puzzle (size set in Settings, default 5×5).
+- **Keystone** – an original idle tower-defense game drawn with simple shapes and balanced for long-term play (`tools/keystone-year-sim.mjs` simulates a year of it), with new enemy types by tier, a workshop, a research lab, relics, abilities, offline earnings and no ads.
+- **Deepdelve** – an idle game about a dwarf clan’s hold that you check on once a day, digging deeper, building up rooms and answering the events that come to its gate.
+- **Starlane Barons** – an original space property-trading game where you claim planets, build citadels and try to beat one to three computer rivals.
 
 Everything runs on the phone – no server, no account – and works offline after the first load.
 
@@ -32,6 +34,8 @@ python3 -m http.server 8000
 | `js/sudoku.js`, `js/sudoku-gen.js` | Sudoku UI and generator |
 | `js/crossword.js`, `js/crossword-gen.js`, `js/crossword-worker.js` | Crossword UI, grid builder/filler, background worker |
 | `js/keystone.js`, `js/keystone-engine.js` | Keystone screens (canvas) and headless game engine |
+| `js/delve.js`, `js/delve-engine.js`, `js/delve-feel.js`, `js/delve-honor.js`, `js/delve-tales.js`, `js/delve-tales-hand.js`, `js/delve-wounds.js` | Deepdelve screens and headless game engine, with its sounds and effects, deeds, events and wounds |
+| `js/barons.js`, `js/barons-engine.js` | Starlane Barons screens and headless game engine |
 | `js/data/` | Generated word lists and clue database |
 | `tools/build_data.py` | Rebuilds `js/data/` from WordNet + word frequencies |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and install metadata |

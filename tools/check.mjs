@@ -23,6 +23,12 @@ for (const f of ['manifest.webmanifest', 'js/data/clues.json']) { try { JSON.par
 ok(/const APP_VERSION = '\d{4}\.\d{2}\.\d{2}-\d+';/.test(read('js/app.js')), 'the version in js/app.js is not written as 2026.12.30-4');
 ok(/const VERSION = 'v\d+';/.test(sw), 'the version in sw.js is not written as v101');
 
+// ----- README -----
+const readme = read('README.md'), offered = [...read('js/app.js').match(/const GAMES = \{([\s\S]*?)\n\};/)[1].matchAll(/name: '([^']+)'/g)].map((m) => m[1]);
+const listed = [...readme.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
+ok(offered.length && [...listed].sort().join() === [...offered].sort().join(), `README.md lists ${listed.join(', ')} but the app offers ${offered.join(', ')}`);
+for (const m of readme.matchAll(/`([\w./-]+(?:\/|\.(?:js|mjs|py|css|html|json|webmanifest)))`/g)) ok(fs.existsSync(at(m[1])), `README.md names ${m[1]}, which does not exist`);
+
 // ----- Deepdelve -----
 const odd = (o, where = 'hold', seen = new Set()) => {
   if (typeof o === 'number') return Number.isNaN(o) ? where : null;
