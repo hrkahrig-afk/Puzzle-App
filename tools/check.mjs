@@ -5,6 +5,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as D from '../js/delve-engine.js';
+import { GEN } from '../js/delve-tales.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), at = (f) => path.join(ROOT, f), read = (f) => fs.readFileSync(at(f), 'utf8');
 const bad = []; let n = 0;
 const ok = (c, t) => { n++; if (!c) bad.push(t); };
@@ -70,6 +71,24 @@ ok(D.veinText({ gold: 12, bars: 0, stone: 0.4, gems: 0, horn: false, work: 1200 
 for (const [rolls, gems] of [[[0.9], 0], [[0.1, 0.99], 1 + Math.floor(0.99 * (1 + 6 / 3))]]) {
   const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' }), left = [...rolls]; m.depth = 6;
   ok(D.tapVein(m, () => left.shift() ?? NaN).gems === gems && !left.length, `a vein with the rolls ${rolls} does not give ${gems} gems`);
+}
+// deeds: an old "Slew a" without its beast is shown whole, every other deed as it is, and the save keeps what it had
+{
+  const t = 8 * 3600e3; D.setClock(() => t);
+  const hold = () => { const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' }); m.dwarves[0].trait = 'brave'; return m; };
+  const shown = (m, tales) => D.epitaph({ ...m.dwarves[0], level: 1, died: t, cause: '', deeds: {}, tales }).lines;
+  let m = hold(); m.dwarves[0].tales = [{ t: 1, text: 'Slew a' }]; m.fallen = [{ ...m.dwarves[0], id: 999, level: 1, died: t, cause: 'age', deeds: {}, tales: ['Slew a'] }];
+  m = D.migrate(JSON.parse(JSON.stringify(m)));
+  const before = JSON.stringify(m);
+  ok(shown(m, m.dwarves[0].tales)[0] === 'Slew a beast', 'an old deed of a living hero is still cut off');
+  ok(D.epitaph(m.fallen[0]).lines[0] === 'Slew a beast', 'an old deed of a fallen hero is still cut off');
+  ok(m.dwarves[0].tales[0].text === 'Slew a' && m.fallen[0].tales[0] === 'Slew a' && JSON.stringify(m) === before, 'showing or loading an old deed rewrites the save');
+  for (const x of ['Slew a lone troll in the Iron Veins', 'Slew the goblin chief', 'Slew an']) ok(shown(m, [x])[0] === x && shown(m, [{ t: 1, text: x }])[0] === x, `the deed "${x}" is not shown as it is`);
+  for (const [si, s] of GEN.beast.subs.entries()) {
+    m = hold(); D.talesOf(m).pending = [{ uid: 1, src: 'g', id: 'beast', si, ii: 0, ti: 0, ctx: {}, at: t, until: t + 1e6 }];
+    const r = D.answerEvent(m, 1, 0, () => 0), d = m.dwarves.find((x) => (x.tales || []).length), text = d && d.tales[0].text;
+    ok(r && text && text.startsWith(`Slew ${s.n} in the `) && shown(m, d.tales)[0] === text, `a new deed does not name ${s.n}: "${text}"`);
+  }
 }
 console.log(bad.length ? `${bad.length} of ${n} checks failed:\n- ${bad.slice(0, 20).join('\n- ')}` : `all ${n} checks pass`);
 process.exit(bad.length ? 1 : 0);
