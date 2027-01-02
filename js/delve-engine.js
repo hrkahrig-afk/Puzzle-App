@@ -1038,6 +1038,8 @@ export function foundHold(meta, mountain, founder = null) {
 }
 
 // ---------- Ledger and formatting ----------
+// one layer's name starts with "The": a sentence that puts "the" in front of it says it once ("_" inside a tale: token)
+export const oneThe = (s) => String(s).replace(/(?<![A-Za-z])([Tt]he)[ _]The(?![A-Za-z])/g, '$1');
 // lifetime counters, kept across holds (read by the Deeds of the Hold; they change nothing in the hold)
 // how a death reads in the chronicle
 export const fellText = (cause) => (/^old age/.test(cause) ? 'died of old age, full of years' : /^lost on the road/.test(cause) ? `was ${cause}` : `fell to ${cause}`);
@@ -1045,11 +1047,11 @@ export function life(meta, k, n = 1) { meta.life = meta.life || {}; meta.life[k]
 // the hold's great moments: a permanent history, unlike the ledger
 export function moment(meta, icon, text) {
   meta.moments = meta.moments || [];
-  meta.moments.push({ t: now(), hold: meta.holdNo, icon, text });
+  meta.moments.push({ t: now(), hold: meta.holdNo, icon, text: oneThe(text) });
   if (meta.moments.length > 600) meta.moments = meta.moments.slice(-600);
 }
 export function addLedger(meta, text) {
-  meta.ledger.push({ t: now(), text });
+  meta.ledger.push({ t: now(), text: oneThe(text) });
   if (meta.ledger.length > 80) meta.ledger.splice(0, meta.ledger.length - 80);
 }
 const SUF = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
@@ -2187,7 +2189,7 @@ export function collapse(meta, rand = Math.random) {
   ev.push({ event: 'collapse', where, hands });
   for (let k = 0; k < n; k++) {
     const d = pool.splice(Math.floor(rand() * pool.length), 1)[0];
-    if (rand() < 0.4 + 0.6 * injuryResist(meta, d)) { const h = hurtHero(meta, d, `a collapse in the ${where}`, rand, 0.7, 1, 'collapse'); if (h) ev.push({ name: d.name, cause: 'a collapse', ...h }); }
+    if (rand() < 0.4 + 0.6 * injuryResist(meta, d)) { const h = hurtHero(meta, d, oneThe(`a collapse in the ${where}`), rand, 0.7, 1, 'collapse'); if (h) ev.push({ name: d.name, cause: 'a collapse', ...h }); }
   }
   return ev;
 }
@@ -2823,7 +2825,7 @@ function fillText(str, c, s = null, actor = null) {
   };
   let out = str;
   for (let pass = 0; pass < 3 && out.includes('{'); pass++) out = out.replace(/\{(s\.)?(\w+)\}/g, (_, sp, k) => (sp ? (s && s[k] != null ? s[k] : '') : get(k)));
-  return out;
+  return oneThe(out);
 }
 function worldCtx(meta) {
   const i = meta.depth - 1;

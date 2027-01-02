@@ -1,9 +1,14 @@
 // Deepdelve: a dwarf hold you check on once a day. UI, scene art and the live loop.
-import { h, store, sheet, toast, haptic } from './core.js';
+import { h as dom, store, sheet as bareSheet, toast as bareToast, haptic } from './core.js';
 import * as D from './delve-engine.js';
 import * as HN from './delve-honor.js';
 import { makeFeel, soundOn, calmMotion } from './delve-feel.js';
 import { setPlan, onFlush, catOn, setCat, notifySettings, notifySupported, notifyNeedsUpdate, enableNotify, disableNotify, upcoming, APK_URL } from './notify.js';
+// text saved by an earlier version may say "the The Hollow Below": every sentence is shown with one "the", the save stays as it is
+const said = (k) => (typeof k === 'string' ? D.oneThe(k) : k);
+const h = (tag, attrs, ...kids) => dom(tag, attrs, ...kids.flat().map(said));
+const toast = (text, ...rest) => bareToast(said(text), ...rest);
+const sheet = (title, ...rest) => bareSheet(said(title), ...rest);
 
 const KEY = 'dv:meta';
 const f = D.fmtShort;

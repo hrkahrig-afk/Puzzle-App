@@ -120,5 +120,27 @@ for (const [rolls, gems] of [[[0.9], 0], [[0.1, 0.99], 1 + Math.floor(0.99 * (1 
   ok(D.epitaph(old, m).lines[0] === 'Wrote the song of Iron Hall' && JSON.stringify([old, m]) === before, 'showing an old deed rewrites the save');
   ok((read('js/delve.js').match(/D\.epitaph\(/g) || []).length === (read('js/delve.js').match(/D\.epitaph\(rec, meta\)/g) || []).length, 'a screen shows deeds without the names of the holds');
 }
+// "The Hollow Below": no new text says "the The", and saved text that does is shown with one "the"
+{
+  const t = 8 * 3600e3; D.setClock(() => t);
+  const deep = () => { const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' }); m.depth = D.NAMED_LAYERS; return m; };
+  const twice = (x) => /(?<![a-z])the[ _]the(?![a-z])/i.test(JSON.stringify(x));
+  for (const [was, is] of [['beneath the The Hollow Below.', 'beneath the Hollow Below.'], ['The The Hollow Below is quiet', 'The Hollow Below is quiet'], ['tale:In_the_The_Hollow_Below', 'tale:In_the_Hollow_Below'], ['The Hollow Below, the Theatre, bathe The Old', 'The Hollow Below, the Theatre, bathe The Old']]) ok(D.oneThe(was) === is, `"${was}" is shown as "${D.oneThe(was)}"`);
+  const events = [...HAND_EVENTS.map((e) => ({ src: 'h', id: e[0], si: 0 })), ...Object.entries(GEN).flatMap(([id, G]) => G.subs.map((_, si) => ({ src: 'g', id, si })))];
+  for (const e of events) for (let v = 0; v < 6; v++) {
+    const view = D.eventView(deep(), { ...e, uid: 1, ii: v, ti: v, ctx: {}, at: t, until: t + 1e6 });
+    ok(view && !twice(view), `the event ${e.id} says "the" twice in the Hollow Below`);
+  }
+  let m = deep(); D.talesOf(m).pending = [{ uid: 1, src: 'h', id: 'old_hold', ctx: {}, at: t, until: t + 1e6 }];
+  const res = D.answerEvent(m, 1, 0, () => 0), tales = m.dwarves.flatMap((d) => d.tales || []);
+  ok(res && tales[0] && tales[0].text === 'Found the lost hold beneath the Hollow Below' && !twice([res, m]), `a new deed in the Hollow Below reads "${tales[0] && tales[0].text}"`);
+  m = deep(); for (const d of m.dwarves) d.role = 'miner';
+  D.collapse(m, () => 0);
+  ok(m.ledger.some((e) => e.text.startsWith('A collapse in the Hollow Below!')) && !twice(m), 'a collapse in the Hollow Below says "the" twice');
+  const old = 'Found the lost hold beneath the The Hollow Below', hero = { ...deep().dwarves[0], level: 1, died: t, cause: '', deeds: {}, tales: [{ t: 1, text: old }] }, before = JSON.stringify(hero);
+  ok(D.oneThe(D.epitaph(hero).lines[0]) === 'Found the lost hold beneath the Hollow Below' && JSON.stringify(hero) === before, 'a saved deed with "the The" is not shown with one "the", or the save is rewritten');
+  const ui = read('js/delve.js');
+  ok(/const said = \(k\) => \(typeof k === 'string' \? D\.oneThe\(k\) : k\);/.test(ui) && ['const h = \\(tag, attrs, \\.\\.\\.kids\\) => dom\\(tag, attrs, \\.\\.\\.kids\\.flat\\(\\)\\.map\\(said\\)\\)', 'const toast = [^\\n]*bareToast\\(said\\(text\\)', 'const sheet = [^\\n]*bareSheet\\(said\\(title\\)'].every((x) => new RegExp(x).test(ui)) && !/import \{[^}]*[{ ](h|toast|sheet),[^}]*\} from '\.\/core\.js'/.test(ui), 'a Deepdelve screen can show saved text with "the The"');
+}
 console.log(bad.length ? `${bad.length} of ${n} checks failed:\n- ${bad.slice(0, 20).join('\n- ')}` : `all ${n} checks pass`);
 process.exit(bad.length ? 1 : 0);
