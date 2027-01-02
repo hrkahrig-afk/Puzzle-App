@@ -24,6 +24,16 @@ python3 -m http.server 8000
 # open http://localhost:8000
 ```
 
+## Testing
+
+```
+node tools/check.mjs
+```
+
+It checks that every script in `js/` can be read and is listed for offline play, that the games and files this README names exist, and that Deepdelve still runs with sensible numbers.
+
+Finished work is gathered on the branch `next`, while `main` is the live version.
+
 ## Project layout
 
 | Path | What it is |
