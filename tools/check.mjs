@@ -6,6 +6,8 @@ import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as D from '../js/delve-engine.js';
 import { GEN } from '../js/delve-tales.js';
+import { REALMS } from '../js/delve-tales.js';
+import { HAND_EVENTS } from '../js/delve-tales-hand.js';
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), at = (f) => path.join(ROOT, f), read = (f) => fs.readFileSync(at(f), 'utf8');
 const bad = []; let n = 0;
 const ok = (c, t) => { n++; if (!c) bad.push(t); };
@@ -91,6 +93,32 @@ for (const [rolls, gems] of [[[0.9], 0], [[0.1, 0.99], 1 + Math.floor(0.99 * (1 
     const r = D.answerEvent(m, 1, 0, () => 0), d = m.dwarves.find((x) => (x.tales || []).length), text = d && d.tales[0].text;
     ok(r && text && text.startsWith(`Slew ${s.n} in the `) && shown(m, d.tales)[0] === text, `a new deed does not name ${s.n}: "${text}"`);
   }
+}
+// every other deed with a filled-in name, cut at the first space of that name, is shown whole as well
+{
+  const t = 8 * 3600e3; D.setClock(() => t);
+  const full = { layer: [...D.LAYERS.map((l) => l.name), 'Endless Deep 4'], realm: REALMS, horror: [...D.HORROR_NAMES, 'the Pale Debt', 'the Nameless 41', 'the thing below'], hold: ['Ironhall', 'Iron Hall', 'The Old Home', 'The New Home', 'Twice Told', 'Twice Told', 'Stone', 'Stone Gate', 'Salt_Mine Two'], kin: Array.from({ length: 200 }, () => D.randomHoldName()) };
+  const general = { 'Bested the elves of the': 'Bested the elves in craft', 'Tracked the': 'Tracked a horror of the deep to its lair', 'Stood ready for the': 'Stood ready for a horror of the deep', 'Wrote the song of The': 'Wrote the song of the hold', 'Made the finest work of The': 'Made the finest work of the hold',
+    'Found the lost hold beneath the The': 'Found the lost hold beneath the Hollow Below', 'Found the lost hold beneath the Endless': 'Found the lost hold beneath the Endless Deep',
+    // a hold is really called Stone, so this one may be whole already
+    'Wrote the song of Stone': 'Wrote the song of Stone', 'Made the finest work of Stone': 'Made the finest work of Stone', 'Wrote the song of Salt Mine': 'Wrote the song of Salt_Mine Two', 'Made the finest work of Salt Mine': 'Made the finest work of Salt_Mine Two' };
+  const m = D.newMeta(() => 0.4, { name: 'Test Founder', gender: 'm', look: 'iron', skill: 'miner' }); m.holdNames = { ...full.hold }; m.holdNo = 1; m.dwarves[0].trait = 'brave';
+  const kinds = [...new Set([...JSON.stringify([HAND_EVENTS, GEN]).matchAll(/tale:([^\s"]*\{\w+\}[^\s"]*)/g)].map((x) => x[1]))].filter((x) => !/\{(his|s\.n)\}/.test(x)), seen = new Set();
+  const shown = (x, fallen) => D.epitaph({ ...m.dwarves[0], level: 1, died: t, cause: '', deeds: {}, tales: [fallen ? x : { t: 1, text: x }] }, m).lines[0];
+  for (const kind of kinds) {
+    const slot = kind.match(/\{(\w+)\}/)[1]; ok(full[slot], `no names to test the deed ${kind}`); seen.add(slot);
+    for (const name of full[slot] || []) {
+      const long = kind.replace(/\{\w+\}/, () => name), whole = long.replace(/_/g, ' '), cut = long.split(/\s/)[0].replace(/_/g, ' ');
+      for (const fallen of [false, true]) {
+        ok(shown(whole, fallen) === whole, `the whole deed "${whole}" is shown as "${shown(whole, fallen)}"`);
+        ok(shown(cut, fallen) === (general[cut] || whole), `the cut deed "${cut}" is shown as "${shown(cut, fallen)}"`);
+      }
+    }
+  }
+  ok(['layer', 'realm', 'horror', 'hold', 'kin'].every((s) => seen.has(s)), `deeds were tested only for ${[...seen]}`);
+  const old = { ...m.dwarves[0], tales: [{ t: 1, text: 'Wrote the song of Iron' }], deeds: {}, level: 1, died: t, cause: '' }, before = JSON.stringify([old, m]);
+  ok(D.epitaph(old, m).lines[0] === 'Wrote the song of Iron Hall' && JSON.stringify([old, m]) === before, 'showing an old deed rewrites the save');
+  ok((read('js/delve.js').match(/D\.epitaph\(/g) || []).length === (read('js/delve.js').match(/D\.epitaph\(rec, meta\)/g) || []).length, 'a screen shows deeds without the names of the holds');
 }
 console.log(bad.length ? `${bad.length} of ${n} checks failed:\n- ${bad.slice(0, 20).join('\n- ')}` : `all ${n} checks pass`);
 process.exit(bad.length ? 1 : 0);

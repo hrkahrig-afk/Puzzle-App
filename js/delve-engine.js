@@ -2006,14 +2006,34 @@ const TITLES = [[0, 'A dwarf of obscurity'], [6, 'A dwarf of little renown'], [1
 export function renownTitle(score) { let t = TITLES[0][1]; for (const [n, s] of TITLES) if (score >= n) t = s; return t; }
 // the fallen keep the trade they had in life, old trades included
 const ROLE_NAMES = { miner: 'miner', smith: 'smith', brewer: 'brewer', guard: 'guard', prospector: 'prospector', artisan: 'artisan', musician: 'musician', poet: 'poet', scribe: 'scribe', farmer: 'farmer', mason: 'mason', jailer: 'jailer', skald: 'skald' };
-// deeds earned before December 20, 2026 lost the name of the beast: shown whole, the save stays as it is
-const wholeTale = (text) => (text === 'Slew a' ? 'Slew a beast' : text);
-export function epitaph(rec) {
-  const x = rec.deeds || {}, lines = [];
+// deeds earned before December 20, 2026 were cut at the first space of a filled-in name: shown whole, the save stays as
+// it is. A name that is certain from its first word is given back, otherwise the deed gets a general ending.
+// Kindred holds have names of one word, so their deeds were never cut.
+function wholeTale(text, holds) {
+  if (text === 'Slew a') return 'Slew a beast';
+  const horrors = [...HORROR_NAMES, 'the thing below'];
+  for (const [start, end, names, general] of [
+    ['Found the lost hold beneath the ', '', [...LAYERS.map((l) => l.name), 'Endless Deep'], 'Found a lost hold in the deep'],
+    ['Bested the elves of ', ' in craft', T.REALMS, 'Bested the elves in craft'],
+    ['Tracked ', ' to its lair', horrors, 'Tracked a horror of the deep to its lair'],
+    ['Stood ready for ', '', horrors, 'Stood ready for a horror of the deep'],
+    ['Wrote the song of ', '', holds, 'Wrote the song of the hold'],
+    ['Made the finest work of ', '', holds, 'Made the finest work of the hold'],
+  ]) {
+    if (!text.startsWith(start)) continue;
+    const left = text.slice(start.length), hits = [...new Set(names)].filter((n) => n.split(/\s/)[0].replace(/_/g, ' ') === left);
+    if (!hits.length || names.some((n) => n.replace(/_/g, ' ') === left)) return text;
+    return hits.length > 1 ? general : (start + hits[0] + end).replace(' the The ', ' the ');
+  }
+  return text;
+}
+// meta: for the names of the clan’s holds
+export function epitaph(rec, meta) {
+  const x = rec.deeds || {}, lines = [], holds = Object.values((meta && meta.holdNames) || {});
   if (x.arts) lines.push(`Forged ${x.arts} legendary artifact${x.arts > 1 ? 's' : ''}${x.artNames ? `, among them ${x.artNames[0]}` : ''}`);
   if (x.banished) lines.push(`Banished ${(x.banishedNames || []).join(' and ')} into the deep forever`);
   if (x.horrors) { const ns = (x.horrorNames || []).filter((n) => !(x.banishedNames || []).includes(n)); if (ns.length || !x.banished) lines.push(`Faced ${ns.length ? ns.join(' and ') : 'the horrors of the deep'}${x.horrors > 1 ? ` ${x.horrors} times` : ''} and lived`); }
-  for (const tl of (rec.tales || []).slice(-2).reverse()) lines.push(wholeTale(typeof tl === 'string' ? tl : tl.text));
+  for (const tl of (rec.tales || []).slice(-2).reverse()) lines.push(wholeTale(typeof tl === 'string' ? tl : tl.text, holds));
   if (x.great) lines.push(`Stood against ${x.great} great host${x.great > 1 ? 's' : ''}`);
   if (x.raids) lines.push(`Drove off ${x.raids} raid${x.raids > 1 ? 's' : ''}`);
   if (x.layers) lines.push(`Broke into ${x.layers} new layer${x.layers > 1 ? 's' : ''}${x.deepest ? `, the deepest ${x.deepest}` : ''}`);
