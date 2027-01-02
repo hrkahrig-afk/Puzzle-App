@@ -33,6 +33,7 @@ ok(offered.length && [...listed].sort().join() === [...offered].sort().join(), `
 for (const m of readme.matchAll(/`([\w./-]+(?:\/|\.(?:js|mjs|py|css|html|json|webmanifest)))`/g)) ok(fs.existsSync(at(m[1])), `README.md names ${m[1]}, which does not exist`);
 
 ok(/^node tools\/check\.mjs\r?$/m.test(readme), 'README.md does not give the command for the automatic test');
+ok(/^## Try it on a computer\r?$/m.test(readme), 'README.md does not have the heading "Try it on a computer"');
 
 // ----- Deepdelve -----
 const odd = (o, where = 'hold', seen = new Set()) => {
